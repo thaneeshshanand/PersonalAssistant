@@ -22,6 +22,8 @@ export type ClaudeAuth =
 export interface ClaudeSubscriptionOptions {
   /** An empty directory for the Claude Code process to run in. */
   workDir: string;
+  /** The engine program to run, when the host ships its own copy; otherwise the SDK finds one. */
+  executablePath?: string | undefined;
   resolveAuth(): Promise<ClaudeAuth>;
   onInternalError(error: unknown, context: string): void;
 }
@@ -119,6 +121,7 @@ export class ClaudeSubscriptionEngine implements AgentEngine {
         includePartialMessages: true,
         maxTurns: MAX_MODEL_ROUNDS,
         cwd: this.#options.workDir,
+        ...(this.#options.executablePath ? { pathToClaudeCodeExecutable: this.#options.executablePath } : {}),
         env: buildEnvironment(auth),
         abortController: abort,
       };
@@ -178,6 +181,7 @@ export class ClaudeSubscriptionEngine implements AgentEngine {
           permissionMode: 'default',
           maxTurns: 1,
           cwd: this.#options.workDir,
+        ...(this.#options.executablePath ? { pathToClaudeCodeExecutable: this.#options.executablePath } : {}),
           env: buildEnvironment(auth),
           abortController: abort,
         },

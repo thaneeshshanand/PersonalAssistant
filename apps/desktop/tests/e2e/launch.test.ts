@@ -149,6 +149,33 @@ describe('desktop shell', () => {
     expect(result.policy).toContain("default-src 'none'");
     expect(result.policy).toContain("connect-src 'none'");
     expect(result.policy).not.toContain("script-src 'self' 'unsafe-inline'");
+    // Neither scripts nor styles may be written into the page.
+    expect(result.policy).toContain("style-src 'self'");
+    expect(result.policy).not.toContain('unsafe-inline');
+  });
+
+  it('ignores styles written into the page', async () => {
+    const result = (await page.evaluate(`new Promise((resolve) => {
+      document.addEventListener('securitypolicyviolation', (event) => {
+        resolve({ directive: event.violatedDirective, display: getComputedStyle(document.body).display });
+      }, { once: true });
+      const style = document.createElement('style');
+      style.textContent = 'body { display: none }';
+      document.head.appendChild(style);
+    })`)) as { directive: string; display: string };
+
+    expect(result.directive).toContain('style-src');
+    expect(result.display).not.toBe('none');
+  });
+
+  it('keeps every host port closed to the page', async () => {
+    for (const method of ['host.config', 'secrets.set', 'secrets.delete', 'folders.pick', 'files.trash', 'notifications.show']) {
+      const reply = await page.evaluate(
+        async (name) => (await (globalThis as unknown as PageGlobals).assistant.request(name, {})) as Reply,
+        method,
+      );
+      expect(reply, method).toMatchObject({ ok: false, error: { code: 'unknown_method' } });
+    }
   });
 
   it('blocks network requests to anywhere else', async () => {
@@ -552,6 +579,106 @@ describe('memory', () => {
     await page.getByRole('button', { name: 'Yes, erase' }).click();
     await expect.poll(() => page.getByTestId('memory-item').count()).toBe(0);
     await ask('recall', 'I remember nothing about you.');
+  });
+});
+
+describe('settings', () => {
+  const secretsFile = (): string => readFileSync(join(userData, 'secrets.enc.json'), 'utf8');
+
+  it('saves a Claude token without showing it or storing it in the clear', async () => {
+    await goTo('Settings');
+    const mode = page.getByTestId('claude-auth-mode');
+    await expect.poll(() => mode.innerText()).toContain('already on this Mac');
+
+    const token = `sk-ant-oat01-${'e2e'.repeat(15)}`;
+    const field = page.locator('input[aria-label="Claude token"]');
+    await field.fill(token);
+    await page.getByTestId('claude-account').getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => mode.innerText()).toContain('sign-in of its own');
+
+    // The field is emptied and the token is nowhere on the page or in the log.
+    expect(await field.inputValue()).toBe('');
+    expect(await page.content()).not.toContain(token);
+    await goTo('Activity');
+    await page.getByText('Claude token saved').waitFor();
+    expect(await page.content()).not.toContain(token);
+
+    // On disk it exists only as ciphertext.
+    const blob = Buffer.from((JSON.parse(secretsFile()) as Record<string, string>)['claude.oauth-token'] ?? '', 'base64');
+    expect(blob.length).toBeGreaterThan(0);
+    expect(blob.toString('latin1')).not.toContain(token);
+    expect(secretsFile()).not.toContain(token);
+
+    await goTo('Settings');
+    await page.getByRole('button', { name: 'Remove token' }).click();
+    await expect.poll(() => mode.innerText()).toContain('already on this Mac');
+    expect(JSON.parse(secretsFile())).not.toHaveProperty(['claude.oauth-token']);
+  });
+
+  it('offers start at login only in an installed app', async () => {
+    await goTo('Settings');
+    const card = page.getByTestId('app-settings');
+    await expect.poll(() => card.innerText()).toContain('running from source');
+    expect(await card.getByRole('checkbox').isDisabled()).toBe(true);
+
+    // Asking anyway is refused by the app itself, not just greyed out on the page.
+    const reply = await page.evaluate(
+      async () =>
+        (await (globalThis as unknown as PageGlobals).assistant.request('host.settings.setStartAtLogin', {
+          enabled: true,
+        })) as Reply,
+    );
+    expect(reply).toMatchObject({ ok: false, error: { code: 'refused' } });
+  });
+});
+
+describe('recovery', () => {
+  type Status = { ok: boolean; result?: { startedAt: string } };
+  const status = (): Promise<Status> =>
+    page.evaluate(
+      async () => (await (globalThis as unknown as PageGlobals).assistant.request('system.status', {})) as Status,
+    );
+
+  it('starts a new core if the old one dies, with data and log intact', async () => {
+    const before = await status();
+    expect(before.ok).toBe(true);
+
+    const processes = await app.evaluate(({ app: electronApp }) =>
+      electronApp.getAppMetrics().map((metric) => ({
+        pid: metric.pid,
+        name: metric.name ?? '',
+        service: metric.serviceName ?? '',
+      })),
+    );
+    const coreProcess = processes.find((item) => item.name === 'Assistant Core' || item.service === 'Assistant Core');
+    expect(coreProcess, JSON.stringify(processes)).toBeDefined();
+    process.kill(coreProcess!.pid, 'SIGKILL');
+
+    await expect
+      .poll(async () => {
+        const now = await status();
+        return now.ok && now.result?.startedAt !== before.result?.startedAt;
+      }, { timeout: 20_000 })
+      .toBe(true);
+    await page.locator('[data-testid="core-status"][data-phase="running"]').waitFor({ timeout: 20_000 });
+
+    // What was there before is still there.
+    await goTo('Todos');
+    await page.getByTestId('todo-list').getByRole('listitem').filter({ hasText: 'buy milk' }).waitFor();
+
+    // The assistant answers again.
+    await goTo('Chat');
+    const replies = page.locator('[data-testid="message"][data-role="assistant"]');
+    await page.getByLabel('Message').waitFor();
+    const count = await replies.count();
+    await send('add todo after the restart');
+    await expect.poll(() => replies.count(), { timeout: 10_000 }).toBe(count + 1);
+    expect(await replies.last().getByTestId('message-text').innerText()).toBe('Added "after the restart" to your list.');
+
+    // And the activity log still checks out.
+    await goTo('Activity');
+    await page.getByRole('button', { name: 'Verify log' }).click();
+    await expect.poll(() => page.getByTestId('verification').innerText()).toContain('Log is intact');
   });
 });
 

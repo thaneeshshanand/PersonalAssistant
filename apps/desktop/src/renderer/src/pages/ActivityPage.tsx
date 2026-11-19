@@ -17,7 +17,9 @@ interface Row {
   meta: string | null;
 }
 
-type Verification = { ok: boolean; checked: number; brokenAtSeq: number | null } | { failed: string };
+type Verification =
+  | { ok: boolean; checked: number; brokenAtSeq: number | null; missingAfterSeq: number | null }
+  | { failed: string };
 
 export function ActivityPage() {
   const list = useList<ActivityEntry>(
@@ -78,7 +80,9 @@ function VerificationNote({ result }: { result: Verification }) {
     <p className={`mb-3 ${result.ok ? 'text-ok' : 'text-bad'}`} data-testid="verification" role="status">
       {result.ok
         ? `Log is intact: ${result.checked} entries checked.`
-        : `Log has been altered at entry ${result.brokenAtSeq}.`}
+        : result.brokenAtSeq !== null
+          ? `Log has been altered at entry ${result.brokenAtSeq}.`
+          : `Entries are missing from the end of the log: it went further than entry ${result.missingAfterSeq}.`}
     </p>
   );
 }
@@ -211,6 +215,20 @@ function standaloneRow(entry: ActivityEntry): Row {
         title: `Permission "${text(entry.data['label']) || text(entry.data['capability'])}" changed`,
         badge: { text: 'You', tone: 'text-muted' },
         detail: `${text(entry.data['from'])} → ${text(entry.data['to'])}`,
+      };
+    case 'audit.truncated':
+      return {
+        ...base,
+        title: 'Entries were missing from the end of this log',
+        badge: { text: 'Blocked', tone: 'text-bad' },
+        detail: `It had reached entry ${String(entry.data['knownSeq'])} but ended at ${String(entry.data['foundSeq'])}`,
+      };
+    case 'claude.auth':
+      return {
+        ...base,
+        title: text(entry.data['mode']) === 'token' ? 'Claude token saved' : 'Claude token removed',
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: null,
       };
     case 'agent.paused':
       return { ...base, title: 'Assistant paused', badge: { text: 'You', tone: 'text-muted' }, detail: null };

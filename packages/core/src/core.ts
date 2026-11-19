@@ -55,6 +55,7 @@ import { CORE_VERSION } from './version';
 const DATABASE_FILE = 'assistant.db';
 const DATABASE_KEY_NAME = 'db.key';
 const CLAUDE_TOKEN_NAME = 'claude.oauth-token';
+const AUDIT_HEAD_NAME = 'audit.head';
 
 export type CoreEventSink = <T extends EventTopic>(topic: T, payload: EventPayload<T>) => void;
 
@@ -87,6 +88,8 @@ export interface CoreOptions {
   schedulerIntervalMs?: number | null;
   /** How long a scheduled task may run before it is stopped. */
   taskRunTimeoutMs?: number;
+  /** The Claude engine program, when the host ships its own copy. */
+  claudeExecutable?: string;
 }
 
 export interface Core {
@@ -128,7 +131,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     emit('data.changed', { kind });
 
   const acl = new AclStore(db, clock);
-  const audit = new AuditLog(db, clock, changed('activity'));
+  // The log's head is also recorded in the secret store, outside the database,
+  // so that removing the newest entries does not go unnoticed.
+  const audit = new AuditLog(db, clock, changed('activity'), {
+    load: async () => parseHead(await options.secrets.get(AUDIT_HEAD_NAME)),
+    save: (head) => options.secrets.set(AUDIT_HEAD_NAME, JSON.stringify(head)),
+  });
+  await audit.loadHead();
   const rules = new RuleStore(db, clock);
   const approvals = new ApprovalBroker(
     clock,
@@ -166,6 +175,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     options.engine ??
     new ClaudeSubscriptionEngine({
       workDir: join(options.dataDir, 'engine-workdir'),
+      executablePath: options.claudeExecutable,
       resolveAuth: () => resolveClaudeAuth(options.secrets, options.dataDir),
       onInternalError,
     });
@@ -252,6 +262,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       throw error;
     }
   };
+
+  const claudeAuthState = async (): Promise<{ mode: 'login' | 'token' }> => ({
+    mode: (await options.secrets.get(CLAUDE_TOKEN_NAME)) ? 'token' : 'login',
+  });
 
   /** Runs a folder action, turning a refusal into an error the client can show. */
   const sharing = <T>(action: () => T): T => {
@@ -477,6 +491,18 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
     'activity.list': ({ limit, beforeSeq }) => ({ entries: audit.list(limit ?? 100, beforeSeq) }),
     'activity.verify': () => audit.verify(),
+
+    'claude.auth.get': async () => claudeAuthState(),
+    'claude.auth.setToken': async ({ token }) => {
+      await options.secrets.set(CLAUDE_TOKEN_NAME, token);
+      audit.append({ kind: 'claude.auth', actor: 'user', data: { mode: 'token' } });
+      return claudeAuthState();
+    },
+    'claude.auth.clearToken': async () => {
+      await options.secrets.delete(CLAUDE_TOKEN_NAME);
+      audit.append({ kind: 'claude.auth', actor: 'user', data: { mode: 'login' } });
+      return claudeAuthState();
+    },
   });
 
   const interval = options.schedulerIntervalMs === undefined ? 30_000 : options.schedulerIntervalMs;
@@ -487,12 +513,26 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     status,
     tick,
     close: () => {
+      void audit.flushHead().catch(() => {});
       scheduler.stop();
       chat.cancelAll();
       tasks.shutdown();
       sqlite.close();
     },
   };
+}
+
+/** Reads a stored log head, treating anything malformed as absent. */
+function parseHead(raw: string | null): { seq: number; hash: string } | null {
+  if (raw === null) return null;
+  try {
+    const value = JSON.parse(raw) as { seq?: unknown; hash?: unknown };
+    return typeof value.seq === 'number' && typeof value.hash === 'string'
+      ? { seq: value.seq, hash: value.hash }
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Resolves links so comparisons are made between real locations. */

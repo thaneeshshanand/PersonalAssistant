@@ -1,22 +1,45 @@
-import { mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { app, BrowserWindow, dialog, Menu, nativeImage, powerMonitor, shell, Tray, type Session } from 'electron';
-import { startCore, type CoreProcess } from './core-process';
+import { createHostHandler, openedAtLogin } from './host-settings';
 import { EVENT_CHANNEL, forwardEvent, registerIpc } from './ipc';
+import { installApplicationMenu } from './menu';
 import { showNotice } from './notifications';
 import { rendererEntryUrl } from './origin';
 import { KeychainSecretStore } from './secrets';
 import { createUiSession, lockDownWebContents, registerAppScheme } from './security';
+import { runSelfTest } from './self-test';
+import { FORBIDDEN_SWITCHES, forbiddenSwitch, hasSwitch, switchValue } from './startup-guard';
+import { superviseCore, type CoreSupervisor } from './supervisor';
+import { TRAY_ICON_1X, TRAY_ICON_2X } from './tray-icon';
 
 const APP_NAME = 'PersonalAssistant';
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
-let core: CoreProcess | null = null;
+let supervisor: CoreSupervisor | null = null;
 let uiSession: Session | null = null;
 let quitting = false;
 
+// `--self-test` checks a built app and quits; `--self-test=live` also asks the model one question.
+const selfTest = hasSwitch(process.argv, 'self-test');
+const selfTestLive = switchValue(process.argv, 'self-test') === 'live';
+
 app.setName(APP_NAME);
+
+// An installed build will not run with a debugger attached, extra code loaded
+// or its sandbox weakened. Fuses already disable most of these at build time;
+// this covers the ones only Chromium reads.
+if (app.isPackaged) {
+  const refused =
+    forbiddenSwitch(process.argv, { selfTest }) ??
+    FORBIDDEN_SWITCHES.find((name) => app.commandLine.hasSwitch(name)) ??
+    null;
+  if (refused !== null) {
+    console.error(`Assistant does not start with --${refused}.`);
+    process.exit(1);
+  }
+}
 
 // Development and test runs keep their data apart from a real installation.
 // The override is ignored in packaged builds.
@@ -32,22 +55,35 @@ lockDownWebContents();
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', showWindow);
-  app.on('activate', showWindow);
+  app.on('second-instance', () => showWindow());
+  app.on('activate', () => showWindow());
   // The assistant keeps running in the menu bar when its window is closed.
   app.on('window-all-closed', () => {});
   app.on('before-quit', () => {
     quitting = true;
-    core?.stop();
+    supervisor?.stop();
   });
   void app.whenReady().then(start);
 }
 
+/** Sends a request to whichever core is running. Failures are the caller's to ignore or not. */
+function askCore(method: string, params: unknown): Promise<unknown> {
+  return supervisor ? supervisor.current().peer.request(method, params) : Promise.reject(new Error('No core'));
+}
+
 function start(): void {
   const userData = app.getPath('userData');
-  mkdirSync(userData, { recursive: true, mode: 0o700 });
 
-  core = startCore({
+  // A self-test must never run against real data: it needs a folder of its own.
+  if (selfTest && !isSelfTestFolder(userData)) {
+    console.error('--self-test needs --user-data-dir=<an empty folder> so that it leaves real data alone.');
+    app.exit(2);
+    return;
+  }
+  mkdirSync(userData, { recursive: true, mode: 0o700 });
+  const secretsFile = join(userData, 'secrets.enc.json');
+
+  supervisor = superviseCore({
     entry: join(__dirname, 'core.js'),
     dataDir: join(userData, 'core'),
     appVersion: app.getVersion(),
@@ -58,7 +94,9 @@ function start(): void {
     protectedDirs: [userData, app.isPackaged ? process.resourcesPath : join(app.getAppPath(), '..', '..')],
     home: app.isPackaged ? null : (process.env['ASSISTANT_E2E_HOME'] ?? null),
     schedulerIntervalMs: app.isPackaged ? null : testInterval(process.env['ASSISTANT_E2E_TICK_MS']),
-    secrets: new KeychainSecretStore(join(userData, 'secrets.enc.json')),
+    // An installed app carries its own copy of the Claude engine, outside the code archive.
+    claudeExecutable: app.isPackaged ? join(process.resourcesPath, 'claude-engine', 'claude') : null,
+    secrets: new KeychainSecretStore(secretsFile),
     pickFolder,
     trashFile: (path) => shell.trashItem(path),
     notify: (notice) =>
@@ -68,32 +106,77 @@ function start(): void {
           mainWindow?.webContents.send(EVENT_CHANNEL, 'host.navigate', { section });
         },
         snoozeReminder: (id, minutes) => {
-          void core?.peer.request('reminders.snooze', { id, minutes }).catch(() => {});
+          void askCore('reminders.snooze', { id, minutes }).catch(() => {});
         },
       }),
     onEvent: (topic, payload) => {
       if (topic === 'agent.paused') refreshTrayMenu((payload as { paused?: unknown }).paused === true);
+      // Sent each time a core comes up, including after a restart.
+      if (topic === 'core.ready') {
+        refreshTrayMenu((payload as { agent?: { paused?: unknown } }).agent?.paused === true);
+      }
       forwardEvent(mainWindow, topic, payload);
     },
   });
-  core.ready.then((status) => refreshTrayMenu(status.agent.paused)).catch(() => {});
-  core.ready.catch((error: unknown) => console.error('[main] Core failed to start:', error));
+  supervisor
+    .current()
+    .ready.catch((error: unknown) => console.error('[main] Core failed to start:', error));
+
+  uiSession = createUiSession(join(__dirname, '../renderer'));
+  registerIpc(
+    () => mainWindow,
+    () => supervisor!.current(),
+    createHostHandler(),
+  );
+
+  if (selfTest) {
+    void runSelfTest({
+      live: selfTestLive,
+      core: supervisor.current(),
+      userData,
+      secretsFile,
+      openHiddenWindow: () => openWindow(false),
+    })
+      .catch((error: unknown) => {
+        console.error('[self-test]', error);
+        return 1;
+      })
+      .then((code) => {
+        supervisor?.stop();
+        app.exit(code);
+      });
+    return;
+  }
 
   // After sleep, timers may have been frozen for hours: look for missed reminders at once.
-  const wake = (): void => void core?.peer.request('system.wake', {}).catch(() => {});
+  const wake = (): void => void askCore('system.wake', {}).catch(() => {});
   powerMonitor.on('resume', wake);
   powerMonitor.on('unlock-screen', wake);
 
-  uiSession = createUiSession(join(__dirname, '../renderer'));
-  registerIpc(() => mainWindow, core);
+  installApplicationMenu({ open: () => showWindow() });
   createTray();
-  showWindow();
+  // Started by macOS at login, the assistant waits in the menu bar until wanted.
+  if (!openedAtLogin()) showWindow();
 }
 
 /** A shorter scheduler interval for tests, when one is given and sensible. */
 function testInterval(raw: string | undefined): number | null {
   const value = Number(raw);
   return raw !== undefined && Number.isInteger(value) && value >= 100 ? value : null;
+}
+
+/** True when the data folder in use is the one named on the command line. */
+function isSelfTestFolder(userData: string): boolean {
+  const named = switchValue(process.argv, 'user-data-dir');
+  if (named === null || named === '') return false;
+  const real = (path: string): string => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  return real(named) === real(userData);
 }
 
 /**
@@ -130,9 +213,12 @@ function showWindow(): void {
     mainWindow.focus();
     return;
   }
-  if (!uiSession) return;
+  if (uiSession) openWindow(true);
+}
 
-  mainWindow = new BrowserWindow({
+/** Creates the app window. `visible` is false only for the self-test. */
+function openWindow(visible: boolean): BrowserWindow {
+  const window = new BrowserWindow({
     width: 1120,
     height: 760,
     minWidth: 880,
@@ -142,7 +228,7 @@ function showWindow(): void {
     titleBarStyle: 'hiddenInset',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      session: uiSession,
+      session: uiSession!,
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -154,25 +240,30 @@ function showWindow(): void {
       devTools: !app.isPackaged,
     },
   });
+  mainWindow = window;
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
-  mainWindow.on('close', (event) => {
+  if (visible) window.once('ready-to-show', () => window.show());
+  window.on('close', (event) => {
     // Closing the window hides it; Quit from the menu bar ends the app.
     if (!quitting) {
       event.preventDefault();
-      mainWindow?.hide();
+      window.hide();
     }
   });
-  mainWindow.on('closed', () => {
-    mainWindow = null;
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = null;
   });
 
-  void mainWindow.loadURL(rendererEntryUrl());
+  void window.loadURL(rendererEntryUrl());
+  return window;
 }
 
 function createTray(): void {
-  // A text-only menu bar item for now; a proper template icon comes with packaging.
-  tray = new Tray(nativeImage.createEmpty());
+  // A template image: macOS draws it in whatever colour suits the menu bar.
+  const icon = nativeImage.createFromBuffer(Buffer.from(TRAY_ICON_1X, 'base64'), { scaleFactor: 1 });
+  icon.addRepresentation({ scaleFactor: 2, buffer: Buffer.from(TRAY_ICON_2X, 'base64') });
+  icon.setTemplateImage(true);
+  tray = new Tray(icon);
   tray.setToolTip('Assistant');
   refreshTrayMenu(false);
 }
@@ -180,17 +271,17 @@ function createTray(): void {
 /** Rebuilds the menu bar menu so the Pause item reflects the current state. */
 function refreshTrayMenu(paused: boolean): void {
   if (!tray) return;
-  tray.setTitle(paused ? '✦ paused' : '✦');
+  tray.setTitle(paused ? 'paused' : '');
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Open Assistant', click: showWindow },
+      { label: 'Open Assistant', click: () => showWindow() },
       {
         label: 'Pause Assistant',
         type: 'checkbox',
         checked: paused,
         // The kill switch: stops running work and blocks every tool until unchecked.
         click: (item) => {
-          void core?.peer.request('agent.setPaused', { paused: item.checked }).catch(() => {});
+          void askCore('agent.setPaused', { paused: item.checked }).catch(() => {});
         },
       },
       { type: 'separator' },

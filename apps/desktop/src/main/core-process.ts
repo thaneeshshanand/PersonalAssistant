@@ -23,6 +23,8 @@ export interface CoreProcessOptions {
   home: string | null;
   /** Scheduler interval for tests; null in normal use. */
   schedulerIntervalMs: number | null;
+  /** The Claude engine program shipped inside an installed app; null to let the SDK find its own. */
+  claudeExecutable: string | null;
   secrets: SecretStore;
   /** Shows the system folder chooser; resolves to null when cancelled. */
   pickFolder(request: { title: string; startIn: string | null }): Promise<string | null>;
@@ -31,6 +33,8 @@ export interface CoreProcessOptions {
   /** Shows a notification. */
   notify(notice: Notice): void;
   onEvent: (topic: string, payload: unknown) => void;
+  /** Called when the process ends without stop() having been called. */
+  onExit?: (code: number) => void;
 }
 
 export interface CoreProcess {
@@ -69,6 +73,7 @@ export function startCore(options: CoreProcessOptions): CoreProcess {
         protectedDirs: options.protectedDirs,
         home: options.home,
         schedulerIntervalMs: options.schedulerIntervalMs,
+        claudeExecutable: options.claudeExecutable,
       }),
       'folders.pick': (request) => options.pickFolder(request),
       'files.trash': async ({ path }) => {
@@ -119,10 +124,18 @@ export function startCore(options: CoreProcessOptions): CoreProcess {
 
   peer.onEvent(options.onEvent);
 
+  let stopping = false;
+  child.once('exit', (code) => {
+    // Anything still waiting for an answer gets told now rather than timing out.
+    peer.close();
+    if (!stopping) options.onExit?.(code);
+  });
+
   return {
     peer,
     ready,
     stop() {
+      stopping = true;
       peer.close();
       child.kill();
     },

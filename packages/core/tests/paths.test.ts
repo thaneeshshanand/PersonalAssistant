@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -154,6 +154,49 @@ describe('path guard: off-limits names inside a shared folder', () => {
       expect(reason(path, 'write')).toContain('keys or passwords');
     },
   );
+});
+
+// macOS volumes usually ignore the case of names, so ".ENV" opens ".env". The
+// guard has to judge the file that would really be opened, not the spelling used.
+const ignoresCase = tmpdir() !== tmpdir().toUpperCase() && existsSync(tmpdir().toUpperCase());
+
+describe.runIf(ignoresCase)('path guard: names spelled in a different case', () => {
+  it('reports the real spelling of what it found', () => {
+    expect(check('NOTES/A.MD')).toMatchObject({ ok: true, realPath: join(workspace, 'notes/a.md') });
+    expect(check('Notes/new.md', 'write')).toMatchObject({ ok: true, realPath: join(workspace, 'notes/new.md') });
+  });
+
+  it.each([['.ENV'], ['.Hidden/secret.md'], ['.HIDDEN/new.md'], ['ID_RSA'], ['Server.PEM'], ['CREDENTIALS.JSON']])(
+    'still refuses %s',
+    (path) => {
+      expect(allowed(path)).toBe(false);
+      expect(allowed(path, 'write')).toBe(false);
+    },
+  );
+
+  it('still refuses to leave the shared folders', () => {
+    expect(allowed('LINK-OUT')).toBe(false);
+    expect(allowed('Link-Dir/file.txt')).toBe(false);
+    expect(allowed('../OUTSIDE/file.txt')).toBe(false);
+    expect(allowed(join(home.toUpperCase(), 'OUTSIDE/file.txt'))).toBe(false);
+    expect(reason('../SHARED-RO/doc.txt', 'write')).toContain('reading only');
+  });
+
+  it('still refuses protected folders, existing or new, even under a folder shared too broadly', () => {
+    const tooBroad: FolderRoot[] = [{ id: 'home', kind: 'grant', path: home, mode: 'read-write' }];
+    for (const path of ['LIBRARY/data.txt', 'library/new/deep.md', 'APPDATA/assistant.db', 'AppData/new.md']) {
+      expect(check(join(home, path), 'write', tooBroad), path).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('protected'),
+      });
+    }
+  });
+
+  it('will not share a protected folder picked under another spelling', () => {
+    expect(checkShareable(join(home, 'LIBRARY'), environment).ok).toBe(false);
+    expect(checkShareable(join(home, 'AppData'), environment).ok).toBe(false);
+    expect(checkShareable(join(home, 'WORKSPACE'), environment)).toEqual({ ok: true, realPath: workspace });
+  });
 });
 
 describe('path guard: malformed input', () => {

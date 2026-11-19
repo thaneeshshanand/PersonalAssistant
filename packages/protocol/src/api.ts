@@ -40,6 +40,12 @@ import {
 const NoParams = z.object({}).strict();
 const Id = z.string().min(1).max(64);
 
+export const ClaudeAuthState = z.object({
+  /** login: the Claude Code sign-in already on this computer. token: a dedicated token kept by this app. */
+  mode: z.enum(['login', 'token']),
+});
+export type ClaudeAuthState = z.infer<typeof ClaudeAuthState>;
+
 export const SystemStatus = z.object({
   appVersion: z.string(),
   coreVersion: z.string(),
@@ -241,9 +247,21 @@ export const api = {
     result: z.object({
       ok: z.boolean(),
       checked: z.number().int(),
+      /** The first entry that was edited or has a neighbour missing. */
       brokenAtSeq: z.number().int().nullable(),
+      /** Set when the newest entries are gone: the log now ends here but is known to have gone further. */
+      missingAfterSeq: z.number().int().nullable(),
     }),
   },
+
+  // How the assistant signs in to Claude. A token is write-only: it can be
+  // set or cleared from here but never read back.
+  'claude.auth.get': { params: NoParams, result: ClaudeAuthState },
+  'claude.auth.setToken': {
+    params: z.object({ token: z.string().trim().min(20).max(4096).regex(/^\S+$/) }).strict(),
+    result: ClaudeAuthState,
+  },
+  'claude.auth.clearToken': { params: NoParams, result: ClaudeAuthState },
 } satisfies Contract;
 
 export type Api = typeof api;
@@ -277,3 +295,24 @@ export const events = {
 
 export type EventTopic = keyof typeof events;
 export type EventPayload<T extends EventTopic> = z.infer<(typeof events)[T]>;
+
+/**
+ * Things only the host application can do, such as starting at login. Served
+ * by the host itself rather than the core, and equally closed to the agent.
+ */
+export const HostSettings = z.object({
+  /** False when running from source, where some settings do not apply. */
+  packaged: z.boolean(),
+  startAtLogin: z.boolean(),
+});
+export type HostSettings = z.infer<typeof HostSettings>;
+
+export const hostApi = {
+  'host.settings.get': { params: NoParams, result: HostSettings },
+  'host.settings.setStartAtLogin': {
+    params: z.object({ enabled: z.boolean() }).strict(),
+    result: HostSettings,
+  },
+} satisfies Contract;
+
+export type HostApi = typeof hostApi;

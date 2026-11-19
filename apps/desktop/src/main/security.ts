@@ -11,10 +11,11 @@ import { APP_HOST, APP_SCHEME, devServerUrl, isAllowedRequest, isAppUrl } from '
 
 const UI_PARTITION = 'assistant-ui';
 
+// Scripts and styles come only from the app's own files: nothing inline, nothing remote.
 const PRODUCTION_CSP = [
   "default-src 'none'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
+  "style-src 'self'",
   "img-src 'self' data:",
   "font-src 'self'",
   "connect-src 'none'",

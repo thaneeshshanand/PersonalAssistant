@@ -24,6 +24,8 @@ export const HostConfig = z.object({
   home: z.string().min(1).nullable(),
   /** How often to look for due reminders and tasks, in milliseconds. Null for the default. */
   schedulerIntervalMs: z.number().int().min(100).nullable(),
+  /** Where the Claude engine program is, when the host ships its own copy. Null to let the SDK find it. */
+  claudeExecutable: z.string().min(1).nullable(),
 });
 export type HostConfig = z.infer<typeof HostConfig>;
 

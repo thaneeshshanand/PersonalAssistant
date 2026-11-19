@@ -119,6 +119,13 @@ export function ChatPage({ paused }: { paused: boolean }) {
     }
   });
 
+  // If the core stops in the middle of a reply, nothing more will arrive for
+  // that turn, and whatever was waiting for approval was never run.
+  useCoreEvent('core.failed', () => {
+    setLive(null);
+    setApprovals([]);
+  });
+
   useCoreEvent('approval.requested', (request) => {
     setApprovals((previous) => [...previous.filter((item) => item.id !== request.id), request]);
   });
