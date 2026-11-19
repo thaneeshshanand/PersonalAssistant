@@ -87,6 +87,23 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     risk: 'high',
     defaultState: 'off',
   },
+  {
+    id: 'memory.read',
+    group: 'Memory',
+    label: 'Memory: use',
+    description: 'Keep what it has saved about you in mind in every conversation. Set to Ask, it must ask before looking.',
+    risk: 'low',
+    defaultState: 'auto',
+  },
+  {
+    id: 'memory.write',
+    group: 'Memory',
+    label: 'Memory: save and change',
+    description:
+      'Save, correct and take out things it remembers about you. Asks first after reading outside content. You can review and erase everything on the Memory screen.',
+    risk: 'medium',
+    defaultState: 'auto',
+  },
 ];
 
 const byId = new Map(CAPABILITIES.map((capability) => [capability.id, capability]));

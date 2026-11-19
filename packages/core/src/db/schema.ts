@@ -184,6 +184,8 @@ export const pendingActions = sqliteTable('pending_actions', {
   risk: integer('risk').notNull(),
   reasons: text('reasons').notNull(),
   secondOpinion: text('second_opinion'),
+  /** The run had read outside content when it asked for this. */
+  tainted: integer('tainted', { mode: 'boolean' }).notNull().default(false),
   status: text('status', { enum: ['pending', 'executed', 'denied', 'failed', 'expired'] })
     .notNull()
     .default('pending'),
@@ -197,4 +199,20 @@ export const pendingActions = sqliteTable('pending_actions', {
 export const sentNotices = sqliteTable('sent_notices', {
   key: text('key').primaryKey(),
   sentAt: text('sent_at').notNull(),
+});
+
+/**
+ * What the assistant keeps in mind about the user between conversations.
+ * `removed_at` marks an item the assistant took out, which the user can
+ * restore; erasing by the user deletes the row.
+ */
+export const memoryItems = sqliteTable('memory_items', {
+  id: text('id').primaryKey(),
+  content: text('content').notNull(),
+  category: text('category', { enum: ['preference', 'fact', 'person', 'routine', 'other'] }).notNull(),
+  source: text('source', { enum: ['assistant', 'user'] }).notNull(),
+  afterOutsideContent: integer('after_outside_content', { mode: 'boolean' }).notNull().default(false),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  removedAt: text('removed_at'),
 });

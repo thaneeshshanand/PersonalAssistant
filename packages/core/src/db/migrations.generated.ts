@@ -49,5 +49,13 @@ export const migrations: Migration[] = [
       "CREATE TABLE `task_runs` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`task_id` text NOT NULL,\n\t`task_name` text NOT NULL,\n\t`started_at` text NOT NULL,\n\t`finished_at` text,\n\t`status` text NOT NULL,\n\t`output` text DEFAULT '' NOT NULL,\n\t`tool_calls` text DEFAULT '[]' NOT NULL,\n\t`model` text,\n\t`effort` text\n);",
       "ALTER TABLE `reminders` ADD `last_fired_at` text;"
     ]
+  },
+  {
+    "id": 6,
+    "name": "0005_silent_outlaw_kid",
+    "statements": [
+      "CREATE TABLE `memory_items` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`content` text NOT NULL,\n\t`category` text NOT NULL,\n\t`source` text NOT NULL,\n\t`after_outside_content` integer DEFAULT false NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\t`removed_at` text\n);",
+      "ALTER TABLE `pending_actions` ADD `tainted` integer DEFAULT false NOT NULL;"
+    ]
   }
 ];

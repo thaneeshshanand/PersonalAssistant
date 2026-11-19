@@ -42,10 +42,12 @@ import type { PathEnvironment } from './security/paths';
 import { RuleStore } from './security/rules';
 import { BirthdayStore } from './stores/birthdays';
 import { FolderRefused, FolderStore } from './stores/folders';
+import { MemoryStore } from './stores/memory';
 import { ReminderStore } from './stores/reminders';
 import { TodoStore } from './stores/todos';
 import { createBirthdayTools } from './tools/birthdays';
 import { createFileTools } from './tools/files';
+import { createMemoryTools } from './tools/memory';
 import { createReminderTools } from './tools/reminders';
 import { createTodoTools } from './tools/todos';
 import { CORE_VERSION } from './version';
@@ -158,6 +160,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const todos = new TodoStore(db, clock, changed('todos'));
   const reminders = new ReminderStore(db, clock, changed('reminders'));
   const birthdays = new BirthdayStore(db, clock, changed('birthdays'));
+  const memory = new MemoryStore(db, clock, changed('memory'));
 
   const engine =
     options.engine ??
@@ -177,6 +180,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       ...createReminderTools(reminders),
       ...createBirthdayTools(birthdays),
       ...createFileTools({ files, folders, picker, home, onFoldersChanged: changed('folders') }),
+      ...createMemoryTools(memory),
     ],
     acl,
     audit,
@@ -196,6 +200,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     router,
     acl,
     audit,
+    memory,
     emit: (event) => emit('chat.event', event),
     onInternalError,
   });
@@ -224,6 +229,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     acl,
     audit,
     inbox,
+    memory,
     notifier,
     onChanged: changed('tasks'),
     onInternalError,
@@ -348,6 +354,34 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         briefing: tasks.latestBriefing(),
         inboxCount: inbox.count(),
       };
+    },
+
+    // The log records that memory changed, never what it said, so that
+    // erasing an item leaves no copy of it behind.
+    'memory.list': () => ({ items: memory.active(), removed: memory.removed() }),
+    'memory.add': ({ content, category }) => {
+      const item = direct(() => memory.save({ content, category, source: 'user' }));
+      audit.append({ kind: 'user.memory', actor: 'user', data: { action: 'added an item' } });
+      return item;
+    },
+    'memory.update': ({ id, content }) => {
+      const item = direct(() => memory.update(id, content));
+      audit.append({ kind: 'user.memory', actor: 'user', data: { action: 'edited an item' } });
+      return item;
+    },
+    'memory.delete': ({ id }) => {
+      if (memory.erase(id)) audit.append({ kind: 'user.memory', actor: 'user', data: { action: 'erased an item' } });
+      return null;
+    },
+    'memory.restore': ({ id }) => {
+      const item = direct(() => memory.restore(id));
+      audit.append({ kind: 'user.memory', actor: 'user', data: { action: 'restored an item' } });
+      return item;
+    },
+    'memory.clear': () => {
+      const erased = memory.eraseAll();
+      audit.append({ kind: 'user.memory', actor: 'user', data: { action: 'erased everything', count: erased } });
+      return { erased };
     },
 
     'tasks.list': () => ({ tasks: tasks.list() }),

@@ -18,6 +18,8 @@ import { localDate, nextRun } from '../scheduler/schedule';
 import type { AclStore } from '../security/acl';
 import type { AuditLog } from '../security/audit';
 import type { InboxStore } from '../security/inbox';
+import type { MemoryStore } from '../stores/memory';
+import { promptContext } from './context';
 import { buildSystemPrompt, unattendedNote } from './prompts';
 import type { ModelRouter } from './router';
 
@@ -53,6 +55,7 @@ export interface TaskDeps {
   acl: AclStore;
   audit: AuditLog;
   inbox: InboxStore;
+  memory: MemoryStore;
   notifier: Notifier;
   onChanged(): void;
   onInternalError(error: unknown, context: string): void;
@@ -260,12 +263,10 @@ export class TaskService {
     let status: TaskRun['status'] = 'complete';
     let answeredBy: string | null = null;
     try {
-      const switchedOff = acl
-        .list()
-        .filter((capability) => capability.state === 'off')
-        .map((capability) => capability.label);
       const events = engine.runTurn({
-        systemPrompt: buildSystemPrompt(clock.now(), switchedOff) + unattendedNote(task.name),
+        systemPrompt:
+          buildSystemPrompt(promptContext({ clock, acl, memory: this.#deps.memory }, context.task?.capabilities)) +
+          unattendedNote(task.name),
         history: [],
         userMessage: task.prompt,
         model: route.model,

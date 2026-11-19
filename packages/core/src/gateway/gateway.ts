@@ -170,7 +170,7 @@ export class ToolGateway {
         tool: name,
         capability: tool.capability,
         title: description.title,
-        input: loggable(input),
+        input: loggable(tool.logInput ? tool.logInput(input) : input),
         risk: decision.risk,
         decision: decision.decision,
         reasons: decision.reasons,
@@ -220,6 +220,7 @@ export class ToolGateway {
                 risk: decision.risk,
                 reasons: decision.reasons,
                 secondOpinion: opinion,
+                tainted: turn.state.tainted,
               }) ?? null);
         if (queued === null) {
           return refuse(decision.risk, 'This needs your approval, which an unattended run cannot give.');
@@ -281,7 +282,7 @@ export class ToolGateway {
     }
 
     try {
-      const output: unknown = await tool.execute(input);
+      const output: unknown = await tool.execute(input, { tainted: turn.state.tainted });
       const effect = assessment.effect ?? tool.effect;
       if (effect !== 'read') turn.state.writes += 1;
       if (tool.returnsUntrusted) turn.state.tainted = true;
@@ -333,7 +334,7 @@ export class ToolGateway {
         tool: tool.name,
         capability: tool.capability,
         title: description.title,
-        input: loggable(input),
+        input: loggable(tool.logInput ? tool.logInput(input) : input),
         risk: decision.risk,
         decision: refused ? 'deny' : 'ask',
         reasons: refused ? decision.reasons : [`Requested by the scheduled task "${stored.taskName}".`],
@@ -350,7 +351,7 @@ export class ToolGateway {
     }
     audit.append({ kind: 'approval', actor: 'user', ...ref, data: { tool: tool.name, outcome: 'approved', via: 'inbox' } });
     try {
-      await tool.execute(input);
+      await tool.execute(input, { tainted: stored.tainted });
       record('executed', null);
       return { executed: true, detail: null };
     } catch (error) {

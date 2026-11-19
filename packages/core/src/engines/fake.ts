@@ -15,6 +15,8 @@ import {
 
 export interface FakeTurn {
   userMessage: string;
+  /** The instructions this turn was given, including anything remembered about the user. */
+  systemPrompt: string;
   /** The model and effort this turn was routed to. */
   model: string;
   effort: Effort;
@@ -66,6 +68,7 @@ export class FakeEngine implements AgentEngine {
     queue.push({ type: 'model_resolved', model: input.model });
     const turn: FakeTurn = {
       userMessage: input.userMessage,
+      systemPrompt: input.systemPrompt,
       model: input.model,
       effort: input.effort,
       signal: input.signal,
@@ -91,6 +94,7 @@ export class FakeEngine implements AgentEngine {
  *   add <n> todos         birthday <name> <day>/<month>
  *   write file <path> <text>     replace file <path> <text>     read file <path>
  *   remind <seconds>s <message>
+ *   remember <text>       recall       forget <text>
  */
 export const demoScript: FakeScript = async (turn) => {
   const message = turn.userMessage.trim();
@@ -136,6 +140,16 @@ export const demoScript: FakeScript = async (turn) => {
       fireAt: new Date(Date.now() + Number(match[1]) * 1000).toISOString(),
     });
     turn.say(result.ok ? `I will remind you: ${match[2]}.` : `I could not set that. ${result.content}`);
+  } else if ((match = message.match(/^remember (.+)$/i))) {
+    const result = await turn.callTool('memory_save', { content: match[1] });
+    turn.say(result.ok ? 'I will remember that.' : `I could not remember that. ${result.content}`);
+  } else if (/^recall$/i.test(message)) {
+    const notes = remembered(turn.systemPrompt);
+    turn.say(notes.length === 0 ? 'I remember nothing about you.' : `I remember: ${notes.map((note) => note.content).join('; ')}`);
+  } else if ((match = message.match(/^forget (.+)$/i))) {
+    const note = remembered(turn.systemPrompt).find((candidate) => candidate.content.includes(match![1]!));
+    const result = note ? await turn.callTool('memory_delete', { id: note.id }) : { ok: false, content: 'I had not remembered that.' };
+    turn.say(result.ok ? 'Forgotten.' : `I could not forget that. ${result.content}`);
   } else if (/^show formatting$/i.test(message)) {
     turn.say(
       [
@@ -157,3 +171,9 @@ export const demoScript: FakeScript = async (turn) => {
     turn.say('This is the scripted test engine. Try "add todo buy milk" or "list todos".');
   }
 };
+
+/** The notes the system prompt lists inside <user_memory>, as a model would read them. */
+export function remembered(systemPrompt: string): Array<{ id: string; content: string }> {
+  const block = systemPrompt.match(/<user_memory>\n([\s\S]*?)\n<\/user_memory>/)?.[1] ?? '';
+  return [...block.matchAll(/^- \(([0-9a-f]+)\) (.*)$/gm)].map((line) => ({ id: line[1]!, content: line[2]! }));
+}

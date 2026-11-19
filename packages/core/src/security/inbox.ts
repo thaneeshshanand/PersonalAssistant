@@ -26,6 +26,8 @@ export interface DeferredCall {
   risk: RiskTier;
   reasons: string[];
   secondOpinion: SecondOpinion | null;
+  /** The run had read outside content when it asked for this. */
+  tainted: boolean;
 }
 
 /** What is needed to carry out a stored action once the user approves it. */
@@ -34,6 +36,7 @@ export interface StoredAction {
   tool: string;
   input: unknown;
   taskName: string;
+  tainted: boolean;
 }
 
 /**
@@ -71,6 +74,7 @@ export class InboxStore {
       risk: call.risk,
       reasons: JSON.stringify(call.reasons),
       secondOpinion: call.secondOpinion === null ? null : JSON.stringify(call.secondOpinion),
+      tainted: call.tainted,
       status: 'pending',
       detail: null,
       createdAt: now.toISOString(),
@@ -99,13 +103,20 @@ export class InboxStore {
   find(id: string): StoredAction | null {
     const row = this.#pending().find((candidate) => candidate.id === id);
     if (!row) return null;
-    return { id: row.id, tool: row.tool, input: JSON.parse(row.input) as unknown, taskName: row.taskName };
+    return {
+      id: row.id,
+      tool: row.tool,
+      input: JSON.parse(row.input) as unknown,
+      taskName: row.taskName,
+      tainted: row.tainted,
+    };
   }
 
+  /** Closes an item. Its stored input and details are dropped; only the outcome is kept. */
   resolve(id: string, status: 'executed' | 'denied' | 'failed', detail: string | null): void {
     this.#db
       .update(schema.pendingActions)
-      .set({ status, detail, resolvedAt: this.#clock.now().toISOString() })
+      .set({ status, detail, input: '{}', fields: '[]', resolvedAt: this.#clock.now().toISOString() })
       .where(and(eq(schema.pendingActions.id, id), eq(schema.pendingActions.status, 'pending')))
       .run();
     this.#changed();
@@ -123,7 +134,7 @@ export class InboxStore {
     for (const row of lapsed) {
       this.#db
         .update(schema.pendingActions)
-        .set({ status: 'expired', resolvedAt: now })
+        .set({ status: 'expired', input: '{}', fields: '[]', resolvedAt: now })
         .where(eq(schema.pendingActions.id, row.id))
         .run();
     }

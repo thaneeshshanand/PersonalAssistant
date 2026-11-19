@@ -36,6 +36,8 @@ export const CapabilityId = z.enum([
   'files.read',
   'files.write',
   'files.delete',
+  'memory.read',
+  'memory.write',
 ]);
 export type CapabilityId = z.infer<typeof CapabilityId>;
 
@@ -338,3 +340,22 @@ export const TodaySummary = z.object({
   inboxCount: z.number().int().nonnegative(),
 });
 export type TodaySummary = z.infer<typeof TodaySummary>;
+
+// --- Memory ----------------------------------------------------------------
+
+export const MemoryCategory = z.enum(['preference', 'fact', 'person', 'routine', 'other']);
+export type MemoryCategory = z.infer<typeof MemoryCategory>;
+
+/** One thing the assistant keeps in mind about you between conversations. */
+export const MemoryItem = z.object({
+  id: z.string(),
+  content: z.string(),
+  category: MemoryCategory,
+  /** Who wrote it down: the assistant during a conversation, or you on the Memory screen. */
+  source: z.enum(['assistant', 'user']),
+  /** Saved in a request that had read outside content; you approved it at the time. */
+  afterOutsideContent: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type MemoryItem = z.infer<typeof MemoryItem>;

@@ -17,6 +17,8 @@ import type { ToolGateway, TurnContext } from '../gateway/gateway';
 import type { Clock } from '../ports';
 import type { AclStore } from '../security/acl';
 import type { AuditLog } from '../security/audit';
+import type { MemoryStore } from '../stores/memory';
+import { promptContext } from './context';
 import { buildSystemPrompt } from './prompts';
 import type { ModelRouter, Route } from './router';
 
@@ -38,6 +40,7 @@ export interface ChatDeps {
   router: ModelRouter;
   acl: AclStore;
   audit: AuditLog;
+  memory: MemoryStore;
   emit(event: ChatEvent): void;
   onInternalError(error: unknown, context: string): void;
 }
@@ -288,13 +291,7 @@ export class ChatService {
 
         let limitReached = false;
         const events = engine.runTurn({
-          systemPrompt: buildSystemPrompt(
-            clock.now(),
-            this.#deps.acl
-              .list()
-              .filter((capability) => capability.state === 'off')
-              .map((capability) => capability.label),
-          ),
+          systemPrompt: buildSystemPrompt(promptContext(this.#deps)),
           history: turn.history,
           userMessage: params.text,
           model: current.model,

@@ -12,6 +12,7 @@ export {
   demoScript,
   FakeEngine,
   isRiskCheck,
+  remembered,
   type FakeCompletion,
   type FakeScript,
   type FakeTurn,

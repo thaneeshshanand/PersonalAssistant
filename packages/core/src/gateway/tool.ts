@@ -20,6 +20,12 @@ export interface ToolAssessment {
   alwaysAllow?: { scopeKey: string; label: string };
 }
 
+/** What a tool is told about the request it runs in. */
+export interface ToolRunContext {
+  /** The request has read content from outside sources. */
+  tainted: boolean;
+}
+
 /**
  * A tool is one narrow action with a strict input shape and a declaration of
  * what it touches. The declaration, not the model, decides how it is treated.
@@ -38,7 +44,12 @@ export interface ToolDefinition<Schema extends z.ZodObject = z.ZodObject> {
   assess?(input: z.output<Schema>): ToolAssessment;
   /** Builds the human-readable description from validated arguments. Must not use model prose. */
   describe(input: z.output<Schema>): ToolDescription;
-  execute(input: z.output<Schema>): Promise<unknown> | unknown;
+  /**
+   * What to record in the activity log in place of the input, for tools whose
+   * input is something the user must be able to erase completely.
+   */
+  logInput?(input: z.output<Schema>): unknown;
+  execute(input: z.output<Schema>, context: ToolRunContext): Promise<unknown> | unknown;
 }
 
 // Tools with different input shapes live in one registry.

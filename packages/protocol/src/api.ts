@@ -16,6 +16,8 @@ import {
   Effort,
   FolderAccess,
   FolderMode,
+  MemoryCategory,
+  MemoryItem,
   PendingAction,
   Reminder,
   RoutingTable,
@@ -136,6 +138,26 @@ export const api = {
 
   'today.get': { params: NoParams, result: TodaySummary },
 
+  // What the assistant remembers. You can read, correct and erase all of it here.
+  'memory.list': {
+    params: NoParams,
+    /** `removed` holds items the assistant took out; you can restore or erase them. */
+    result: z.object({ items: z.array(MemoryItem), removed: z.array(MemoryItem) }),
+  },
+  'memory.add': {
+    params: z.object({ content: z.string().trim().min(1).max(500), category: MemoryCategory.optional() }).strict(),
+    result: MemoryItem,
+  },
+  'memory.update': {
+    params: z.object({ id: Id, content: z.string().trim().min(1).max(500) }).strict(),
+    result: MemoryItem,
+  },
+  /** Erases one item for good. */
+  'memory.delete': { params: z.object({ id: Id }).strict(), result: z.null() },
+  'memory.restore': { params: z.object({ id: Id }).strict(), result: MemoryItem },
+  /** Erases everything the assistant remembers, for good. */
+  'memory.clear': { params: NoParams, result: z.object({ erased: z.number().int() }) },
+
   // Scheduled tasks are created and changed only here. The agent has no tool
   // for it, so nothing it reads can make it schedule work for itself.
   'tasks.list': { params: NoParams, result: z.object({ tasks: z.array(ScheduledTask) }) },
@@ -245,6 +267,7 @@ export const events = {
       'routing',
       'tasks',
       'inbox',
+      'memory',
     ]),
   }),
   'agent.paused': z.object({ paused: z.boolean() }),
