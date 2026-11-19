@@ -1,0 +1,119 @@
+// Drives the real Claude engine through the core, with no desktop shell.
+//
+// This makes a handful of small requests on your Claude subscription, so it is
+// a manual check and not part of the test suite. Run: npm run core:live
+// Add --slow-approval to hold an approval open for 75 seconds before answering.
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  api,
+  createClient,
+  createTransportPair,
+  RpcPeer,
+  type ApprovalRequest,
+  type ChatEvent,
+  type ChatMessage,
+} from '@assistant/protocol';
+import { createCore, MemorySecretStore } from '../src/index';
+
+const slowApproval = process.argv.includes('--slow-approval');
+const failures: string[] = [];
+const check = (label: string, ok: boolean, detail = ''): void => {
+  console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${label}${detail ? ` — ${detail}` : ''}`);
+  if (!ok) failures.push(label);
+};
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function main(): Promise<void> {
+  const dataDir = mkdtempSync(join(tmpdir(), 'assistant-live-'));
+  const finished = new Map<string, ChatMessage>();
+  const waiters = new Map<string, (message: ChatMessage) => void>();
+  let onApproval: (request: ApprovalRequest) => void = () => {};
+
+  const core = await createCore({
+    dataDir,
+    appVersion: 'live-check',
+    secrets: new MemorySecretStore(),
+    emit: (topic, payload) => {
+      if (topic === 'approval.requested') onApproval(payload as ApprovalRequest);
+      if (topic !== 'chat.event') return;
+      const event = payload as ChatEvent;
+      if (event.type !== 'turn_finished') return;
+      finished.set(event.turnId, event.message);
+      waiters.get(event.turnId)?.(event.message);
+    },
+  });
+  const [clientSide, coreSide] = createTransportPair();
+  new RpcPeer(coreSide, core.handleRequest);
+  const client = createClient(api, new RpcPeer(clientSide, async () => null, { timeoutMs: 300_000 }));
+
+  let conversationId: string | undefined;
+  const say = async (text: string): Promise<ChatMessage> => {
+    const started = Date.now();
+    const sent = await client.call('chat.send', { conversationId, text, model: 'haiku', effort: 'low' });
+    conversationId = sent.conversationId;
+    const message =
+      finished.get(sent.turnId) ??
+      (await new Promise<ChatMessage>((resolve) => waiters.set(sent.turnId, resolve)));
+    console.log(`\n> ${text}\n< ${message.text.replaceAll('\n', ' ')}  [${message.status}, ${Date.now() - started} ms]`);
+    for (const call of message.toolCalls) console.log(`    tool ${call.tool}: ${call.outcome} (${call.title})`);
+    return message;
+  };
+  const todos = async () => (await client.call('todos.list', {})).todos;
+
+  try {
+    console.log(`Engine: ${core.status().agent.engine}`);
+
+    await say("Add 'buy oat milk' to my todo list with high priority, due tomorrow.");
+    let list = await todos();
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    const expectedDay = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+    check('todo was created', list.length === 1 && /oat milk/i.test(list[0]?.title ?? ''));
+    check('priority was understood', list[0]?.priority === 'high', String(list[0]?.priority));
+    check('"tomorrow" became the right date', (list[0]?.dueAt ?? '').startsWith(expectedDay), String(list[0]?.dueAt));
+
+    await say('Actually, mark that one as done.');
+    list = await todos();
+    check('follow-up used the conversation so far', list[0]?.status === 'done', String(list[0]?.status));
+
+    await client.call('permissions.set', { id: 'todos.write', state: 'ask' });
+    let asked: ApprovalRequest | undefined;
+    onApproval = (request) => {
+      asked = request;
+      void (async () => {
+        if (slowApproval) {
+          console.log('    (holding the approval open for 75 seconds)');
+          await sleep(75_000);
+        }
+        await client.call('approvals.resolve', { id: request.id, decision: 'approve' });
+      })();
+    };
+    await say("Add 'call the dentist' to my list.");
+    list = await todos();
+    check('approval was requested', asked !== undefined, asked?.title ?? '');
+    check('approved action ran', list.some((todo) => /dentist/i.test(todo.title)));
+
+    await client.call('permissions.set', { id: 'todos.write', state: 'off' });
+    onApproval = () => {};
+    const refused = await say("Add 'this must not appear' to my list.");
+    list = await todos();
+    check('switched-off capability did nothing', !list.some((todo) => /must not appear/i.test(todo.title)));
+    check('the reply did not claim success', !/\b(added|done)\b/i.test(refused.text) || /can(no|')t|unable|not able|off/i.test(refused.text), refused.text.slice(0, 80));
+
+    const verification = await client.call('activity.verify', {});
+    check('activity log chain is intact', verification.ok, `${verification.checked} entries`);
+  } finally {
+    core.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+
+  console.log(failures.length === 0 ? '\nLive check passed.' : `\nLive check FAILED: ${failures.join('; ')}`);
+  process.exit(failures.length === 0 ? 0 : 1);
+}
+
+main().catch((error) => {
+  console.error('Live check crashed:', error);
+  process.exit(1);
+});

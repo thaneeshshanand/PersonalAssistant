@@ -1,4 +1,12 @@
-export { createCore, MissingDatabaseKeyError, type Core, type CoreOptions } from './core';
+export {
+  createCore,
+  MissingDatabaseKeyError,
+  type Core,
+  type CoreEventSink,
+  type CoreOptions,
+} from './core';
 export { DatabaseKeyError } from './db/client';
+export type { AgentEngine, EngineEvent, EngineTool, EngineTurnInput } from './engines/engine';
+export { demoScript, FakeEngine, type FakeScript, type FakeTurn } from './engines/fake';
 export { MemorySecretStore, systemClock, type Clock, type SecretStore } from './ports';
 export { CORE_VERSION } from './version';

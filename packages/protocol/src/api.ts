@@ -1,12 +1,31 @@
 import { z } from 'zod';
 import type { Contract } from './contract';
+import {
+  ActivityEntry,
+  ApprovalOutcome,
+  ApprovalRequest,
+  Birthday,
+  Capability,
+  CapabilityId,
+  CapabilityState,
+  ChatEvent,
+  ChatMessage,
+  ConversationSummary,
+  Effort,
+  Reminder,
+  Todo,
+} from './schemas';
 
 /**
  * The public API of the core: everything a client (the desktop app today, a
  * remote client later) is allowed to ask for. Clients can call nothing else.
+ *
+ * Note what is absent: the agent has no way to reach any of these. Changing
+ * permissions, answering an approval and pausing are client-only actions.
  */
 
 const NoParams = z.object({}).strict();
+const Id = z.string().min(1).max(64);
 
 export const SystemStatus = z.object({
   appVersion: z.string(),
@@ -21,11 +40,89 @@ export const SystemStatus = z.object({
     node: z.string(),
     platform: z.string(),
   }),
+  agent: z.object({
+    engine: z.string(),
+    defaultModel: z.string(),
+    defaultEffort: Effort,
+    paused: z.boolean(),
+  }),
 });
 export type SystemStatus = z.infer<typeof SystemStatus>;
 
 export const api = {
   'system.status': { params: NoParams, result: SystemStatus },
+
+  'chat.send': {
+    params: z
+      .object({
+        conversationId: Id.optional(),
+        text: z.string().trim().min(1).max(8000),
+        model: z.string().min(1).max(100).optional(),
+        effort: Effort.optional(),
+      })
+      .strict(),
+    result: z.object({ conversationId: z.string(), turnId: z.string() }),
+  },
+  'chat.cancel': { params: z.object({ turnId: Id }).strict(), result: z.null() },
+  'chat.history': {
+    params: z.object({ conversationId: Id }).strict(),
+    result: z.object({ messages: z.array(ChatMessage) }),
+  },
+  'chat.conversations': {
+    params: NoParams,
+    result: z.object({ conversations: z.array(ConversationSummary) }),
+  },
+
+  'approvals.pending': {
+    params: NoParams,
+    result: z.object({ approvals: z.array(ApprovalRequest) }),
+  },
+  'approvals.resolve': {
+    params: z.object({ id: Id, decision: z.enum(['approve', 'deny']) }).strict(),
+    result: z.object({ resolved: z.boolean() }),
+  },
+
+  'todos.list': {
+    params: z.object({ status: z.enum(['open', 'done', 'all']).optional() }).strict(),
+    result: z.object({ todos: z.array(Todo) }),
+  },
+  'todos.setDone': {
+    params: z.object({ id: Id, done: z.boolean() }).strict(),
+    result: Todo,
+  },
+  'reminders.list': { params: NoParams, result: z.object({ reminders: z.array(Reminder) }) },
+  'birthdays.list': { params: NoParams, result: z.object({ birthdays: z.array(Birthday) }) },
+
+  'permissions.list': {
+    params: NoParams,
+    result: z.object({ capabilities: z.array(Capability), paused: z.boolean() }),
+  },
+  'permissions.set': {
+    params: z.object({ id: CapabilityId, state: CapabilityState }).strict(),
+    result: Capability,
+  },
+  'agent.setPaused': {
+    params: z.object({ paused: z.boolean() }).strict(),
+    result: z.object({ paused: z.boolean() }),
+  },
+
+  'activity.list': {
+    params: z
+      .object({
+        limit: z.number().int().min(1).max(200).optional(),
+        beforeSeq: z.number().int().positive().optional(),
+      })
+      .strict(),
+    result: z.object({ entries: z.array(ActivityEntry) }),
+  },
+  'activity.verify': {
+    params: NoParams,
+    result: z.object({
+      ok: z.boolean(),
+      checked: z.number().int(),
+      brokenAtSeq: z.number().int().nullable(),
+    }),
+  },
 } satisfies Contract;
 
 export type Api = typeof api;
@@ -34,6 +131,14 @@ export type Api = typeof api;
 export const events = {
   'core.ready': SystemStatus,
   'core.failed': z.object({ message: z.string() }),
+  'chat.event': ChatEvent,
+  'approval.requested': ApprovalRequest,
+  'approval.resolved': z.object({ id: z.string(), outcome: ApprovalOutcome }),
+  'data.changed': z.object({
+    kind: z.enum(['todos', 'reminders', 'birthdays', 'permissions', 'activity']),
+  }),
+  'agent.paused': z.object({ paused: z.boolean() }),
 } as const;
 
 export type EventTopic = keyof typeof events;
+export type EventPayload<T extends EventTopic> = z.infer<(typeof events)[T]>;

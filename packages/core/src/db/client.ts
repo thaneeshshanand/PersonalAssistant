@@ -1,5 +1,8 @@
 import { chmodSync, existsSync } from 'node:fs';
-import Database from 'better-sqlite3-multiple-ciphers';
+// `better-sqlite3` is aliased in package.json to better-sqlite3-multiple-ciphers,
+// the build with encryption support. Drizzle imports the same name, so both
+// share one module.
+import Database from 'better-sqlite3';
 
 export type SqliteDatabase = Database.Database;
 

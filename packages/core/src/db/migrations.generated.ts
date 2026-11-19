@@ -8,5 +8,18 @@ export const migrations: Migration[] = [
     "statements": [
       "CREATE TABLE `settings` (\n\t`key` text PRIMARY KEY NOT NULL,\n\t`value` text NOT NULL,\n\t`updated_at` text NOT NULL\n);"
     ]
+  },
+  {
+    "id": 2,
+    "name": "0001_hot_stellaris",
+    "statements": [
+      "CREATE TABLE `audit_log` (\n\t`seq` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`at` text NOT NULL,\n\t`kind` text NOT NULL,\n\t`actor` text NOT NULL,\n\t`call_id` text,\n\t`conversation_id` text,\n\t`turn_id` text,\n\t`data` text NOT NULL,\n\t`prev_hash` text NOT NULL,\n\t`hash` text NOT NULL\n);",
+      "CREATE TABLE `birthdays` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`name` text NOT NULL,\n\t`month` integer NOT NULL,\n\t`day` integer NOT NULL,\n\t`year` integer,\n\t`notes` text,\n\t`source` text DEFAULT 'manual' NOT NULL,\n\t`deleted_at` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL\n);",
+      "CREATE TABLE `capabilities` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`state` text NOT NULL,\n\t`updated_at` text NOT NULL\n);",
+      "CREATE TABLE `conversations` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`title` text NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL\n);",
+      "CREATE TABLE `messages` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`conversation_id` text NOT NULL,\n\t`role` text NOT NULL,\n\t`text` text NOT NULL,\n\t`tool_calls` text DEFAULT '[]' NOT NULL,\n\t`engine` text,\n\t`model` text,\n\t`effort` text,\n\t`tainted` integer DEFAULT false NOT NULL,\n\t`status` text DEFAULT 'complete' NOT NULL,\n\t`created_at` text NOT NULL,\n\tFOREIGN KEY (`conversation_id`) REFERENCES `conversations`(`id`) ON UPDATE no action ON DELETE no action\n);",
+      "CREATE TABLE `reminders` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`message` text NOT NULL,\n\t`fire_at` text NOT NULL,\n\t`recurrence` text,\n\t`todo_id` text,\n\t`status` text DEFAULT 'scheduled' NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL\n);",
+      "CREATE TABLE `todos` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`title` text NOT NULL,\n\t`notes` text,\n\t`due_at` text,\n\t`priority` text DEFAULT 'normal' NOT NULL,\n\t`tags` text DEFAULT '[]' NOT NULL,\n\t`status` text DEFAULT 'open' NOT NULL,\n\t`completed_at` text,\n\t`deleted_at` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL\n);"
+    ]
   }
 ];

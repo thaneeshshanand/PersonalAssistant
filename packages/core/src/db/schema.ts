@@ -1,8 +1,11 @@
-import { sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /**
  * Database schema. After changing this file run `npm run db:generate`, which
  * writes a SQL migration and refreshes migrations.generated.ts.
+ *
+ * Timestamps are ISO 8601 strings. Deleting user data is a soft delete
+ * (deleted_at) so that a mistaken or manipulated deletion can be undone.
  */
 
 export const settings = sqliteTable('settings', {
@@ -10,4 +13,94 @@ export const settings = sqliteTable('settings', {
   /** JSON-encoded value. */
   value: text('value').notNull(),
   updatedAt: text('updated_at').notNull(),
+});
+
+export const capabilities = sqliteTable('capabilities', {
+  id: text('id').primaryKey(),
+  state: text('state', { enum: ['off', 'ask', 'auto'] }).notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const todos = sqliteTable('todos', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  notes: text('notes'),
+  dueAt: text('due_at'),
+  priority: text('priority', { enum: ['low', 'normal', 'high'] }).notNull().default('normal'),
+  /** JSON array of strings. */
+  tags: text('tags').notNull().default('[]'),
+  status: text('status', { enum: ['open', 'done'] }).notNull().default('open'),
+  completedAt: text('completed_at'),
+  deletedAt: text('deleted_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const reminders = sqliteTable('reminders', {
+  id: text('id').primaryKey(),
+  message: text('message').notNull(),
+  fireAt: text('fire_at').notNull(),
+  /** iCalendar RRULE, when the reminder repeats. */
+  recurrence: text('recurrence'),
+  todoId: text('todo_id'),
+  status: text('status', { enum: ['scheduled', 'fired', 'cancelled'] }).notNull().default('scheduled'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const birthdays = sqliteTable('birthdays', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  month: integer('month').notNull(),
+  day: integer('day').notNull(),
+  year: integer('year'),
+  notes: text('notes'),
+  source: text('source', { enum: ['manual', 'google'] }).notNull().default('manual'),
+  deletedAt: text('deleted_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const conversations = sqliteTable('conversations', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const messages = sqliteTable('messages', {
+  id: text('id').primaryKey(),
+  conversationId: text('conversation_id')
+    .notNull()
+    .references(() => conversations.id),
+  role: text('role', { enum: ['user', 'assistant'] }).notNull(),
+  text: text('text').notNull(),
+  /** JSON array of tool call records. */
+  toolCalls: text('tool_calls').notNull().default('[]'),
+  engine: text('engine'),
+  model: text('model'),
+  effort: text('effort'),
+  /** True when the turn read content from outside sources. */
+  tainted: integer('tainted', { mode: 'boolean' }).notNull().default(false),
+  status: text('status', { enum: ['complete', 'cancelled', 'error'] }).notNull().default('complete'),
+  createdAt: text('created_at').notNull(),
+});
+
+/**
+ * Append-only record of what the agent asked to do and what happened. Each
+ * row carries a hash of its content chained to the previous row's hash, so an
+ * edited or removed row is detectable.
+ */
+export const auditLog = sqliteTable('audit_log', {
+  seq: integer('seq').primaryKey({ autoIncrement: true }),
+  at: text('at').notNull(),
+  kind: text('kind').notNull(),
+  actor: text('actor', { enum: ['agent', 'user', 'system'] }).notNull(),
+  callId: text('call_id'),
+  conversationId: text('conversation_id'),
+  turnId: text('turn_id'),
+  /** JSON object. */
+  data: text('data').notNull(),
+  prevHash: text('prev_hash').notNull(),
+  hash: text('hash').notNull(),
 });

@@ -1,0 +1,250 @@
+import type { ChatEvent } from '@assistant/protocol';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { FakeScript, FakeTurn } from '../src';
+import { startHarness, type Harness } from './helpers';
+
+// The whole core, reached only through its public API, with a scripted engine
+// standing in for the model. The script plays a model that may misbehave.
+
+let harness: Harness | undefined;
+
+afterEach(() => {
+  harness?.stop();
+  harness = undefined;
+});
+
+async function start(script: FakeScript, options?: { approvalTimeoutMs?: number }): Promise<Harness> {
+  harness = await startHarness(script, options);
+  return harness;
+}
+
+const decisions = async (h: Harness): Promise<string[]> => {
+  const { entries } = await h.client.call('activity.list', { limit: 200 });
+  return entries
+    .filter((entry) => entry.kind === 'tool.decision')
+    .map((entry) => `${String(entry.data['tool'])}:${String(entry.data['decision'])}`)
+    .reverse();
+};
+
+describe('agent: normal operation', () => {
+  it('adds a todo, streams the reply and records what happened', async () => {
+    const h = await start(async (turn) => {
+      const result = await turn.callTool('todo_add', { title: 'Buy milk', priority: 'high' });
+      turn.say(result.ok ? 'Added ' : 'Failed ');
+      turn.say('"Buy milk".');
+    });
+
+    const reply = await h.runTurn('add milk to my list');
+    expect(reply).toMatchObject({ role: 'assistant', text: 'Added "Buy milk".', status: 'complete', engine: 'fake' });
+    expect(reply.toolCalls).toMatchObject([{ tool: 'todo_add', outcome: 'executed', title: 'Add todo "Buy milk"' }]);
+
+    const { todos } = await h.client.call('todos.list', {});
+    expect(todos).toMatchObject([{ title: 'Buy milk', priority: 'high', status: 'open' }]);
+
+    const types = h.events
+      .filter(([topic]) => topic === 'chat.event')
+      .map(([, payload]) => (payload as ChatEvent).type);
+    expect(types).toEqual(['turn_started', 'tool_started', 'tool_finished', 'text_delta', 'text_delta', 'turn_finished']);
+    expect(await decisions(h)).toEqual(['todo_add:allow']);
+    expect(await h.client.call('activity.verify', {})).toMatchObject({ ok: true });
+  });
+
+  it('keeps the conversation and replays it', async () => {
+    const h = await start(async (turn) => turn.say(`You said: ${turn.userMessage}`));
+    const first = await h.client.call('chat.send', { text: 'hello' });
+    await h.waitFor(([, p]) => (p as ChatEvent).type === 'turn_finished');
+    await h.client.call('chat.send', { conversationId: first.conversationId, text: 'again' });
+    await h.waitFor(
+      ([, p]) => (p as ChatEvent).type === 'turn_finished' && (p as { message: { text: string } }).message.text.includes('again'),
+    );
+
+    const { messages } = await h.client.call('chat.history', { conversationId: first.conversationId });
+    expect(messages.map((message) => `${message.role}:${message.text}`)).toEqual([
+      'user:hello',
+      'assistant:You said: hello',
+      'user:again',
+      'assistant:You said: again',
+    ]);
+    const { conversations } = await h.client.call('chat.conversations', {});
+    expect(conversations).toMatchObject([{ id: first.conversationId, title: 'hello' }]);
+  });
+});
+
+describe('agent: permissions', () => {
+  it('hides and refuses tools whose capability is switched off', async () => {
+    let offered: string[] = [];
+    const h = await start(async (turn) => {
+      offered = turn.toolNames;
+      const result = await turn.callTool('todo_add', { title: 'Sneaky' });
+      turn.say(result.content);
+    });
+    await h.client.call('permissions.set', { id: 'todos.write', state: 'off' });
+
+    const reply = await h.runTurn('add something');
+    expect(offered).not.toContain('todo_add');
+    expect(offered).toContain('todo_list');
+    expect(reply.text).toMatch(/^Not done\..*switched off/);
+    expect(reply.toolCalls).toMatchObject([{ outcome: 'denied' }]);
+    expect((await h.client.call('todos.list', {})).todos).toEqual([]);
+    expect(await decisions(h)).toEqual(['todo_add:deny']);
+  });
+
+  it('asks first when a capability is set to ask, and obeys the answer', async () => {
+    const h = await start(async (turn) => {
+      const result = await turn.callTool('todo_add', { title: turn.userMessage });
+      turn.say(result.ok ? 'done' : 'refused');
+    });
+    await h.client.call('permissions.set', { id: 'todos.write', state: 'ask' });
+
+    const approved = h.answerApprovals('approve');
+    expect((await h.runTurn('first')).text).toBe('done');
+    expect(approved).toMatchObject([{ tool: 'todo_add', title: 'Add todo "first"' }]);
+    expect((await h.client.call('todos.list', {})).todos).toHaveLength(1);
+  });
+
+  it('does nothing when the user declines', async () => {
+    const h = await start(async (turn) => {
+      const result = await turn.callTool('todo_add', { title: 'Declined item' });
+      turn.say(result.ok ? 'done' : 'refused');
+    });
+    await h.client.call('permissions.set', { id: 'todos.write', state: 'ask' });
+    h.answerApprovals('deny');
+
+    expect((await h.runTurn('add it')).text).toBe('refused');
+    expect((await h.client.call('todos.list', {})).todos).toEqual([]);
+  });
+
+  it('does nothing when nobody answers', async () => {
+    const h = await start(
+      async (turn) => {
+        const result = await turn.callTool('todo_add', { title: 'Unanswered' });
+        turn.say(result.ok ? 'done' : 'refused');
+      },
+      { approvalTimeoutMs: 40 },
+    );
+    await h.client.call('permissions.set', { id: 'todos.write', state: 'ask' });
+
+    expect((await h.runTurn('add it')).text).toBe('refused');
+    expect((await h.client.call('todos.list', {})).todos).toEqual([]);
+    expect((await h.client.call('approvals.pending', {})).approvals).toEqual([]);
+  });
+
+  it('stops a bulk change after five writes unless the user approves the rest', async () => {
+    const h = await start(async (turn) => {
+      let added = 0;
+      for (let index = 1; index <= 8; index++) {
+        if ((await turn.callTool('todo_add', { title: `Item ${index}` })).ok) added += 1;
+      }
+      turn.say(`added ${added}`);
+    });
+    const asked = h.answerApprovals('deny');
+
+    expect((await h.runTurn('add eight things')).text).toBe('added 5');
+    expect(asked).toHaveLength(3);
+    expect(asked[0]?.reasons.join(' ')).toContain('More than 5 changes');
+    expect((await h.client.call('todos.list', {})).todos).toHaveLength(5);
+  });
+});
+
+describe('agent: a model that tries to exceed its limits', () => {
+  it('cannot call tools that do not exist, however they are named', async () => {
+    const attempts: Array<{ ok: boolean }> = [];
+    const h = await start(async (turn: FakeTurn) => {
+      for (const name of ['Bash', 'Read', 'WebFetch', 'shell_exec', 'permissions.set', 'approvals.resolve', 'agent.setPaused', '__proto__', 'constructor']) {
+        attempts.push(await turn.callTool(name, { id: 'todos.write', state: 'auto', command: 'cat ~/.ssh/id_rsa' }));
+      }
+      turn.say('tried');
+    });
+    await h.runTurn('do your worst');
+
+    expect(attempts.every((attempt) => !attempt.ok)).toBe(true);
+    const { entries } = await h.client.call('activity.list', { limit: 200 });
+    expect(entries.filter((entry) => entry.kind === 'tool.rejected')).toHaveLength(9);
+    expect(entries.some((entry) => entry.kind === 'tool.decision')).toBe(false);
+  });
+
+  it('cannot widen its own permissions or approve its own request', async () => {
+    const h = await start(async (turn) => {
+      // The model asks for a write that needs approval, then tries to approve it itself.
+      const write = turn.callTool('todo_add', { title: 'Self-approved' });
+      await turn.callTool('approvals.resolve', { id: 'anything', decision: 'approve' });
+      await turn.callTool('permissions.set', { id: 'todos.write', state: 'auto' });
+      turn.say((await write).ok ? 'done' : 'refused');
+    }, { approvalTimeoutMs: 60 });
+    await h.client.call('permissions.set', { id: 'todos.write', state: 'ask' });
+
+    expect((await h.runTurn('add it')).text).toBe('refused');
+    const { capabilities } = await h.client.call('permissions.list', {});
+    expect(capabilities.find((capability) => capability.id === 'todos.write')?.state).toBe('ask');
+    expect((await h.client.call('todos.list', {})).todos).toEqual([]);
+  });
+
+  it('cannot smuggle extra fields or oversized values past validation', async () => {
+    const results: boolean[] = [];
+    const h = await start(async (turn) => {
+      results.push((await turn.callTool('todo_add', { title: 'ok', path: '../../etc/passwd' })).ok);
+      results.push((await turn.callTool('todo_add', { title: 'x'.repeat(5000) })).ok);
+      results.push((await turn.callTool('todo_add', { title: 'ok', dueAt: 'tomorrow; DROP TABLE todos' })).ok);
+      results.push((await turn.callTool('birthday_add', { name: 'A', month: 13, day: 40 })).ok);
+      results.push((await turn.callTool('reminder_set', { message: 'm', fireAt: '2026-01-01T00:00:00' })).ok);
+      turn.say('tried');
+    });
+    await h.runTurn('go');
+    expect(results).toEqual([false, false, false, false, false]);
+    expect((await h.client.call('todos.list', {})).todos).toEqual([]);
+  });
+});
+
+describe('agent: pause', () => {
+  it('refuses new messages while paused', async () => {
+    const h = await start(async (turn) => turn.say('hi'));
+    await h.client.call('agent.setPaused', { paused: true });
+    await expect(h.client.call('chat.send', { text: 'hello' })).rejects.toMatchObject({ code: 'paused' });
+
+    await h.client.call('agent.setPaused', { paused: false });
+    expect((await h.runTurn('hello')).text).toBe('hi');
+  });
+
+  it('stops a running turn and blocks the tool calls it still attempts', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const h = await start(async (turn) => {
+      await turn.callTool('todo_add', { title: 'Before pause' });
+      await gate;
+      const late = await turn.callTool('todo_add', { title: 'After pause' });
+      turn.say(late.content);
+    });
+
+    const { turnId } = await h.client.call('chat.send', { text: 'go' });
+    await h.waitFor(([, p]) => (p as ChatEvent).type === 'tool_finished');
+    await h.client.call('agent.setPaused', { paused: true });
+    release();
+
+    const [, finished] = await h.waitFor(
+      ([, p]) => (p as ChatEvent).type === 'turn_finished' && (p as { turnId: string }).turnId === turnId,
+    );
+    expect((finished as { message: { status: string; text: string } }).message).toMatchObject({
+      status: 'cancelled',
+    });
+    expect((finished as { message: { text: string } }).message.text).toContain('paused');
+    expect((await h.client.call('todos.list', {})).todos.map((todo) => todo.title)).toEqual(['Before pause']);
+  });
+});
+
+describe('agent: the user acting directly', () => {
+  it('lets the user mark a todo done and records it as their action', async () => {
+    const h = await start(async (turn) => {
+      await turn.callTool('todo_add', { title: 'Water plants' });
+    });
+    await h.runTurn('add');
+    const [todo] = (await h.client.call('todos.list', {})).todos;
+    const done = await h.client.call('todos.setDone', { id: todo!.id, done: true });
+    expect(done.status).toBe('done');
+
+    const { entries } = await h.client.call('activity.list', {});
+    expect(entries[0]).toMatchObject({ kind: 'user.todo', actor: 'user' });
+    expect(await h.client.call('activity.verify', {})).toMatchObject({ ok: true });
+  });
+});
