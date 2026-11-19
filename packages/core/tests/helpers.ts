@@ -47,6 +47,10 @@ export interface TestDb {
 export function createTestDb(clock: Clock = fixedClock()): TestDb {
   const dir = mkdtempSync(join(tmpdir(), 'assistant-test-'));
   const sqlite = openDatabase({ path: join(dir, 'test.db'), keyHex: randomBytes(32).toString('hex') });
+  // A throwaway database need not survive a power cut. Without this, every
+  // commit waits for the disk, and a test that makes hundreds of them can run
+  // out of time when the disk is busy.
+  sqlite.pragma('synchronous = OFF');
   migrate(sqlite, migrations, () => clock.now());
   return {
     db: createDb(sqlite),

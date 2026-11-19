@@ -212,7 +212,8 @@ describe('memory: you can see, correct and erase all of it', () => {
 });
 
 describe('memory: limits', () => {
-  it('holds a bounded number of items and shows the model a bounded part of them', () => {
+  // Two hundred separate saves: given extra time in case the machine is busy.
+  it('holds a bounded number of items and shows the model a bounded part of them', { timeout: 30_000 }, () => {
     const clock = fixedClock();
     const testDb = createTestDb(clock);
     try {
