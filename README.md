@@ -6,7 +6,9 @@ The full design is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Status
 
-Milestones M0 and M1 are complete. You can chat with the assistant, and it can manage todos, reminders and birthdays. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. Reminders are stored but do not fire notifications yet (M7). The Permissions screen arrives in M2.
+Milestones M0 to M2 are complete. You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals. Reminders are stored but do not fire notifications yet (M7).
+
+File access is off until you choose a workspace folder and switch the file permissions on.
 
 The assistant currently runs on your Claude subscription, using the Claude Code login already on this Mac.
 
@@ -50,11 +52,17 @@ Start the app with the scripted test engine, which understands commands such as 
 ASSISTANT_ENGINE=fake npm run dev
 ```
 
+It also understands `write file notes/a.md some text`, `replace file notes/a.md new text` and `read file notes/a.md`.
+
 ## Security properties in place
 
 - The model has no built-in tools. It can only request the narrow tools the core defines, and each request is validated, checked against your permissions, and logged before anything runs.
 - The agent cannot change permissions, answer its own approval requests, or pause and resume itself; those are client-only actions.
-- Changes beyond five in one request, any action under a capability set to "ask", and (once outside content exists) writes after reading outside content all need your approval.
+- Changes beyond five in one request, any action under a capability set to "ask", replacing or moving a file, and any change made after reading a file's contents all need your approval.
+- File paths are resolved to where they really point before they are checked, so `..`, absolute paths and symbolic links cannot reach outside the folders you shared. Hidden files, key and password files, your Library, and this app's own data and code are off limits even inside a shared folder.
+- A folder path only ever comes from the macOS folder dialog. Neither the window nor the model can supply one.
+- The assistant writes documents only (`.md`, `.txt`, `.csv`, `.json` and similar), never scripts or programs, and never marks a file executable.
+- "Always allow" covers one kind of action in one folder at its ordinary risk. It does not apply once a request has read outside content, and it is never offered for high-risk actions.
 - The Activity log is hash-chained, so an edited or removed entry is detected by "Verify log".
 - The window runs sandboxed with no Node access; it can only call the core's public API through one validated bridge.
 - The window cannot navigate away, open other windows, or make network requests to anything but the app's own files.

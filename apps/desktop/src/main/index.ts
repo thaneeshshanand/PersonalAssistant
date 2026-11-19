@@ -1,6 +1,6 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, Menu, nativeImage, Tray, type Session } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, shell, Tray, type Session } from 'electron';
 import { startCore, type CoreProcess } from './core-process';
 import { forwardEvent, registerIpc } from './ipc';
 import { rendererEntryUrl } from './origin';
@@ -52,7 +52,13 @@ function start(): void {
     appVersion: app.getVersion(),
     // The scripted test engine can only be selected in an unpackaged build.
     engine: !app.isPackaged && process.env['ASSISTANT_ENGINE'] === 'fake' ? 'fake' : 'claude',
+    // The agent can never be given this app's data or its program files. In
+    // development that means the whole repository, so it cannot edit its own code.
+    protectedDirs: [userData, app.isPackaged ? process.resourcesPath : join(app.getAppPath(), '..', '..')],
+    home: app.isPackaged ? null : (process.env['ASSISTANT_E2E_HOME'] ?? null),
     secrets: new KeychainSecretStore(join(userData, 'secrets.enc.json')),
+    pickFolder,
+    trashFile: (path) => shell.trashItem(path),
     onEvent: (topic, payload) => {
       if (topic === 'agent.paused') refreshTrayMenu((payload as { paused?: unknown }).paused === true);
       forwardEvent(mainWindow, topic, payload);
@@ -65,6 +71,33 @@ function start(): void {
   registerIpc(() => mainWindow, core);
   createTray();
   showWindow();
+}
+
+/**
+ * The system folder chooser. This is the only way a folder path ever reaches
+ * the core: neither the page nor the model can supply one.
+ */
+async function pickFolder(request: { title: string; startIn: string | null }): Promise<string | null> {
+  // Tests cannot click a native dialog, so an unpackaged build can read the
+  // answer from a file the test controls. Packaged builds ignore this entirely.
+  const answerFile = app.isPackaged ? undefined : process.env['ASSISTANT_E2E_PICK_FILE'];
+  if (answerFile !== undefined) {
+    const answer = readFileSync(answerFile, 'utf8').trim();
+    return answer === '' ? null : answer;
+  }
+
+  showWindow();
+  const options: Electron.OpenDialogOptions = {
+    title: request.title,
+    message: request.title,
+    buttonLabel: 'Share Folder',
+    properties: ['openDirectory', 'createDirectory'],
+    ...(request.startIn === null ? {} : { defaultPath: request.startIn }),
+  };
+  const result = mainWindow
+    ? await dialog.showOpenDialog(mainWindow, options)
+    : await dialog.showOpenDialog(options);
+  return result.canceled ? null : (result.filePaths[0] ?? null);
 }
 
 function showWindow(): void {

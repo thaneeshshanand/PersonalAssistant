@@ -8,6 +8,9 @@ export const EVENT_CHANNEL = 'assistant:event';
 
 type Reply = { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
 
+// A few API calls wait for the user to finish a system dialog.
+const CLIENT_REQUEST_TIMEOUT_MS = 10 * 60_000;
+
 const failure = (code: string, message: string): Reply => ({ ok: false, error: { code, message } });
 
 /**
@@ -33,7 +36,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, core: CorePro
       return failure('core_unavailable', 'The assistant core is not running.');
     }
     try {
-      return { ok: true, result: await core.peer.request(method, params) };
+      return { ok: true, result: await core.peer.request(method, params, CLIENT_REQUEST_TIMEOUT_MS) };
     } catch (error) {
       if (error instanceof RpcError) return failure(error.code, error.message);
       return failure('internal', 'Internal error');

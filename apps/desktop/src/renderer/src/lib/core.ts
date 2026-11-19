@@ -4,6 +4,7 @@ type Reply = { ok: true; result: unknown } | { ok: false; error: { code: string;
 
 /** Typed client for the core's public API, carried over the preload bridge. */
 export const core = createClient(api, {
+  // Time limits are applied by the main process, so the optional third argument is unused here.
   async request(method, params) {
     const reply = (await window.assistant.request(method, params)) as Reply;
     if (reply.ok) return reply.result;

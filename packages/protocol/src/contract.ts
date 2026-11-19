@@ -19,7 +19,12 @@ export type Implementation<C extends Contract> = {
 };
 
 export interface Requester {
-  request(method: string, params: unknown): Promise<unknown>;
+  request(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
+}
+
+export interface CallOptions {
+  /** How long to wait for the answer. Raise it for calls that wait on a person. */
+  timeoutMs?: number;
 }
 
 /**
@@ -45,16 +50,20 @@ export function createDispatcher<C extends Contract>(contract: C, impl: Implemen
 }
 
 export interface Client<C extends Contract> {
-  call<M extends keyof C & string>(method: M, params: ParamsOf<C, M>): Promise<ResultOf<C, M>>;
+  call<M extends keyof C & string>(
+    method: M,
+    params: ParamsOf<C, M>,
+    options?: CallOptions,
+  ): Promise<ResultOf<C, M>>;
 }
 
 /** Typed caller that validates what it sends and what it receives. */
 export function createClient<C extends Contract>(contract: C, requester: Requester): Client<C> {
   return {
-    async call(method, params) {
+    async call(method, params, options) {
       const def = contract[method] as MethodDef;
       const outgoing = def.params.parse(params);
-      const raw = await requester.request(method, outgoing);
+      const raw = await requester.request(method, outgoing, options?.timeoutMs);
       const parsed = def.result.safeParse(raw);
       if (!parsed.success) {
         throw new RpcError('invalid_result', `Unexpected response shape from "${method}"`);

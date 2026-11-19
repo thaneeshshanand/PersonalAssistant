@@ -14,6 +14,9 @@ export const CapabilityId = z.enum([
   'reminders.write',
   'birthdays.read',
   'birthdays.write',
+  'files.read',
+  'files.write',
+  'files.delete',
 ]);
 export type CapabilityId = z.infer<typeof CapabilityId>;
 
@@ -91,10 +94,43 @@ export const ApprovalRequest = z.object({
   fields: z.array(z.object({ label: z.string(), value: z.string() })),
   risk: RiskTier,
   reasons: z.array(z.string()),
+  /**
+   * When set, the user may choose to allow this kind of action from now on;
+   * the text says exactly what would be allowed. Null for anything high-risk
+   * or raised by circumstances such as outside content.
+   */
+  alwaysAllowLabel: z.string().nullable(),
   createdAt: z.string(),
   expiresAt: z.string(),
 });
 export type ApprovalRequest = z.infer<typeof ApprovalRequest>;
+
+/** A standing approval the user gave with "always allow". */
+export const ApprovalRule = z.object({
+  id: z.string(),
+  tool: z.string(),
+  label: z.string(),
+  createdAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+  useCount: z.number().int().nonnegative(),
+});
+export type ApprovalRule = z.infer<typeof ApprovalRule>;
+
+// --- Folders ---------------------------------------------------------------
+
+export const FolderMode = z.enum(['read', 'read-write']);
+export type FolderMode = z.infer<typeof FolderMode>;
+
+/** A folder the agent may reach: the workspace, or one the user granted explicitly. */
+export const FolderAccess = z.object({
+  id: z.string(),
+  kind: z.enum(['workspace', 'grant']),
+  path: z.string(),
+  mode: FolderMode,
+  grantedAt: z.string(),
+  expiresAt: z.string().nullable(),
+});
+export type FolderAccess = z.infer<typeof FolderAccess>;
 
 export const ApprovalOutcome = z.enum(['approved', 'denied', 'expired', 'cancelled']);
 export type ApprovalOutcome = z.infer<typeof ApprovalOutcome>;

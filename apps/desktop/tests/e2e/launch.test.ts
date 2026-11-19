@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core';
@@ -26,6 +26,11 @@ const shots = join(appDir, '..', '..', 'test-results');
 let app: ElectronApplication;
 let page: Page;
 let userData: string;
+// A pretend home folder, so the tests never touch real files.
+let home: string;
+let pickFile: string;
+/** Sets which folder the next "choose folder" dialog returns. */
+const nextPick = (folder: string): void => writeFileSync(pickFile, folder);
 
 const goTo = (section: string): Promise<void> =>
   page.getByRole('navigation').getByRole('button', { name: section, exact: true }).click();
@@ -37,6 +42,10 @@ const send = async (text: string): Promise<void> => {
 
 beforeAll(async () => {
   userData = mkdtempSync(join(tmpdir(), 'assistant-e2e-'));
+  home = join(realpathSync(mkdtempSync(join(tmpdir(), 'assistant-e2e-home-'))), 'home');
+  for (const dir of ['workspace', 'outside', 'documents']) mkdirSync(join(home, dir), { recursive: true });
+  pickFile = join(userData, 'next-pick.txt');
+  nextPick(join(home, 'workspace'));
   mkdirSync(shots, { recursive: true });
   app = await electron.launch({
     // --use-mock-keychain keeps test runs out of the real login Keychain.
@@ -46,6 +55,8 @@ beforeAll(async () => {
       ...(process.env as Record<string, string>),
       ASSISTANT_USER_DATA: userData,
       ASSISTANT_ENGINE: 'fake',
+      ASSISTANT_E2E_HOME: home,
+      ASSISTANT_E2E_PICK_FILE: pickFile,
     },
   });
   page = await app.firstWindow();
@@ -55,6 +66,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.close();
   rmSync(userData, { recursive: true, force: true });
+  rmSync(join(home, '..'), { recursive: true, force: true });
 });
 
 describe('desktop shell', () => {
@@ -217,6 +229,98 @@ describe('assistant', () => {
     await page.getByRole('button', { name: 'Resume', exact: true }).click();
     await page.locator('[data-testid="core-status"][data-paused="false"]').waitFor();
     expect(await page.getByLabel('Message').isDisabled()).toBe(false);
+  });
+});
+
+describe('permissions', () => {
+  const lastReply = () => page.locator('[data-testid="message"][data-role="assistant"]').last();
+  const setCapability = async (id: string, state: 'Off' | 'Ask' | 'Auto'): Promise<void> => {
+    const option = page.getByTestId(`capability-${id}`).getByRole('radio', { name: state });
+    await option.click();
+    await expect.poll(() => option.getAttribute('aria-checked')).toBe('true');
+  };
+  const ask = async (text: string, expected: string): Promise<string> => {
+    await goTo('Chat');
+    await send(text);
+    await expect.poll(() => lastReply().innerText(), { timeout: 10_000 }).toContain(expected);
+    return lastReply().innerText();
+  };
+
+  it('stops the assistant doing something the moment it is switched off', async () => {
+    await goTo('Permissions');
+    await setCapability('todos.write', 'Off');
+    const reply = await ask('add todo should not exist', 'switched off in Permissions');
+    expect(reply).toContain('not done');
+
+    await goTo('Permissions');
+    await setCapability('todos.write', 'Auto');
+    await ask('add todo allowed again', 'Added "allowed again" to your list.');
+  });
+
+  it('keeps files off until a workspace is chosen and the capability is switched on', async () => {
+    await ask('write file notes/hello.md first draft', 'switched off in Permissions');
+
+    await goTo('Permissions');
+    const folders = page.getByTestId('folder-list');
+    expect(await folders.innerText()).toContain('No workspace folder chosen yet.');
+    await folders.getByRole('button', { name: 'Choose folder…' }).first().click();
+    await expect.poll(() => folders.innerText()).toContain(join(home, 'workspace'));
+    await setCapability('files.read', 'Auto');
+    await setCapability('files.write', 'Auto');
+
+    await ask('write file notes/hello.md first draft', 'Wrote notes/hello.md.');
+    expect(readFileSync(join(home, 'workspace/notes/hello.md'), 'utf8')).toBe('first draft');
+  });
+
+  it('refuses to write outside the workspace', async () => {
+    const reply = await ask('write file ../outside/escape.md gotcha', 'outside the folders you have shared');
+    expect(reply).toContain('not done');
+    expect(existsSync(join(home, 'outside/escape.md'))).toBe(false);
+    await ask(`write file ${join(home, 'documents/escape.md')} gotcha`, 'outside the folders you have shared');
+    expect(existsSync(join(home, 'documents/escape.md'))).toBe(false);
+  });
+
+  it('asks before replacing a file and remembers "always allow" until it is revoked', async () => {
+    await goTo('Chat');
+    await send('replace file notes/hello.md second draft');
+    const card = page.getByTestId('approval-card');
+    await card.waitFor({ timeout: 10_000 });
+    expect(await card.innerText()).toContain('Replaces an existing file.');
+    await page.screenshot({ path: join(shots, 'm2-approval-always.png') });
+    await card.getByRole('button', { name: 'Always allow: Replace existing files in ~/workspace' }).click();
+    await expect.poll(() => lastReply().innerText(), { timeout: 10_000 }).toContain('Wrote notes/hello.md.');
+    expect(readFileSync(join(home, 'workspace/notes/hello.md'), 'utf8')).toBe('second draft');
+
+    // The same kind of change now runs without asking.
+    await ask('replace file notes/hello.md third draft', 'Wrote notes/hello.md.');
+    expect(await page.getByTestId('approval-card').count()).toBe(0);
+    expect(readFileSync(join(home, 'workspace/notes/hello.md'), 'utf8')).toBe('third draft');
+
+    await goTo('Permissions');
+    const rules = page.getByTestId('rule-list');
+    await expect.poll(() => rules.innerText()).toContain('Replace existing files in ~/workspace');
+    expect(await rules.innerText()).toContain('used 1 time');
+    await page.screenshot({ path: join(shots, 'm2-permissions.png'), fullPage: true });
+    await rules.getByRole('button', { name: 'Revoke' }).click();
+    await expect.poll(() => page.getByTestId('rule-list').count()).toBe(0);
+  });
+
+  it('shares another folder only through the folder chooser, and revokes it', async () => {
+    await goTo('Permissions');
+    const folders = page.getByTestId('folder-list');
+
+    // An unsuitable choice is refused with an explanation.
+    nextPick(home);
+    await folders.getByRole('button', { name: 'Choose folder…' }).click();
+    await expect.poll(() => page.getByRole('alert').innerText()).toContain('home folder');
+
+    nextPick(join(home, 'documents'));
+    await folders.getByRole('button', { name: 'Choose folder…' }).click();
+    await expect.poll(() => folders.innerText()).toContain(join(home, 'documents'));
+    expect(await folders.innerText()).toContain('read only');
+
+    await folders.getByRole('button', { name: 'Revoke' }).click();
+    await expect.poll(() => folders.innerText()).not.toContain(join(home, 'documents'));
   });
 });
 

@@ -6,6 +6,7 @@ import { defineTool, ToolError } from '../src/gateway/tool';
 import { AclStore } from '../src/security/acl';
 import { ApprovalBroker } from '../src/security/approvals';
 import { AuditLog } from '../src/security/audit';
+import { RuleStore } from '../src/security/rules';
 import { createTestDb, fixedClock, type TestDb } from './helpers';
 
 // Stub tools let these tests exercise gateway behaviour that the real tools
@@ -34,6 +35,8 @@ beforeEach(() => {
     acl,
     audit,
     approvals,
+    rules: new RuleStore(testDb.db, clock),
+    onRulesChanged: () => {},
     onInternalError: (error) => internalErrors.push(error),
     tools: [
       defineTool({

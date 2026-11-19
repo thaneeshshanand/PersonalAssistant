@@ -104,3 +104,30 @@ export const auditLog = sqliteTable('audit_log', {
   prevHash: text('prev_hash').notNull(),
   hash: text('hash').notNull(),
 });
+
+/**
+ * Folders the agent may reach. One row of kind "workspace" at most; the rest
+ * are explicit grants. Paths are stored fully resolved (no symlinks).
+ */
+export const folderAccess = sqliteTable('folder_access', {
+  id: text('id').primaryKey(),
+  kind: text('kind', { enum: ['workspace', 'grant'] }).notNull(),
+  path: text('path').notNull(),
+  mode: text('mode', { enum: ['read', 'read-write'] }).notNull(),
+  grantedAt: text('granted_at').notNull(),
+  expiresAt: text('expires_at'),
+  revokedAt: text('revoked_at'),
+});
+
+/** Standing approvals created when the user chose "always allow". */
+export const approvalRules = sqliteTable('approval_rules', {
+  id: text('id').primaryKey(),
+  tool: text('tool').notNull(),
+  /** Identifies the kind of action within the tool, for example a folder. */
+  scopeKey: text('scope_key').notNull(),
+  label: text('label').notNull(),
+  createdAt: text('created_at').notNull(),
+  lastUsedAt: text('last_used_at'),
+  useCount: integer('use_count').notNull().default(0),
+  revokedAt: text('revoked_at'),
+});

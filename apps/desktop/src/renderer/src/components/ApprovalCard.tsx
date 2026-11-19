@@ -11,7 +11,7 @@ import { riskLabel, riskTone } from '../lib/format';
 export function ApprovalCard({ request }: { request: ApprovalRequest }) {
   const [busy, setBusy] = useState(false);
 
-  const answer = (decision: 'approve' | 'deny'): void => {
+  const answer = (decision: 'approve' | 'always' | 'deny'): void => {
     setBusy(true);
     // The card disappears when the core confirms the request is resolved.
     core.call('approvals.resolve', { id: request.id, decision }).catch(() => setBusy(false));
@@ -56,6 +56,17 @@ export function ApprovalCard({ request }: { request: ApprovalRequest }) {
         >
           Approve once
         </button>
+        {request.alwaysAllowLabel && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => answer('always')}
+            title="Saved under Permissions, where you can revoke it"
+            className="rounded-md border border-line px-3 py-1.5 font-medium hover:bg-line/50 disabled:opacity-50"
+          >
+            Always allow: {request.alwaysAllowLabel}
+          </button>
+        )}
         <button
           type="button"
           disabled={busy}

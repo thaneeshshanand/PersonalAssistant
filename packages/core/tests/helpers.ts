@@ -12,7 +12,14 @@ import {
   type ChatMessage,
   type Client,
 } from '@assistant/protocol';
-import { createCore, FakeEngine, MemorySecretStore, type Clock, type FakeScript } from '../src';
+import {
+  createCore,
+  FakeEngine,
+  MemorySecretStore,
+  type Clock,
+  type CoreOptions,
+  type FakeScript,
+} from '../src';
 import { openDatabase, type SqliteDatabase } from '../src/db/client';
 import { createDb, type Db } from '../src/db/drizzle';
 import { migrate } from '../src/db/migrate';
@@ -61,14 +68,14 @@ export interface Harness {
   runTurn(text: string): Promise<ChatMessage>;
   waitFor(predicate: (event: Emitted) => boolean, timeoutMs?: number): Promise<Emitted>;
   /** Answers every approval request the same way, as the user would by clicking. */
-  answerApprovals(decision: 'approve' | 'deny'): ApprovalRequest[];
+  answerApprovals(decision: 'approve' | 'always' | 'deny'): ApprovalRequest[];
   stop(): void;
 }
 
 /** A complete core driven by a scripted engine, reached through the public API only. */
 export async function startHarness(
   script: FakeScript,
-  options: { approvalTimeoutMs?: number } = {},
+  options: { approvalTimeoutMs?: number; core?: Partial<CoreOptions> } = {},
 ): Promise<Harness> {
   const dataDir = mkdtempSync(join(tmpdir(), 'assistant-harness-'));
   const events: Emitted[] = [];
@@ -85,6 +92,7 @@ export async function startHarness(
       for (const listener of [...listeners]) listener(event);
     },
     ...(options.approvalTimeoutMs === undefined ? {} : { approvalTimeoutMs: options.approvalTimeoutMs }),
+    ...options.core,
   });
 
   const [clientSide, coreSide] = createTransportPair();
@@ -122,7 +130,7 @@ export async function startHarness(
       });
       return (payload as Extract<ChatEvent, { type: 'turn_finished' }>).message;
     },
-    answerApprovals(decision) {
+    answerApprovals(decision: 'approve' | 'always' | 'deny') {
       const seen: ApprovalRequest[] = [];
       listeners.add(([topic, payload]) => {
         if (topic !== 'approval.requested') return;

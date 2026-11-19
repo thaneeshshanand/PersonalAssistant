@@ -62,6 +62,31 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     risk: 'low',
     defaultState: 'auto',
   },
+  {
+    id: 'files.read',
+    group: 'Files',
+    label: 'Files: read',
+    description: 'List and read text files in the workspace and in folders you have shared.',
+    risk: 'medium',
+    defaultState: 'off',
+  },
+  {
+    id: 'files.write',
+    group: 'Files',
+    label: 'Files: create and change',
+    description:
+      'Create documents in the workspace. Replacing or moving a file, or writing in another shared folder, asks first.',
+    risk: 'medium',
+    defaultState: 'off',
+  },
+  {
+    id: 'files.delete',
+    group: 'Files',
+    label: 'Files: move to Trash',
+    description: 'Move files to the Trash. Always asks first.',
+    risk: 'high',
+    defaultState: 'off',
+  },
 ];
 
 const byId = new Map(CAPABILITIES.map((capability) => [capability.id, capability]));

@@ -14,6 +14,16 @@ export interface Clock {
   now(): Date;
 }
 
+/** Shows the platform's folder chooser. Resolves to null when the user cancels. */
+export interface FolderPicker {
+  pick(request: { title: string; startIn: string | null }): Promise<string | null>;
+}
+
+/** Moves a file somewhere the user can restore it from. */
+export interface FileTrash {
+  trash(path: string): Promise<void>;
+}
+
 export const systemClock: Clock = {
   now: () => new Date(),
 };

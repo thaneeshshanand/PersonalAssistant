@@ -18,6 +18,10 @@ export const HostConfig = z.object({
   appVersion: z.string().min(1),
   /** "fake" is a scripted engine for tests; hosts must never offer it in a released build. */
   engine: z.enum(['claude', 'fake']),
+  /** Host locations that may never be shared with the agent, such as the app's own files. */
+  protectedDirs: z.array(z.string().min(1)),
+  /** Overrides the user's home folder. For tests; null in normal use. */
+  home: z.string().min(1).nullable(),
 });
 export type HostConfig = z.infer<typeof HostConfig>;
 
@@ -33,6 +37,18 @@ export const hostPorts = {
   },
   'secrets.delete': {
     params: z.object({ name: SecretName }).strict(),
+    result: z.null(),
+  },
+  /** Shows the platform's folder picker. Resolves to null when the user cancels. */
+  'folders.pick': {
+    params: z
+      .object({ title: z.string().min(1).max(200), startIn: z.string().max(4096).nullable() })
+      .strict(),
+    result: z.string().nullable(),
+  },
+  /** Moves a file to the platform's trash, where the user can restore it. */
+  'files.trash': {
+    params: z.object({ path: z.string().min(1).max(4096) }).strict(),
     result: z.null(),
   },
 } satisfies Contract;

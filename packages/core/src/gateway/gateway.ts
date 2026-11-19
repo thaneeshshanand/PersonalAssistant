@@ -5,7 +5,8 @@ import type { ApprovalBroker } from '../security/approvals';
 import type { AuditLog } from '../security/audit';
 import { capabilityInfo } from '../security/capabilities';
 import { decide, type PolicyDecision } from '../security/policy';
-import { ToolError, type AnyTool, type ToolDescription } from './tool';
+import type { RuleStore } from '../security/rules';
+import { ToolError, type AnyTool, type ToolAssessment, type ToolDescription } from './tool';
 
 const MAX_LOGGED_INPUT_CHARS = 4000;
 
@@ -35,6 +36,8 @@ export interface GatewayDeps {
   acl: AclStore;
   audit: AuditLog;
   approvals: ApprovalBroker;
+  rules: RuleStore;
+  onRulesChanged: () => void;
   onInternalError: (error: unknown, context: string) => void;
 }
 
@@ -62,7 +65,7 @@ export class ToolGateway {
   }
 
   async execute(name: string, rawInput: unknown, turn: TurnContext): Promise<ToolResult> {
-    const { audit } = this.#deps;
+    const { audit, rules } = this.#deps;
     const callId = randomUUID();
     const ref = { callId, conversationId: turn.conversationId, turnId: turn.turnId };
     const context = { engine: turn.engine, model: turn.model, effort: turn.effort };
@@ -96,7 +99,12 @@ export class ToolGateway {
     const input: unknown = parsed.data;
     const description: ToolDescription = tool.describe(input);
 
-    let decision = this.#decide(tool, turn);
+    let assessment = this.#assess(tool, input);
+    let decision = this.#decide(tool, assessment, turn);
+    const coveredByRule =
+      decision.decision === 'allow' && decision.reasons.includes('Covered by a saved approval.');
+    if (coveredByRule && assessment.alwaysAllow) rules.recordUse(name, assessment.alwaysAllow.scopeKey);
+
     audit.append({
       kind: 'tool.decision',
       actor: 'agent',
@@ -140,7 +148,8 @@ export class ToolGateway {
       if (turn.mode === 'unattended') {
         return refuse(decision.risk, 'This needs your approval, which an unattended run cannot give.');
       }
-      const outcome = await this.#deps.approvals.request(
+      const offered = decision.canSaveApproval ? assessment.alwaysAllow : undefined;
+      const answer = await this.#deps.approvals.request(
         {
           conversationId: turn.conversationId,
           turnId: turn.turnId,
@@ -149,14 +158,16 @@ export class ToolGateway {
           fields: description.fields,
           risk: decision.risk,
           reasons: decision.reasons,
+          alwaysAllowLabel: offered?.label ?? null,
         },
         turn.signal,
       );
+      const { outcome } = answer;
       audit.append({
         kind: 'approval',
         actor: outcome === 'approved' || outcome === 'denied' ? 'user' : 'system',
         ...ref,
-        data: { tool: name, outcome },
+        data: { tool: name, outcome, always: answer.always },
       });
       if (outcome !== 'approved') {
         const why =
@@ -167,14 +178,27 @@ export class ToolGateway {
               : 'The request was cancelled.';
         return refuse(decision.risk, why);
       }
-      // Settings may have changed while the request was waiting.
-      decision = this.#decide(tool, turn);
+      if (answer.always && offered) {
+        rules.add(name, offered.scopeKey, offered.label);
+        audit.append({
+          kind: 'rule.created',
+          actor: 'user',
+          ...ref,
+          data: { tool: name, label: offered.label },
+        });
+        this.#deps.onRulesChanged();
+      }
+      // Settings, or the target itself, may have changed while the request was
+      // waiting. An approval answers the question that was asked, nothing more.
+      assessment = this.#assess(tool, input);
+      decision = this.#decide(tool, assessment, turn);
       if (decision.decision === 'deny') return refuse(decision.risk, decision.reasons.join(' '));
     }
 
     try {
       const output: unknown = await tool.execute(input);
-      if (tool.effect !== 'read') turn.state.writes += 1;
+      const effect = assessment.effect ?? tool.effect;
+      if (effect !== 'read') turn.state.writes += 1;
       if (tool.returnsUntrusted) turn.state.tainted = true;
       return finish('executed', decision.risk, null, render(output, tool.returnsUntrusted));
     } catch (error) {
@@ -184,18 +208,33 @@ export class ToolGateway {
     }
   }
 
-  #decide(tool: AnyTool, turn: TurnContext): PolicyDecision {
+  /** A tool whose own assessment throws is treated as targeting something forbidden. */
+  #assess(tool: AnyTool, input: unknown): ToolAssessment {
+    if (!tool.assess) return {};
+    try {
+      return tool.assess(input);
+    } catch (error) {
+      this.#deps.onInternalError(error, `Assessment for "${tool.name}" failed`);
+      return { forbidden: 'This request could not be checked, so it was refused.' };
+    }
+  }
+
+  #decide(tool: AnyTool, assessment: ToolAssessment, turn: TurnContext): PolicyDecision {
     return decide({
       tool: {
         name: tool.name,
         capabilityLabel: capabilityInfo(tool.capability).label,
-        effect: tool.effect,
-        baseRisk: tool.baseRisk,
+        effect: assessment.effect ?? tool.effect,
+        baseRisk: assessment.risk ?? tool.baseRisk,
+        forbidden: assessment.forbidden,
+        reasons: assessment.reasons,
       },
       capabilityState: this.#deps.acl.state(tool.capability),
       paused: this.#deps.acl.paused(),
       run: { mode: turn.mode, tainted: turn.state.tainted, writesSoFar: turn.state.writes },
-      hasSavedApproval: false,
+      hasSavedApproval:
+        assessment.alwaysAllow !== undefined &&
+        this.#deps.rules.has(tool.name, assessment.alwaysAllow.scopeKey),
     });
   }
 }

@@ -22,7 +22,7 @@ export function Sidebar({ active, onSelect, core }: SidebarProps) {
               type="button"
               onClick={() => onSelect(section.id)}
               aria-current={selected ? 'page' : undefined}
-              className={`mb-0.5 block w-full rounded-md px-2.5 py-1.5 text-left transition-colors ${
+              className={`mb-0.5 block w-full rounded-md px-2.5 py-1.5 text-left ${
                 selected ? 'bg-accent/15 font-medium text-ink' : 'text-muted hover:bg-line/60 hover:text-ink'
               }`}
             >

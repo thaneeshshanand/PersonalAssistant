@@ -191,7 +191,13 @@ export class ChatService {
 
     try {
       const events = engine.runTurn({
-        systemPrompt: buildSystemPrompt(clock.now()),
+        systemPrompt: buildSystemPrompt(
+          clock.now(),
+          this.#deps.acl
+            .list()
+            .filter((capability) => capability.state === 'off')
+            .map((capability) => capability.label),
+        ),
         history: turn.history,
         userMessage: turn.text,
         model: turn.model,

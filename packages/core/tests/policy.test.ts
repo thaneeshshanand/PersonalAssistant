@@ -151,3 +151,46 @@ describe('policy: invariants over every combination', () => {
     expect(checked).toBe(4 * 4 * 3 * 2 * 2 * 2 * 2 * 2);
   });
 });
+
+describe('policy: forbidden targets and saved approvals', () => {
+  const forbidden = (overrides: Parameters<typeof input>[0]): PolicyInput => {
+    const base = input(overrides);
+    return { ...base, tool: { ...base.tool, forbidden: 'That location is protected.' } };
+  };
+
+  it('denies a forbidden target outright, whatever else is true', () => {
+    for (const overrides of [{}, { hasSavedApproval: true }, { capabilityState: 'ask' as const }, { effect: 'read' as const, baseRisk: 0 as const }]) {
+      expect(decide(forbidden(overrides))).toMatchObject({
+        decision: 'deny',
+        risk: 4,
+        reasons: ['That location is protected.'],
+      });
+    }
+  });
+
+  it('applies a saved approval only at the ordinary risk of the action', () => {
+    // Medium by nature: covered.
+    expect(decide(input({ baseRisk: 2, hasSavedApproval: true })).decision).toBe('allow');
+    // Medium by nature but raised by outside content: asked again.
+    expect(decide(input({ baseRisk: 2, hasSavedApproval: true, tainted: true }))).toMatchObject({
+      decision: 'ask',
+      risk: 3,
+    });
+    // Low by nature, raised to medium: a saved approval does not apply.
+    expect(decide(input({ baseRisk: 1, hasSavedApproval: true, tainted: true }))).toMatchObject({
+      decision: 'ask',
+      risk: 2,
+    });
+    expect(decide(input({ baseRisk: 1, hasSavedApproval: true, writesSoFar: BULK_WRITE_THRESHOLD })).decision).toBe('ask');
+    expect(decide(input({ baseRisk: 1, hasSavedApproval: true, mode: 'unattended' })).decision).toBe('ask');
+  });
+
+  it('offers "always allow" only for an unraised medium-risk ask', () => {
+    expect(decide(input({ baseRisk: 2 })).canSaveApproval).toBe(true);
+    expect(decide(input({ baseRisk: 3 })).canSaveApproval).toBe(false);
+    expect(decide(input({ baseRisk: 1, tainted: true })).canSaveApproval).toBe(false);
+    expect(decide(input({ baseRisk: 2, tainted: true })).canSaveApproval).toBe(false);
+    expect(decide(input({ baseRisk: 2, capabilityState: 'ask' })).canSaveApproval).toBe(false);
+    expect(decide(input({ baseRisk: 1 })).canSaveApproval).toBe(false);
+  });
+});

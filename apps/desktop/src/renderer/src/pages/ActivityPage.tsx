@@ -93,7 +93,7 @@ function toRows(entries: ActivityEntry[]): Row[] {
 
   // Entries arrive newest first; walk oldest first so each call's story is in order.
   for (const entry of [...entries].reverse()) {
-    if (entry.callId && entry.kind !== 'tool.rejected') {
+    if (entry.callId && entry.kind !== 'tool.rejected' && entry.kind !== 'rule.created') {
       const group = calls.get(entry.callId) ?? [];
       if (group.length === 0) calls.set(entry.callId, group);
       group.push(entry);
@@ -145,10 +145,25 @@ function standaloneRow(entry: ActivityEntry): Row {
         badge: { text: 'Rejected', tone: 'text-bad' },
         detail: text(entry.data['reason']) || null,
       };
+    case 'folder.workspace':
+      return { ...base, title: 'Workspace folder chosen', badge: { text: 'You', tone: 'text-muted' }, detail: text(entry.data['path']) };
+    case 'folder.granted':
+      return {
+        ...base,
+        title: 'Folder shared',
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: `${text(entry.data['path'])} · ${text(entry.data['mode']) === 'read' ? 'read only' : 'read and change'}`,
+      };
+    case 'folder.revoked':
+      return { ...base, title: 'Folder sharing revoked', badge: { text: 'You', tone: 'text-muted' }, detail: text(entry.data['path']) };
+    case 'rule.created':
+      return { ...base, title: 'Saved an approval', badge: { text: 'You', tone: 'text-muted' }, detail: text(entry.data['label']) };
+    case 'rule.revoked':
+      return { ...base, title: 'Revoked a saved approval', badge: { text: 'You', tone: 'text-muted' }, detail: text(entry.data['label']) };
     case 'permission.changed':
       return {
         ...base,
-        title: `Permission "${text(entry.data['capability'])}" changed`,
+        title: `Permission "${text(entry.data['label']) || text(entry.data['capability'])}" changed`,
         badge: { text: 'You', tone: 'text-muted' },
         detail: `${text(entry.data['from'])} → ${text(entry.data['to'])}`,
       };

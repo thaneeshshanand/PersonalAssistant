@@ -5,6 +5,7 @@ import { ActivityPage } from './pages/ActivityPage';
 import { BirthdaysPage } from './pages/BirthdaysPage';
 import { ChatPage } from './pages/ChatPage';
 import { ComingSoon } from './pages/ComingSoon';
+import { PermissionsPage } from './pages/PermissionsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TodosPage } from './pages/TodosPage';
 import { sections, type SectionId } from './sections';
@@ -37,6 +38,8 @@ export function App() {
               <BirthdaysPage />
             ) : section.id === 'activity' ? (
               <ActivityPage />
+            ) : section.id === 'permissions' ? (
+              <PermissionsPage paused={paused} />
             ) : (
               <ComingSoon section={section} />
             )}

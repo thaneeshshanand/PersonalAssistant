@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   api,
   createDispatcher,
+  RpcError,
   type EventPayload,
   type EventTopic,
   type RpcHandler,
@@ -16,15 +18,27 @@ import { migrate } from './db/migrate';
 import { migrations } from './db/migrations.generated';
 import { ClaudeSubscriptionEngine, type ClaudeAuth } from './engines/claude-subscription';
 import type { AgentEngine } from './engines/engine';
+import { FileService } from './files/file-service';
 import { ToolGateway } from './gateway/gateway';
-import { systemClock, type Clock, type SecretStore } from './ports';
+import { ToolError } from './gateway/tool';
+import {
+  systemClock,
+  type Clock,
+  type FileTrash,
+  type FolderPicker,
+  type SecretStore,
+} from './ports';
 import { AclStore } from './security/acl';
 import { ApprovalBroker } from './security/approvals';
 import { AuditLog } from './security/audit';
+import type { PathEnvironment } from './security/paths';
+import { RuleStore } from './security/rules';
 import { BirthdayStore } from './stores/birthdays';
+import { FolderRefused, FolderStore } from './stores/folders';
 import { ReminderStore } from './stores/reminders';
 import { TodoStore } from './stores/todos';
 import { createBirthdayTools } from './tools/birthdays';
+import { createFileTools } from './tools/files';
 import { createReminderTools } from './tools/reminders';
 import { createTodoTools } from './tools/todos';
 import { CORE_VERSION } from './version';
@@ -47,6 +61,14 @@ export interface CoreOptions {
   engine?: AgentEngine;
   /** How long an approval request waits for an answer. */
   approvalTimeoutMs?: number;
+  /** The host's folder chooser. Without one, no folder can be shared. */
+  folderPicker?: FolderPicker;
+  /** The host's trash. Without one, files cannot be removed. */
+  fileTrash?: FileTrash;
+  /** Extra host locations that may never be shared, such as the app's own files. */
+  protectedDirs?: string[];
+  /** The user's home folder. Defaults to the operating system's answer. */
+  home?: string;
 }
 
 export interface Core {
@@ -87,6 +109,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   const acl = new AclStore(db, clock);
   const audit = new AuditLog(db, clock, changed('activity'));
+  const rules = new RuleStore(db, clock);
   const approvals = new ApprovalBroker(
     clock,
     {
@@ -95,6 +118,24 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     },
     options.approvalTimeoutMs,
   );
+
+  // The core's own data, the user's Library and anything the host names are
+  // off limits to the agent, whatever folders are shared later.
+  const home = resolved(options.home ?? homedir());
+  const environment: PathEnvironment = {
+    home,
+    protectedDirs: [options.dataDir, join(home, 'Library'), ...(options.protectedDirs ?? [])].map(resolved),
+  };
+  const folders = new FolderStore(db, clock, environment);
+  const picker: FolderPicker = options.folderPicker ?? { pick: async () => null };
+  const files = new FileService({
+    roots: () => folders.roots(),
+    environment,
+    trash: async (path) => {
+      if (!options.fileTrash) throw new ToolError('Removing files is not available here.');
+      await options.fileTrash.trash(path);
+    },
+  });
 
   const todos = new TodoStore(db, clock, changed('todos'));
   const reminders = new ReminderStore(db, clock, changed('reminders'));
@@ -105,10 +146,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       ...createTodoTools(todos),
       ...createReminderTools(reminders),
       ...createBirthdayTools(birthdays),
+      ...createFileTools({ files, folders, picker, home, onFoldersChanged: changed('folders') }),
     ],
     acl,
     audit,
     approvals,
+    rules,
+    onRulesChanged: changed('rules'),
     onInternalError,
   });
 
@@ -144,6 +188,16 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     },
   });
 
+  /** Runs a folder action, turning a refusal into an error the client can show. */
+  const sharing = <T>(action: () => T): T => {
+    try {
+      return action();
+    } catch (error) {
+      if (error instanceof FolderRefused) throw new RpcError('refused', error.message);
+      throw error;
+    }
+  };
+
   // Everything below is reachable by clients only. None of it is exposed to
   // the agent as a tool, which is what keeps the agent from approving its own
   // actions or widening its own permissions.
@@ -160,6 +214,48 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
     'approvals.pending': () => ({ approvals: approvals.pending() }),
     'approvals.resolve': ({ id, decision }) => ({ resolved: approvals.resolve(id, decision) }),
+    'rules.list': () => ({ rules: rules.list() }),
+    'rules.revoke': ({ id }) => {
+      const rule = rules.revoke(id);
+      if (rule) {
+        audit.append({ kind: 'rule.revoked', actor: 'user', data: { tool: rule.tool, label: rule.label } });
+        emit('data.changed', { kind: 'rules' });
+      }
+      return null;
+    },
+
+    'folders.list': () => ({ workspace: folders.workspace(), grants: folders.grants() }),
+    'folders.chooseWorkspace': async () => {
+      const picked = await picker.pick({
+        title: 'Choose the workspace folder for the assistant',
+        startIn: folders.workspace()?.path ?? home,
+      });
+      if (picked === null) return { workspace: null };
+      const workspace = sharing(() => folders.setWorkspace(picked));
+      audit.append({ kind: 'folder.workspace', actor: 'user', data: { path: workspace.path } });
+      emit('data.changed', { kind: 'folders' });
+      return { workspace };
+    },
+    'folders.grant': async ({ mode, expiresInDays }) => {
+      const picked = await picker.pick({ title: 'Choose a folder to share with the assistant', startIn: home });
+      if (picked === null) return { grant: null };
+      const grant = sharing(() => folders.grant(picked, mode, expiresInDays));
+      audit.append({
+        kind: 'folder.granted',
+        actor: 'user',
+        data: { path: grant.path, mode: grant.mode, expiresAt: grant.expiresAt },
+      });
+      emit('data.changed', { kind: 'folders' });
+      return { grant };
+    },
+    'folders.revoke': ({ id }) => {
+      const revoked = folders.revoke(id);
+      if (revoked) {
+        audit.append({ kind: 'folder.revoked', actor: 'user', data: { path: revoked.path } });
+        emit('data.changed', { kind: 'folders' });
+      }
+      return null;
+    },
 
     'todos.list': ({ status: filter }) => ({ todos: todos.list({ status: filter ?? 'all' }) }),
     'todos.setDone': ({ id, done }) => {
@@ -181,7 +277,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       audit.append({
         kind: 'permission.changed',
         actor: 'user',
-        data: { capability: id, from: previous, to: state },
+        data: { capability: id, label: capability.label, from: previous, to: state },
       });
       emit('data.changed', { kind: 'permissions' });
       return capability;
@@ -206,6 +302,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       sqlite.close();
     },
   };
+}
+
+/** Resolves links so comparisons are made between real locations. */
+function resolved(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
 }
 
 async function resolveDatabaseKey(secrets: SecretStore, databasePath: string): Promise<string> {

@@ -12,6 +12,13 @@ export interface ApprovalAsk {
   fields: Array<{ label: string; value: string }>;
   risk: RiskTier;
   reasons: string[];
+  alwaysAllowLabel: string | null;
+}
+
+export interface ApprovalAnswer {
+  outcome: ApprovalOutcome;
+  /** The user asked for this kind of action to be allowed from now on. */
+  always: boolean;
 }
 
 export interface ApprovalEvents {
@@ -21,7 +28,7 @@ export interface ApprovalEvents {
 
 interface Pending {
   request: ApprovalRequest;
-  finish: (outcome: ApprovalOutcome) => void;
+  finish: (outcome: ApprovalOutcome, always?: boolean) => void;
 }
 
 /**
@@ -41,8 +48,8 @@ export class ApprovalBroker {
     this.#timeoutMs = timeoutMs;
   }
 
-  request(ask: ApprovalAsk, signal: AbortSignal): Promise<ApprovalOutcome> {
-    if (signal.aborted) return Promise.resolve('cancelled');
+  request(ask: ApprovalAsk, signal: AbortSignal): Promise<ApprovalAnswer> {
+    if (signal.aborted) return Promise.resolve({ outcome: 'cancelled', always: false });
 
     const now = this.#clock.now();
     const request: ApprovalRequest = {
@@ -52,15 +59,15 @@ export class ApprovalBroker {
       expiresAt: new Date(now.getTime() + this.#timeoutMs).toISOString(),
     };
 
-    return new Promise<ApprovalOutcome>((resolve) => {
+    return new Promise<ApprovalAnswer>((resolve) => {
       const onAbort = (): void => finish('cancelled');
       const timer = setTimeout(() => finish('expired'), this.#timeoutMs);
-      const finish = (outcome: ApprovalOutcome): void => {
+      const finish = (outcome: ApprovalOutcome, always = false): void => {
         if (!this.#pending.delete(request.id)) return;
         clearTimeout(timer);
         signal.removeEventListener('abort', onAbort);
         this.#events.resolved(request.id, outcome);
-        resolve(outcome);
+        resolve({ outcome, always });
       };
       this.#pending.set(request.id, { request, finish });
       signal.addEventListener('abort', onAbort, { once: true });
@@ -68,11 +75,16 @@ export class ApprovalBroker {
     });
   }
 
-  /** Called on behalf of the user. Returns false when the request is no longer pending. */
-  resolve(id: string, decision: 'approve' | 'deny'): boolean {
+  /**
+   * Called on behalf of the user. Returns false when the request is no longer
+   * pending, or when "always" was chosen for a request that does not offer it.
+   */
+  resolve(id: string, decision: 'approve' | 'always' | 'deny'): boolean {
     const pending = this.#pending.get(id);
     if (!pending) return false;
-    pending.finish(decision === 'approve' ? 'approved' : 'denied');
+    if (decision === 'always' && pending.request.alwaysAllowLabel === null) return false;
+    if (decision === 'deny') pending.finish('denied');
+    else pending.finish('approved', decision === 'always');
     return true;
   }
 

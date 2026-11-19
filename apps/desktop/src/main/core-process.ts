@@ -17,7 +17,15 @@ export interface CoreProcessOptions {
   dataDir: string;
   appVersion: string;
   engine: 'claude' | 'fake';
+  /** Locations the agent may never be given, such as this app's own files. */
+  protectedDirs: string[];
+  /** Alternate home folder for tests; null in normal use. */
+  home: string | null;
   secrets: SecretStore;
+  /** Shows the system folder chooser; resolves to null when cancelled. */
+  pickFolder(request: { title: string; startIn: string | null }): Promise<string | null>;
+  /** Moves a file to the Trash. */
+  trashFile(path: string): Promise<void>;
   onEvent: (topic: string, payload: unknown) => void;
 }
 
@@ -54,7 +62,14 @@ export function startCore(options: CoreProcessOptions): CoreProcess {
         dataDir: options.dataDir,
         appVersion: options.appVersion,
         engine: options.engine,
+        protectedDirs: options.protectedDirs,
+        home: options.home,
       }),
+      'folders.pick': (request) => options.pickFolder(request),
+      'files.trash': async ({ path }) => {
+        await options.trashFile(path);
+        return null;
+      },
       'secrets.get': ({ name }) => options.secrets.get(name),
       'secrets.set': async ({ name, value }) => {
         await options.secrets.set(name, value);

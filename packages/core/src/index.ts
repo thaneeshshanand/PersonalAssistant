@@ -8,5 +8,12 @@ export {
 export { DatabaseKeyError } from './db/client';
 export type { AgentEngine, EngineEvent, EngineTool, EngineTurnInput } from './engines/engine';
 export { demoScript, FakeEngine, type FakeScript, type FakeTurn } from './engines/fake';
-export { MemorySecretStore, systemClock, type Clock, type SecretStore } from './ports';
+export {
+  MemorySecretStore,
+  systemClock,
+  type Clock,
+  type FileTrash,
+  type FolderPicker,
+  type SecretStore,
+} from './ports';
 export { CORE_VERSION } from './version';

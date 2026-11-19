@@ -8,6 +8,18 @@ export interface ToolDescription {
   fields: Array<{ label: string; value: string }>;
 }
 
+/** Adjustments worked out from one call's arguments, such as the result of a path check. */
+export interface ToolAssessment {
+  /** The call targets something that is never allowed; the text explains why. */
+  forbidden?: string;
+  /** Overrides the tool's base risk for this call. */
+  risk?: 0 | 1 | 2 | 3;
+  effect?: ToolEffect;
+  reasons?: string[];
+  /** Offered as "always allow" when the call needs approval at its ordinary risk. */
+  alwaysAllow?: { scopeKey: string; label: string };
+}
+
 /**
  * A tool is one narrow action with a strict input shape and a declaration of
  * what it touches. The declaration, not the model, decides how it is treated.
@@ -22,6 +34,8 @@ export interface ToolDefinition<Schema extends z.ZodObject = z.ZodObject> {
   baseRisk: 0 | 1 | 2 | 3;
   /** True when the result can contain text written by someone other than the user. */
   returnsUntrusted: boolean;
+  /** Optional per-call assessment, run before the policy decision. */
+  assess?(input: z.output<Schema>): ToolAssessment;
   /** Builds the human-readable description from validated arguments. Must not use model prose. */
   describe(input: z.output<Schema>): ToolDescription;
   execute(input: z.output<Schema>): Promise<unknown> | unknown;

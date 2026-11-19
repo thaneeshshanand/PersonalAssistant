@@ -4,6 +4,7 @@ import {
   ActivityEntry,
   ApprovalOutcome,
   ApprovalRequest,
+  ApprovalRule,
   Birthday,
   Capability,
   CapabilityId,
@@ -12,6 +13,8 @@ import {
   ChatMessage,
   ConversationSummary,
   Effort,
+  FolderAccess,
+  FolderMode,
   Reminder,
   Todo,
 } from './schemas';
@@ -78,9 +81,31 @@ export const api = {
     result: z.object({ approvals: z.array(ApprovalRequest) }),
   },
   'approvals.resolve': {
-    params: z.object({ id: Id, decision: z.enum(['approve', 'deny']) }).strict(),
+    // "always" approves this request and saves a standing approval for the
+    // same kind of action; it is refused when the request does not offer it.
+    params: z.object({ id: Id, decision: z.enum(['approve', 'always', 'deny']) }).strict(),
     result: z.object({ resolved: z.boolean() }),
   },
+  'rules.list': { params: NoParams, result: z.object({ rules: z.array(ApprovalRule) }) },
+  'rules.revoke': { params: z.object({ id: Id }).strict(), result: z.null() },
+
+  // Folder paths are never accepted from a client. Each of these opens the
+  // host's own folder picker, so the path always comes from the user's hand.
+  'folders.list': {
+    params: NoParams,
+    result: z.object({ workspace: FolderAccess.nullable(), grants: z.array(FolderAccess) }),
+  },
+  'folders.chooseWorkspace': {
+    params: NoParams,
+    result: z.object({ workspace: FolderAccess.nullable() }),
+  },
+  'folders.grant': {
+    params: z
+      .object({ mode: FolderMode, expiresInDays: z.number().int().min(1).max(365).nullable() })
+      .strict(),
+    result: z.object({ grant: FolderAccess.nullable() }),
+  },
+  'folders.revoke': { params: z.object({ id: Id }).strict(), result: z.null() },
 
   'todos.list': {
     params: z.object({ status: z.enum(['open', 'done', 'all']).optional() }).strict(),
@@ -135,7 +160,7 @@ export const events = {
   'approval.requested': ApprovalRequest,
   'approval.resolved': z.object({ id: z.string(), outcome: ApprovalOutcome }),
   'data.changed': z.object({
-    kind: z.enum(['todos', 'reminders', 'birthdays', 'permissions', 'activity']),
+    kind: z.enum(['todos', 'reminders', 'birthdays', 'permissions', 'activity', 'folders', 'rules']),
   }),
   'agent.paused': z.object({ paused: z.boolean() }),
 } as const;

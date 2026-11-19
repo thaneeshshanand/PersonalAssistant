@@ -21,5 +21,13 @@ export const migrations: Migration[] = [
       "CREATE TABLE `reminders` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`message` text NOT NULL,\n\t`fire_at` text NOT NULL,\n\t`recurrence` text,\n\t`todo_id` text,\n\t`status` text DEFAULT 'scheduled' NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL\n);",
       "CREATE TABLE `todos` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`title` text NOT NULL,\n\t`notes` text,\n\t`due_at` text,\n\t`priority` text DEFAULT 'normal' NOT NULL,\n\t`tags` text DEFAULT '[]' NOT NULL,\n\t`status` text DEFAULT 'open' NOT NULL,\n\t`completed_at` text,\n\t`deleted_at` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL\n);"
     ]
+  },
+  {
+    "id": 3,
+    "name": "0002_luxuriant_strong_guy",
+    "statements": [
+      "CREATE TABLE `approval_rules` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`tool` text NOT NULL,\n\t`scope_key` text NOT NULL,\n\t`label` text NOT NULL,\n\t`created_at` text NOT NULL,\n\t`last_used_at` text,\n\t`use_count` integer DEFAULT 0 NOT NULL,\n\t`revoked_at` text\n);",
+      "CREATE TABLE `folder_access` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`kind` text NOT NULL,\n\t`path` text NOT NULL,\n\t`mode` text NOT NULL,\n\t`granted_at` text NOT NULL,\n\t`expires_at` text,\n\t`revoked_at` text\n);"
+    ]
   }
 ];

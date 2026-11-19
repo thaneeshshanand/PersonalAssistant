@@ -55,6 +55,7 @@ export class FakeEngine implements AgentEngine {
  *
  *   add todo <title>      list todos      remove todo <id>
  *   add <n> todos         birthday <name> <day>/<month>
+ *   write file <path> <text>     replace file <path> <text>     read file <path>
  */
 export const demoScript: FakeScript = async (turn) => {
   const message = turn.userMessage.trim();
@@ -84,6 +85,16 @@ export const demoScript: FakeScript = async (turn) => {
       month: Number(match[3]),
     });
     turn.say(result.ok ? `Saved ${match[1]}'s birthday.` : `I could not save that. ${result.content}`);
+  } else if ((match = message.match(/^(write|replace) file (\S+) (.+)$/i))) {
+    const result = await turn.callTool('file_write', {
+      path: match[2],
+      content: match[3],
+      ...(match[1]?.toLowerCase() === 'replace' ? { overwrite: true } : {}),
+    });
+    turn.say(result.ok ? `Wrote ${match[2]}.` : `I could not write that. ${result.content}`);
+  } else if ((match = message.match(/^read file (\S+)$/i))) {
+    const result = await turn.callTool('file_read', { path: match[1] });
+    turn.say(result.ok ? `Here it is: ${result.content}` : `I could not read that. ${result.content}`);
   } else {
     turn.say('This is the scripted test engine. Try "add todo buy milk" or "list todos".');
   }

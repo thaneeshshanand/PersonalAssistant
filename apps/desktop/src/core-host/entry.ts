@@ -46,6 +46,15 @@ async function main(): Promise<void> {
     dataDir: config.dataDir,
     appVersion: config.appVersion,
     secrets,
+    protectedDirs: config.protectedDirs,
+    ...(config.home === null ? {} : { home: config.home }),
+    // The user may take a while in the folder dialog.
+    folderPicker: { pick: (request) => host.call('folders.pick', request, { timeoutMs: 10 * 60_000 }) },
+    fileTrash: {
+      trash: async (path) => {
+        await host.call('files.trash', { path });
+      },
+    },
     emit: (topic, payload) => peer.emit(topic, payload),
     ...(config.engine === 'fake' ? { engine: new FakeEngine() } : {}),
   });
