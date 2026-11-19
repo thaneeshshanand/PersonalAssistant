@@ -21,7 +21,9 @@ export function ToolChip({ state }: { state: ToolChipState }) {
       ? { mark: '✓', tone: 'text-ok', suffix: '' }
       : call.outcome === 'denied'
         ? { mark: '✕', tone: 'text-bad', suffix: 'not done' }
-        : { mark: '!', tone: 'text-warn', suffix: 'failed' };
+        : call.outcome === 'queued'
+          ? { mark: '◷', tone: 'text-warn', suffix: 'waiting for your approval' }
+          : { mark: '!', tone: 'text-warn', suffix: 'failed' };
 
   return (
     <div className="flex items-baseline gap-2 text-muted" data-testid="tool-chip" data-outcome={call.outcome}>

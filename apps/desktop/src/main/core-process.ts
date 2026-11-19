@@ -21,6 +21,8 @@ export interface CoreProcessOptions {
   protectedDirs: string[];
   /** Alternate home folder for tests; null in normal use. */
   home: string | null;
+  /** Scheduler interval for tests; null in normal use. */
+  schedulerIntervalMs: number | null;
   secrets: SecretStore;
   /** Shows the system folder chooser; resolves to null when cancelled. */
   pickFolder(request: { title: string; startIn: string | null }): Promise<string | null>;
@@ -66,6 +68,7 @@ export function startCore(options: CoreProcessOptions): CoreProcess {
         engine: options.engine,
         protectedDirs: options.protectedDirs,
         home: options.home,
+        schedulerIntervalMs: options.schedulerIntervalMs,
       }),
       'folders.pick': (request) => options.pickFolder(request),
       'files.trash': async ({ path }) => {

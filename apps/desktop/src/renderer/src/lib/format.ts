@@ -53,6 +53,25 @@ export function formatTime(value: string): string {
   return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 }
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** "Every day at 08:00" or "Every Friday at 17:30". */
+export function scheduleText(schedule: { kind: 'daily'; time: string } | { kind: 'weekly'; weekday: number; time: string }): string {
+  return schedule.kind === 'daily'
+    ? `Every day at ${schedule.time}`
+    : `Every ${WEEKDAYS[schedule.weekday] ?? 'week'} at ${schedule.time}`;
+}
+
+/** Just the time of day. */
+export function formatClock(value: string): string {
+  return new Date(value).toLocaleTimeString(undefined, { timeStyle: 'short' });
+}
+
+/** Date and time, compact. */
+export function formatWhen(value: string): string {
+  return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
 }

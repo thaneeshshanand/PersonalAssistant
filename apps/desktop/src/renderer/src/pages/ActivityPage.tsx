@@ -12,7 +12,7 @@ interface Row {
   seq: number;
   at: string;
   title: string;
-  badge: { text: 'Allowed' | 'Approved' | 'Blocked' | 'Rejected' | 'Failed' | 'You'; tone: string };
+  badge: { text: 'Allowed' | 'Approved' | 'Blocked' | 'Queued' | 'Rejected' | 'Failed' | 'You' | 'Ran'; tone: string };
   detail: string | null;
   meta: string | null;
 }
@@ -116,7 +116,9 @@ function toRows(entries: ActivityEntry[]): Row[] {
           : { text: 'Allowed', tone: 'text-ok' }
         : result === 'failed'
           ? { text: 'Failed', tone: 'text-warn' }
-          : { text: 'Blocked', tone: 'text-bad' };
+          : result === 'queued'
+            ? { text: 'Queued', tone: 'text-warn' }
+            : { text: 'Blocked', tone: 'text-bad' };
     const reasons = list(decision.data['reasons']);
     const why = text(outcome?.data['detail']) || reasons.join(' ');
     const risk = typeof decision.data['risk'] === 'number' ? decision.data['risk'] : 0;
@@ -128,7 +130,10 @@ function toRows(entries: ActivityEntry[]): Row[] {
       title: text(decision.data['title']) || text(decision.data['tool']),
       badge,
       detail: why || null,
-      meta: `${riskLabel(risk)} · ${engineLabel(text(decision.data['engine']))} ${text(decision.data['model'])}`,
+      meta:
+        decision.data['mode'] === 'inbox'
+          ? `${riskLabel(risk)} · approved from the inbox`
+          : `${riskLabel(risk)} · ${engineLabel(text(decision.data['engine']))} ${text(decision.data['model'])}`,
     });
   }
 
@@ -145,6 +150,28 @@ function standaloneRow(entry: ActivityEntry): Row {
         badge: { text: 'Rejected', tone: 'text-bad' },
         detail: text(entry.data['reason']) || null,
       };
+    case 'task.run':
+      return {
+        ...base,
+        title: `Scheduled task "${text(entry.data['task'])}" ran`,
+        badge: { text: 'Ran', tone: 'text-muted' },
+        detail:
+          text(entry.data['status']) === 'complete'
+            ? entry.data['queued']
+              ? `${String(entry.data['queued'])} waiting for approval`
+              : null
+            : 'Did not finish',
+      };
+    case 'task.saved':
+      return { ...base, title: `Scheduled task "${text(entry.data['task'])}" saved`, badge: { text: 'You', tone: 'text-muted' }, detail: entry.data['enabled'] === false ? 'switched off' : null };
+    case 'task.deleted':
+      return { ...base, title: `Scheduled task "${text(entry.data['task'])}" deleted`, badge: { text: 'You', tone: 'text-muted' }, detail: null };
+    case 'inbox.denied':
+      return { ...base, title: 'Declined a queued action', badge: { text: 'You', tone: 'text-muted' }, detail: `from "${text(entry.data['task'])}"` };
+    case 'user.reminder':
+      return { ...base, title: `Reminder "${text(entry.data['message'])}" ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'text-muted' }, detail: null };
+    case 'background.changed':
+      return { ...base, title: `Birthday notices switched ${entry.data['birthdayNotices'] === false ? 'off' : 'on'}`, badge: { text: 'You', tone: 'text-muted' }, detail: null };
     case 'route.escalated':
       return {
         ...base,

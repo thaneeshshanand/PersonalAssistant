@@ -4,7 +4,7 @@ import { core } from '../lib/core';
 import { riskLabel, riskTone } from '../lib/format';
 
 /** What a separate model, shown only the request and the action, made of it. */
-function SecondOpinionLine({ opinion }: { opinion: NonNullable<ApprovalRequest['secondOpinion']> }) {
+export function SecondOpinionLine({ opinion }: { opinion: NonNullable<ApprovalRequest['secondOpinion']> }) {
   const view =
     opinion.verdict === 'ok'
       ? { tone: 'text-ok', lead: 'Independent check: looks consistent with your request.' }

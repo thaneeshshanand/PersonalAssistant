@@ -6,7 +6,9 @@ The full design is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Status
 
-Milestones M0, M1, M2, M5 and M6 are complete (M3 and M4 wait on a Google OAuth client and provider API keys). You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals. Reminders are stored but do not fire notifications yet (M7).
+Milestones M0, M1, M2, M5, M6 and M7 are complete (M3 and M4 wait on a Google OAuth client and provider API keys). You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals.
+
+While the app is running (its window can be closed; it stays in the menu bar), reminders notify you when they come due, birthdays are announced a week ahead and on the day, and scheduled tasks run on their own. A daily briefing at 08:00 is built in and switched on; change its time or switch it off under Automations. A scheduled task can read what you allow it, but anything it wants to change waits in an inbox for your approval. The Today screen gathers what is due, today's reminders, this week's birthdays and the latest briefing. Nothing fires while the app is not running; missed reminders are announced when it next starts.
 
 File access is off until you choose a workspace folder and switch the file permissions on.
 
@@ -54,7 +56,7 @@ Start the app with the scripted test engine, which understands commands such as 
 ASSISTANT_ENGINE=fake npm run dev
 ```
 
-It also understands `write file notes/a.md some text`, `replace file notes/a.md new text` and `read file notes/a.md`.
+It also understands `write file notes/a.md some text`, `replace file notes/a.md new text`, `read file notes/a.md` and `remind 5s stretch your legs`.
 
 ## Security properties in place
 
@@ -66,6 +68,9 @@ It also understands `write file notes/a.md some text`, `replace file notes/a.md 
 - The assistant writes documents only (`.md`, `.txt`, `.csv`, `.json` and similar), never scripts or programs, and never marks a file executable.
 - Any change that needs approval, or would run on a saved approval, first gets an independent check: a separate model call, shown only your request and the proposed action, judges whether one follows from the other. Its opinion appears on the approval card. It can make a decision stricter and never looser, and a failed or unreadable check counts as doubt.
 - Once a conversation has read a file, later changes in that conversation ask first, because the file's text may still be steering the model. A new chat starts clean.
+- Scheduled tasks are created and changed only in the Automations screen. The assistant has no tool for it, so nothing it reads can make it schedule work for itself.
+- A scheduled task may use only the capabilities ticked for it, and never more than Permissions allows. It is stopped after three minutes, does not run while the assistant is paused, and is skipped rather than run late if it was missed by more than six hours.
+- A change wanted by an unattended run is stored exactly as validated and not carried out. Approving it from the inbox runs that stored action without consulting the model again, after checking it against the permissions in force at that moment. One run can queue at most ten actions, and queued actions lapse after a week.
 - "Always allow" covers one kind of action in one folder at its ordinary risk. It does not apply once a request has read outside content, and it is never offered for high-risk actions.
 - The Activity log is hash-chained, so an edited or removed entry is detected by "Verify log".
 - The window runs sandboxed with no Node access; it can only call the core's public API through one validated bridge.

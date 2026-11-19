@@ -90,6 +90,7 @@ export class FakeEngine implements AgentEngine {
  *   add todo <title>      list todos      remove todo <id>
  *   add <n> todos         birthday <name> <day>/<month>
  *   write file <path> <text>     replace file <path> <text>     read file <path>
+ *   remind <seconds>s <message>
  */
 export const demoScript: FakeScript = async (turn) => {
   const message = turn.userMessage.trim();
@@ -129,6 +130,12 @@ export const demoScript: FakeScript = async (turn) => {
   } else if ((match = message.match(/^read file (\S+)$/i))) {
     const result = await turn.callTool('file_read', { path: match[1] });
     turn.say(result.ok ? `Here it is: ${result.content}` : `I could not read that. ${result.content}`);
+  } else if ((match = message.match(/^remind (\d+)s (.+)$/i))) {
+    const result = await turn.callTool('reminder_set', {
+      message: match[2],
+      fireAt: new Date(Date.now() + Number(match[1]) * 1000).toISOString(),
+    });
+    turn.say(result.ok ? `I will remind you: ${match[2]}.` : `I could not set that. ${result.content}`);
   } else if (/^show formatting$/i.test(message)) {
     turn.say(
       [

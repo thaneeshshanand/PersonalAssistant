@@ -1,12 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { PendingAction } from '@assistant/protocol';
 import { Sidebar } from './components/Sidebar';
+import { core as coreClient } from './lib/core';
+import { useCoreEvent } from './lib/events';
 import { useCoreStatus } from './lib/useCoreStatus';
+import { useList } from './lib/useList';
 import { ActivityPage } from './pages/ActivityPage';
+import { AutomationsPage } from './pages/AutomationsPage';
 import { BirthdaysPage } from './pages/BirthdaysPage';
 import { ChatPage } from './pages/ChatPage';
 import { ComingSoon } from './pages/ComingSoon';
 import { PermissionsPage } from './pages/PermissionsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { TodayPage } from './pages/TodayPage';
 import { TodosPage } from './pages/TodosPage';
 import { sections, type SectionId } from './sections';
 
@@ -16,10 +22,14 @@ export function App() {
   const section = sections.find((candidate) => candidate.id === active) ?? sections[0]!;
   const ready = core.phase === 'running';
   const paused = ready && core.status.agent.paused;
+  const inboxCount = useInboxCount(ready);
+
+  // Clicking a notification brings the window to the screen it is about.
+  useCoreEvent('host.navigate', ({ section: target }) => setActive(target));
 
   return (
     <div className="flex h-full">
-      <Sidebar active={active} onSelect={setActive} core={core} />
+      <Sidebar active={active} onSelect={setActive} core={core} inboxCount={inboxCount} />
       <main className="flex min-w-0 flex-1 flex-col">
         <div className="drag-region h-11 shrink-0" />
         {/* Chat stays mounted so a reply in progress survives a visit to another screen. */}
@@ -32,10 +42,14 @@ export function App() {
               <SettingsPage core={core} />
             ) : !ready ? (
               <ComingUp core={core.phase} />
+            ) : section.id === 'today' ? (
+              <TodayPage onOpen={setActive} />
             ) : section.id === 'todos' ? (
               <TodosPage />
             ) : section.id === 'birthdays' ? (
               <BirthdaysPage />
+            ) : section.id === 'automations' ? (
+              <AutomationsPage paused={paused} />
             ) : section.id === 'activity' ? (
               <ActivityPage />
             ) : section.id === 'permissions' ? (
@@ -48,6 +62,19 @@ export function App() {
       </main>
     </div>
   );
+}
+
+/** How many actions are waiting for approval, for the badge in the sidebar. */
+function useInboxCount(ready: boolean): number {
+  const inbox = useList<PendingAction>('inbox', async () =>
+    ready ? (await coreClient.call('inbox.list', {})).actions : [],
+  );
+  // The first load happens before the core is up; ask again once it is.
+  const { reload } = inbox;
+  useEffect(() => {
+    if (ready) reload();
+  }, [ready, reload]);
+  return inbox.items.length;
 }
 
 function ComingUp({ core }: { core: 'starting' | 'failed' | 'running' }) {

@@ -57,6 +57,7 @@ function start(): void {
     // development that means the whole repository, so it cannot edit its own code.
     protectedDirs: [userData, app.isPackaged ? process.resourcesPath : join(app.getAppPath(), '..', '..')],
     home: app.isPackaged ? null : (process.env['ASSISTANT_E2E_HOME'] ?? null),
+    schedulerIntervalMs: app.isPackaged ? null : testInterval(process.env['ASSISTANT_E2E_TICK_MS']),
     secrets: new KeychainSecretStore(join(userData, 'secrets.enc.json')),
     pickFolder,
     trashFile: (path) => shell.trashItem(path),
@@ -87,6 +88,12 @@ function start(): void {
   registerIpc(() => mainWindow, core);
   createTray();
   showWindow();
+}
+
+/** A shorter scheduler interval for tests, when one is given and sensible. */
+function testInterval(raw: string | undefined): number | null {
+  const value = Number(raw);
+  return raw !== undefined && Number.isInteger(value) && value >= 100 ? value : null;
 }
 
 /**

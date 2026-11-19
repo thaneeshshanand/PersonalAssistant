@@ -22,6 +22,8 @@ export const HostConfig = z.object({
   protectedDirs: z.array(z.string().min(1)),
   /** Overrides the user's home folder. For tests; null in normal use. */
   home: z.string().min(1).nullable(),
+  /** How often to look for due reminders and tasks, in milliseconds. Null for the default. */
+  schedulerIntervalMs: z.number().int().min(100).nullable(),
 });
 export type HostConfig = z.infer<typeof HostConfig>;
 

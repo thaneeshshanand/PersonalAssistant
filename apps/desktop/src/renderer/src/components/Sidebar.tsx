@@ -6,9 +6,11 @@ interface SidebarProps {
   active: SectionId;
   onSelect: (id: SectionId) => void;
   core: CoreState;
+  /** Actions waiting in the approval inbox. */
+  inboxCount: number;
 }
 
-export function Sidebar({ active, onSelect, core }: SidebarProps) {
+export function Sidebar({ active, onSelect, core, inboxCount }: SidebarProps) {
   return (
     <aside className="flex w-52 shrink-0 flex-col border-r border-line bg-panel">
       {/* Room for the window's traffic-light buttons. */}
@@ -21,12 +23,24 @@ export function Sidebar({ active, onSelect, core }: SidebarProps) {
               key={section.id}
               type="button"
               onClick={() => onSelect(section.id)}
+              data-section={section.id}
               aria-current={selected ? 'page' : undefined}
               className={`mb-0.5 block w-full rounded-md px-2.5 py-1.5 text-left ${
                 selected ? 'bg-accent/15 font-medium text-ink' : 'text-muted hover:bg-line/60 hover:text-ink'
               }`}
             >
-              {section.label}
+              <span className="flex items-center justify-between gap-2">
+                {section.label}
+                {section.id === 'automations' && inboxCount > 0 && (
+                  <span
+                    className="rounded-full bg-warn px-1.5 text-[10px] font-semibold text-white"
+                    aria-label={`${inboxCount} waiting for approval`}
+                    data-testid="inbox-badge"
+                  >
+                    {inboxCount}
+                  </span>
+                )}
+              </span>
             </button>
           );
         })}

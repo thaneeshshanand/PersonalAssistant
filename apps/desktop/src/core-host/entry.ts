@@ -48,6 +48,7 @@ async function main(): Promise<void> {
     secrets,
     protectedDirs: config.protectedDirs,
     ...(config.home === null ? {} : { home: config.home }),
+    ...(config.schedulerIntervalMs === null ? {} : { schedulerIntervalMs: config.schedulerIntervalMs }),
     // The user may take a while in the folder dialog.
     folderPicker: { pick: (request) => host.call('folders.pick', request, { timeoutMs: 10 * 60_000 }) },
     fileTrash: {

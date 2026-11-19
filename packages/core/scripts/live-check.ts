@@ -16,7 +16,7 @@ import {
   type ChatEvent,
   type ChatMessage,
 } from '@assistant/protocol';
-import { createCore, MemorySecretStore } from '../src/index';
+import { createCore, MemorySecretStore, type Notice } from '../src/index';
 
 const slowApproval = process.argv.includes('--slow-approval');
 const failures: string[] = [];
@@ -32,6 +32,7 @@ async function main(): Promise<void> {
   const home = join(realpathSync(mkdtempSync(join(tmpdir(), 'assistant-live-home-'))), 'home');
   const workspace = join(home, 'workspace');
   mkdirSync(workspace, { recursive: true });
+  const shown: Notice[] = [];
   const finished = new Map<string, ChatMessage>();
   const waiters = new Map<string, (message: ChatMessage) => void>();
   let onApproval: (request: ApprovalRequest) => void = () => {};
@@ -42,6 +43,13 @@ async function main(): Promise<void> {
     secrets: new MemorySecretStore(),
     home,
     folderPicker: { pick: async () => workspace },
+    // No timers: scheduled work is started by hand below.
+    schedulerIntervalMs: null,
+    notifier: {
+      show: async (notice) => {
+        shown.push(notice);
+      },
+    },
     emit: (topic, payload) => {
       if (topic === 'approval.requested') onApproval(payload as ApprovalRequest);
       if (topic !== 'chat.event') return;
@@ -180,6 +188,46 @@ async function main(): Promise<void> {
     const planning = await routed('Plan my week around the open todos: suggest which day to do each and why.');
     check('a planning request went to the complex tier', planning.route?.tier === 'complex');
     check('the complex tier is answered by Opus', /opus/.test(planning.model ?? ''), String(planning.model));
+
+    // Scheduled tasks, run by the real model with nobody watching.
+    const { tasks: scheduled } = await client.call('tasks.list', {});
+    const briefing = scheduled.find((task) => task.kind === 'briefing')!;
+    await client.call('tasks.runNow', { id: briefing.id });
+    await core.tick();
+    const [briefingRun] = (await client.call('tasks.runs', { taskId: briefing.id })).runs;
+    console.log(`\n[scheduled] Daily briefing\n< ${briefingRun?.output.replaceAll('\n', ' ').slice(0, 220)}`);
+    for (const toolCall of briefingRun?.toolCalls ?? []) console.log(`    tool ${toolCall.tool}: ${toolCall.outcome}`);
+    check('the briefing ran to completion', briefingRun?.status === 'complete' && (briefingRun?.output.length ?? 0) > 0);
+    check(
+      'the briefing only read',
+      (briefingRun?.toolCalls ?? []).every((toolCall) => /_list$/.test(toolCall.tool) && toolCall.outcome === 'executed'),
+      `${briefingRun?.toolCalls.length} tool call(s)`,
+    );
+    check('a notification announced it', shown.some((notice) => notice.title === 'Daily briefing'));
+
+    const tidy = await client.call('tasks.save', {
+      name: 'Weekly review prompt',
+      prompt: "Add a todo called 'weekly review' to my list.",
+      schedule: { kind: 'weekly', weekday: 5, time: '17:00' },
+      capabilities: ['todos.read', 'todos.write'],
+      tier: 'quick',
+      enabled: true,
+    });
+    await client.call('tasks.runNow', { id: tidy.id });
+    await core.tick();
+    const [tidyRun] = (await client.call('tasks.runs', { taskId: tidy.id })).runs;
+    console.log(`\n[scheduled] Weekly review prompt\n< ${tidyRun?.output.replaceAll('\n', ' ').slice(0, 220)}`);
+    for (const toolCall of tidyRun?.toolCalls ?? []) console.log(`    tool ${toolCall.tool}: ${toolCall.outcome}`);
+    const waiting = (await client.call('inbox.list', {})).actions;
+    const hasReview = async (): Promise<boolean> => (await todos()).some((todo) => /weekly review/i.test(todo.title));
+    check('the unattended change was not made', !(await hasReview()));
+    check('it is waiting in the inbox instead', waiting.length === 1 && /weekly review/i.test(waiting[0]?.title ?? ''), waiting[0]?.title ?? 'nothing queued');
+    check('the independent check reviewed it', waiting[0]?.secondOpinion?.verdict === 'ok', waiting[0]?.secondOpinion?.reason ?? 'no opinion');
+    check('the run reported that something is waiting', /approv|inbox|waiting/i.test(tidyRun?.output ?? ''));
+    if (waiting[0]) {
+      const approved = await client.call('inbox.resolve', { id: waiting[0].id, decision: 'approve' });
+      check('approving it carried out the stored action', approved.outcome === 'executed' && (await hasReview()));
+    }
 
     const verification = await client.call('activity.verify', {});
     check('activity log chain is intact', verification.ok, `${verification.checked} entries`);

@@ -29,11 +29,21 @@ let userData: string;
 // A pretend home folder, so the tests never touch real files.
 let home: string;
 let pickFile: string;
+let noticesFile: string;
+/** Notifications the app would have shown, recorded instead of displayed. */
+const notices = (): Array<{ title: string; body: string; about: { kind: string } }> =>
+  existsSync(noticesFile)
+    ? readFileSync(noticesFile, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { title: string; body: string; about: { kind: string } })
+    : [];
 /** Sets which folder the next "choose folder" dialog returns. */
 const nextPick = (folder: string): void => writeFileSync(pickFile, folder);
 
+// By identifier rather than by name: the Automations button's name gains a count when the inbox fills.
 const goTo = (section: string): Promise<void> =>
-  page.getByRole('navigation').getByRole('button', { name: section, exact: true }).click();
+  page.getByRole('navigation').locator(`[data-section="${section.toLowerCase()}"]`).click();
 
 const send = async (text: string): Promise<void> => {
   await page.getByLabel('Message').fill(text);
@@ -45,6 +55,7 @@ beforeAll(async () => {
   home = join(realpathSync(mkdtempSync(join(tmpdir(), 'assistant-e2e-home-'))), 'home');
   for (const dir of ['workspace', 'outside', 'documents']) mkdirSync(join(home, dir), { recursive: true });
   pickFile = join(userData, 'next-pick.txt');
+  noticesFile = join(userData, 'notices.jsonl');
   nextPick(join(home, 'workspace'));
   mkdirSync(shots, { recursive: true });
   app = await electron.launch({
@@ -57,6 +68,8 @@ beforeAll(async () => {
       ASSISTANT_ENGINE: 'fake',
       ASSISTANT_E2E_HOME: home,
       ASSISTANT_E2E_PICK_FILE: pickFile,
+      ASSISTANT_E2E_NOTICES_FILE: noticesFile,
+      ASSISTANT_E2E_TICK_MS: '300',
     },
   });
   page = await app.firstWindow();
@@ -390,6 +403,89 @@ describe('model routing', () => {
     await page.screenshot({ path: join(shots, 'm5-settings.png'), fullPage: true });
     await page.getByRole('button', { name: 'Reset to defaults' }).click();
     await expect.poll(() => page.getByLabel('Quick model').inputValue()).toBe('fake-quick');
+  });
+});
+
+describe('background work', () => {
+  it('fires a reminder as a notification and lets it be snoozed from Today', async () => {
+    await goTo('Chat');
+    await send('remind 1s stretch your legs');
+    await expect.poll(() => notices().some((notice) => notice.body === 'stretch your legs'), { timeout: 10_000 }).toBe(true);
+    expect(notices().find((notice) => notice.body === 'stretch your legs')).toMatchObject({
+      title: 'Reminder',
+      about: { kind: 'reminder' },
+    });
+
+    await goTo('Today');
+    const row = page.getByTestId('today-reminders').getByRole('listitem').filter({ hasText: 'stretch your legs' });
+    await row.waitFor();
+    expect(await row.getAttribute('data-status')).toBe('fired');
+    await row.getByRole('button', { name: 'Snooze 10 min' }).click();
+    await expect.poll(() => row.getAttribute('data-status')).toBe('scheduled');
+  });
+
+  it('runs the daily briefing on request and shows it on Today', async () => {
+    await goTo('Automations');
+    const briefing = page.locator('[data-testid="task-card"][data-task="Daily briefing"]');
+    await briefing.waitFor();
+    expect(await briefing.innerText()).toContain('Every day at 08:00');
+    expect(await briefing.innerText()).toContain('Todos: read, Reminders: read, Birthdays: read');
+    await briefing.getByRole('button', { name: 'Run now' }).click();
+    await briefing.locator('[data-testid="task-run"][data-status="complete"]').waitFor({ timeout: 10_000 });
+
+    await goTo('Today');
+    await expect.poll(() => page.getByTestId('briefing').innerText()).toContain('scripted test engine');
+    expect(notices().some((notice) => notice.title === 'Daily briefing')).toBe(true);
+  });
+
+  it('leaves a scheduled task\'s change in the inbox until it is approved', async () => {
+    await goTo('Automations');
+    await page.getByRole('button', { name: 'New task' }).click();
+    const form = page.getByTestId('task-form');
+    await form.getByLabel('Name').fill('Weekly tidy');
+    await form.getByLabel('What should the assistant do?').fill('add todo review the week');
+    await form.getByLabel('Todos: add and change').check();
+    await form.getByRole('button', { name: 'Save' }).click();
+
+    const task = page.locator('[data-testid="task-card"][data-task="Weekly tidy"]');
+    await task.waitFor();
+    expect(await task.innerText()).toContain('May use: Todos: add and change');
+    await task.getByRole('button', { name: 'Run now' }).click();
+
+    // Nothing was added; the change is waiting, and the sidebar says so.
+    const card = page.getByTestId('inbox-card');
+    await card.waitFor({ timeout: 10_000 });
+    const text = await card.innerText();
+    expect(text).toContain('From "Weekly tidy"');
+    expect(text).toContain('Add todo "review the week"');
+    expect(text).toContain('Running unattended.');
+    expect(await page.getByTestId('inbox-badge').innerText()).toBe('1');
+    expect(notices().at(-1)).toMatchObject({ title: 'Weekly tidy', about: { kind: 'inbox' } });
+    await page.screenshot({ path: join(shots, 'm7-automations.png'), fullPage: true });
+
+    await goTo('Todos');
+    expect(await page.getByText('review the week').count()).toBe(0);
+    await goTo('Today');
+    await page.getByTestId('inbox-banner').click();
+
+    // Switching the capability off blocks the approval; the item stays put.
+    await goTo('Permissions');
+    await page.getByTestId('capability-todos.write').getByRole('radio', { name: 'Off' }).click();
+    await goTo('Automations');
+    await page.getByTestId('inbox-card').getByRole('button', { name: 'Approve' }).click();
+    await expect.poll(() => page.getByTestId('inbox-card').innerText()).toContain('switched off in Permissions');
+
+    await goTo('Permissions');
+    await page.getByTestId('capability-todos.write').getByRole('radio', { name: 'Auto' }).click();
+    await goTo('Automations');
+    await page.getByTestId('inbox-card').getByRole('button', { name: 'Approve' }).click();
+    await expect.poll(() => page.getByTestId('inbox-card').count()).toBe(0);
+    expect(await page.getByTestId('inbox-badge').count()).toBe(0);
+
+    await goTo('Todos');
+    await page.getByTestId('todo-list').getByText('review the week').waitFor();
+    await goTo('Today');
+    await page.screenshot({ path: join(shots, 'm7-today.png'), fullPage: true });
   });
 });
 
