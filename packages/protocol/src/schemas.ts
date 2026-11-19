@@ -82,6 +82,8 @@ export const Reminder = z.object({
   recurrence: z.string().nullable(),
   todoId: z.string().nullable(),
   status: z.enum(['scheduled', 'fired', 'cancelled']),
+  /** When it last notified you; null if it has not fired yet. */
+  lastFiredAt: z.string().nullable(),
   createdAt: z.string(),
 });
 export type Reminder = z.infer<typeof Reminder>;
@@ -169,7 +171,8 @@ export const ToolCallRecord = z.object({
   callId: z.string(),
   tool: z.string(),
   title: z.string(),
-  outcome: z.enum(['executed', 'denied', 'failed']),
+  /** queued: an unattended run left it in the inbox for the user to approve. */
+  outcome: z.enum(['executed', 'denied', 'failed', 'queued']),
   risk: RiskTier,
   /** Why it was denied or how it failed; absent on success. */
   detail: z.string().nullable(),
@@ -249,3 +252,89 @@ export const ActivityEntry = z.object({
   data: z.record(z.string(), z.unknown()),
 });
 export type ActivityEntry = z.infer<typeof ActivityEntry>;
+
+// --- Background work -------------------------------------------------------
+
+const TimeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:MM.');
+
+/** When a scheduled task runs, in the computer's local time. */
+export const TaskSchedule = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('daily'), time: TimeOfDay }),
+  /** weekday: 0 is Sunday, 6 is Saturday. */
+  z.object({ kind: z.literal('weekly'), weekday: z.number().int().min(0).max(6), time: TimeOfDay }),
+]);
+export type TaskSchedule = z.infer<typeof TaskSchedule>;
+
+/** Something the assistant does on a schedule with nobody watching. */
+export const ScheduledTask = z.object({
+  id: z.string(),
+  /** The daily briefing is built in; everything else is yours. */
+  kind: z.enum(['briefing', 'custom']),
+  name: z.string(),
+  prompt: z.string(),
+  schedule: TaskSchedule,
+  /** The only capabilities this task may use. Never wider than Permissions allows. */
+  capabilities: z.array(CapabilityId),
+  tier: Tier,
+  enabled: z.boolean(),
+  lastRunAt: z.string().nullable(),
+  nextRunAt: z.string().nullable(),
+});
+export type ScheduledTask = z.infer<typeof ScheduledTask>;
+
+export const TaskRun = z.object({
+  id: z.string(),
+  taskId: z.string(),
+  taskName: z.string(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+  status: z.enum(['running', 'complete', 'error', 'skipped']),
+  /** What the assistant reported. */
+  output: z.string(),
+  toolCalls: z.array(ToolCallRecord),
+  model: z.string().nullable(),
+  effort: Effort.nullable(),
+  /** How many actions this run left waiting for your approval. */
+  queued: z.number().int().nonnegative(),
+});
+export type TaskRun = z.infer<typeof TaskRun>;
+
+/**
+ * An action an unattended run wanted to take but could not approve for itself.
+ * It waits here; approving it runs exactly this stored action, nothing else.
+ */
+export const PendingAction = z.object({
+  id: z.string(),
+  taskName: z.string(),
+  tool: z.string(),
+  title: z.string(),
+  fields: z.array(z.object({ label: z.string(), value: z.string() })),
+  risk: RiskTier,
+  reasons: z.array(z.string()),
+  secondOpinion: SecondOpinion.nullable(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+});
+export type PendingAction = z.infer<typeof PendingAction>;
+
+export const BackgroundSettings = z.object({
+  /** Notify a week before and on the day of each saved birthday. */
+  birthdayNotices: z.boolean(),
+});
+export type BackgroundSettings = z.infer<typeof BackgroundSettings>;
+
+export const TodaySummary = z.object({
+  /** Local calendar date, YYYY-MM-DD. */
+  date: z.string(),
+  /** Open todos that are due today or overdue. */
+  todos: z.array(Todo),
+  /** Reminders due today, plus any that fired and were not snoozed. */
+  reminders: z.array(Reminder),
+  /** Birthdays in the next seven days. */
+  birthdays: z.array(Birthday),
+  /** The most recent daily briefing, if it ran today. */
+  briefing: TaskRun.nullable(),
+  /** Actions waiting for approval. */
+  inboxCount: z.number().int().nonnegative(),
+});
+export type TodaySummary = z.infer<typeof TodaySummary>;

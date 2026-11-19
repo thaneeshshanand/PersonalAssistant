@@ -19,6 +19,18 @@ export interface FolderPicker {
   pick(request: { title: string; startIn: string | null }): Promise<string | null>;
 }
 
+/** Something to tell the user about now, wherever the host can reach them. */
+export interface Notice {
+  title: string;
+  body: string;
+  /** What it concerns, so the host can offer fitting buttons. */
+  about: { kind: 'reminder'; id: string } | { kind: 'birthday' } | { kind: 'task' } | { kind: 'inbox' };
+}
+
+export interface Notifier {
+  show(notice: Notice): Promise<void>;
+}
+
 /** Moves a file somewhere the user can restore it from. */
 export interface FileTrash {
   trash(path: string): Promise<void>;

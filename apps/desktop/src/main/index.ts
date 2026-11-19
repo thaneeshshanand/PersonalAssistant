@@ -1,8 +1,9 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, Menu, nativeImage, shell, Tray, type Session } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, powerMonitor, shell, Tray, type Session } from 'electron';
 import { startCore, type CoreProcess } from './core-process';
-import { forwardEvent, registerIpc } from './ipc';
+import { EVENT_CHANNEL, forwardEvent, registerIpc } from './ipc';
+import { showNotice } from './notifications';
 import { rendererEntryUrl } from './origin';
 import { KeychainSecretStore } from './secrets';
 import { createUiSession, lockDownWebContents, registerAppScheme } from './security';
@@ -59,6 +60,16 @@ function start(): void {
     secrets: new KeychainSecretStore(join(userData, 'secrets.enc.json')),
     pickFolder,
     trashFile: (path) => shell.trashItem(path),
+    notify: (notice) =>
+      showNotice(notice, {
+        open: (section) => {
+          showWindow();
+          mainWindow?.webContents.send(EVENT_CHANNEL, 'host.navigate', { section });
+        },
+        snoozeReminder: (id, minutes) => {
+          void core?.peer.request('reminders.snooze', { id, minutes }).catch(() => {});
+        },
+      }),
     onEvent: (topic, payload) => {
       if (topic === 'agent.paused') refreshTrayMenu((payload as { paused?: unknown }).paused === true);
       forwardEvent(mainWindow, topic, payload);
@@ -66,6 +77,11 @@ function start(): void {
   });
   core.ready.then((status) => refreshTrayMenu(status.agent.paused)).catch(() => {});
   core.ready.catch((error: unknown) => console.error('[main] Core failed to start:', error));
+
+  // After sleep, timers may have been frozen for hours: look for missed reminders at once.
+  const wake = (): void => void core?.peer.request('system.wake', {}).catch(() => {});
+  powerMonitor.on('resume', wake);
+  powerMonitor.on('unlock-screen', wake);
 
   uiSession = createUiSession(join(__dirname, '../renderer'));
   registerIpc(() => mainWindow, core);

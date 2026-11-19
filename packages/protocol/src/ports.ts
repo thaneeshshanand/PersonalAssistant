@@ -46,6 +46,23 @@ export const hostPorts = {
       .strict(),
     result: z.string().nullable(),
   },
+  /** Shows a notification to the user, wherever this host can reach them. */
+  'notifications.show': {
+    params: z
+      .object({
+        title: z.string().min(1).max(120),
+        body: z.string().max(600),
+        /** What the notification is about, so the host can offer the right buttons. */
+        about: z.discriminatedUnion('kind', [
+          z.object({ kind: z.literal('reminder'), id: z.string().min(1).max(64) }),
+          z.object({ kind: z.literal('birthday') }),
+          z.object({ kind: z.literal('task') }),
+          z.object({ kind: z.literal('inbox') }),
+        ]),
+      })
+      .strict(),
+    result: z.null(),
+  },
   /** Moves a file to the platform's trash, where the user can restore it. */
   'files.trash': {
     params: z.object({ path: z.string().min(1).max(4096) }).strict(),

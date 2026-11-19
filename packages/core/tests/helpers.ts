@@ -19,6 +19,7 @@ import {
   type Clock,
   type CoreOptions,
   type FakeScript,
+  type Notice,
 } from '../src';
 import { openDatabase, type SqliteDatabase } from '../src/db/client';
 import { createDb, type Db } from '../src/db/drizzle';
@@ -64,6 +65,10 @@ export interface Harness {
   /** Raw peer, for calling methods the typed client would refuse to send. */
   peer: RpcPeer;
   events: Emitted[];
+  /** Every notification the core asked the host to show. */
+  notices: Notice[];
+  /** Runs the scheduler once and waits for any task it started. */
+  tick(): Promise<void>;
   /** Sends a message and resolves with the assistant's reply once the turn ends. */
   runTurn(text: string): Promise<ChatMessage>;
   waitFor(predicate: (event: Emitted) => boolean, timeoutMs?: number): Promise<Emitted>;
@@ -79,6 +84,7 @@ export async function startHarness(
 ): Promise<Harness> {
   const dataDir = mkdtempSync(join(tmpdir(), 'assistant-harness-'));
   const events: Emitted[] = [];
+  const notices: Notice[] = [];
   const listeners = new Set<(event: Emitted) => void>();
 
   const core = await createCore({
@@ -86,6 +92,13 @@ export async function startHarness(
     appVersion: 'test',
     secrets: new MemorySecretStore(),
     engine: new FakeEngine(script),
+    // Tests drive the clockwork by hand, so nothing happens behind their back.
+    schedulerIntervalMs: null,
+    notifier: {
+      show: async (notice) => {
+        notices.push(notice);
+      },
+    },
     emit: (topic, payload) => {
       const event: Emitted = [topic, payload];
       events.push(event);
@@ -121,6 +134,8 @@ export async function startHarness(
     client,
     peer,
     events,
+    notices,
+    tick: () => core.tick(),
     waitFor,
     async runTurn(text) {
       const { turnId } = await client.call('chat.send', { text });

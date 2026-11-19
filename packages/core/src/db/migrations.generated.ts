@@ -38,5 +38,16 @@ export const migrations: Migration[] = [
       "ALTER TABLE `messages` ADD `route_source` text;",
       "ALTER TABLE `messages` ADD `route_reason` text;"
     ]
+  },
+  {
+    "id": 5,
+    "name": "0004_slippery_lady_bullseye",
+    "statements": [
+      "CREATE TABLE `pending_actions` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`task_id` text,\n\t`task_run_id` text,\n\t`task_name` text NOT NULL,\n\t`tool` text NOT NULL,\n\t`input` text NOT NULL,\n\t`title` text NOT NULL,\n\t`fields` text NOT NULL,\n\t`risk` integer NOT NULL,\n\t`reasons` text NOT NULL,\n\t`second_opinion` text,\n\t`status` text DEFAULT 'pending' NOT NULL,\n\t`detail` text,\n\t`created_at` text NOT NULL,\n\t`expires_at` text NOT NULL,\n\t`resolved_at` text\n);",
+      "CREATE TABLE `scheduled_tasks` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`kind` text NOT NULL,\n\t`name` text NOT NULL,\n\t`prompt` text NOT NULL,\n\t`schedule` text NOT NULL,\n\t`capabilities` text NOT NULL,\n\t`tier` text NOT NULL,\n\t`enabled` integer DEFAULT true NOT NULL,\n\t`last_run_at` text,\n\t`next_run_at` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\t`deleted_at` text\n);",
+      "CREATE TABLE `sent_notices` (\n\t`key` text PRIMARY KEY NOT NULL,\n\t`sent_at` text NOT NULL\n);",
+      "CREATE TABLE `task_runs` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`task_id` text NOT NULL,\n\t`task_name` text NOT NULL,\n\t`started_at` text NOT NULL,\n\t`finished_at` text,\n\t`status` text NOT NULL,\n\t`output` text DEFAULT '' NOT NULL,\n\t`tool_calls` text DEFAULT '[]' NOT NULL,\n\t`model` text,\n\t`effort` text\n);",
+      "ALTER TABLE `reminders` ADD `last_fired_at` text;"
+    ]
   }
 ];

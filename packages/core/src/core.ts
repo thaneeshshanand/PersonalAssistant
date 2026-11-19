@@ -13,6 +13,7 @@ import {
 } from '@assistant/protocol';
 import { ChatService } from './agent/chat';
 import { ModelRouter } from './agent/router';
+import { TaskService } from './agent/tasks';
 import { DATABASE_CIPHER, openDatabase } from './db/client';
 import { createDb } from './db/drizzle';
 import { migrate } from './db/migrate';
@@ -27,11 +28,15 @@ import {
   type Clock,
   type FileTrash,
   type FolderPicker,
+  type Notifier,
   type SecretStore,
 } from './ports';
+import { localDate } from './scheduler/schedule';
+import { Scheduler } from './scheduler/scheduler';
 import { AclStore } from './security/acl';
 import { ApprovalBroker } from './security/approvals';
 import { AuditLog } from './security/audit';
+import { InboxStore } from './security/inbox';
 import { RiskJudge } from './security/judge';
 import type { PathEnvironment } from './security/paths';
 import { RuleStore } from './security/rules';
@@ -71,12 +76,23 @@ export interface CoreOptions {
   protectedDirs?: string[];
   /** The user's home folder. Defaults to the operating system's answer. */
   home?: string;
+  /** How the host tells the user something. Without one, notices are dropped. */
+  notifier?: Notifier;
+  /**
+   * How often to look for due reminders and tasks, in milliseconds. Defaults
+   * to 30 seconds. Pass null to run no timer and drive the core with `tick`.
+   */
+  schedulerIntervalMs?: number | null;
+  /** How long a scheduled task may run before it is stopped. */
+  taskRunTimeoutMs?: number;
 }
 
 export interface Core {
   /** Serves the public API. Hand this to an RpcPeer. */
   readonly handleRequest: RpcHandler;
   status(): SystemStatus;
+  /** Does whatever is due right now and waits for any task it starts to finish. */
+  tick(): Promise<void>;
   close(): void;
 }
 
@@ -154,6 +170,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // The independent check runs on the everyday model, whatever tier the request itself uses.
   const judge = new RiskJudge(engine, () => router.table().standard, onInternalError);
 
+  const inbox = new InboxStore(db, clock, changed('inbox'));
   const gateway = new ToolGateway({
     tools: [
       ...createTodoTools(todos),
@@ -166,6 +183,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     approvals,
     rules,
     judge,
+    inbox,
     onRulesChanged: changed('rules'),
     onInternalError,
   });
@@ -195,6 +213,39 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       paused: acl.paused(),
     },
   });
+
+  const notifier: Notifier = options.notifier ?? { show: async () => {} };
+  const tasks = new TaskService({
+    db,
+    clock,
+    engine,
+    gateway,
+    router,
+    acl,
+    audit,
+    inbox,
+    notifier,
+    onChanged: changed('tasks'),
+    onInternalError,
+    runTimeoutMs: options.taskRunTimeoutMs,
+  });
+  const scheduler = new Scheduler({ db, clock, reminders, birthdays, tasks, inbox, notifier, onInternalError });
+  const tick = async (): Promise<void> => {
+    await scheduler.tick();
+    await tasks.idle();
+  };
+  /** Inbox items being carried out, so a double click cannot run one twice. */
+  const resolving = new Set<string>();
+
+  /** Runs something the user did directly, turning a plain failure into an error the client can show. */
+  const direct = <T>(action: () => T): T => {
+    try {
+      return action();
+    } catch (error) {
+      if (error instanceof ToolError) throw new RpcError('refused', error.message);
+      throw error;
+    }
+  };
 
   /** Runs a folder action, turning a refusal into an error the client can show. */
   const sharing = <T>(action: () => T): T => {
@@ -267,7 +318,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
     'todos.list': ({ status: filter }) => ({ todos: todos.list({ status: filter ?? 'all' }) }),
     'todos.setDone': ({ id, done }) => {
-      const todo = todos.update(id, { status: done ? 'done' : 'open' });
+      const todo = direct(() => todos.update(id, { status: done ? 'done' : 'open' }));
       audit.append({
         kind: 'user.todo',
         actor: 'user',
@@ -276,6 +327,80 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return todo;
     },
     'reminders.list': () => ({ reminders: reminders.list('all') }),
+    'reminders.snooze': ({ id, minutes }) => {
+      const reminder = direct(() => reminders.snooze(id, minutes));
+      audit.append({ kind: 'user.reminder', actor: 'user', data: { action: `snoozed ${minutes} min`, message: reminder.message } });
+      return reminder;
+    },
+    'reminders.cancel': ({ id }) => {
+      const reminder = direct(() => reminders.cancel(id));
+      audit.append({ kind: 'user.reminder', actor: 'user', data: { action: 'cancelled', message: reminder.message } });
+      return reminder;
+    },
+
+    'today.get': () => {
+      const today = localDate(clock.now());
+      return {
+        date: today,
+        todos: todos.list({ status: 'open', dueBefore: today }),
+        reminders: reminders.today(),
+        birthdays: birthdays.list(7),
+        briefing: tasks.latestBriefing(),
+        inboxCount: inbox.count(),
+      };
+    },
+
+    'tasks.list': () => ({ tasks: tasks.list() }),
+    'tasks.save': (params) => {
+      const task = tasks.save(params);
+      audit.append({
+        kind: 'task.saved',
+        actor: 'user',
+        data: { task: task.name, schedule: task.schedule, capabilities: task.capabilities, enabled: task.enabled },
+      });
+      return task;
+    },
+    'tasks.delete': ({ id }) => {
+      const task = tasks.remove(id);
+      audit.append({ kind: 'task.deleted', actor: 'user', data: { task: task.name } });
+      return null;
+    },
+    'tasks.runNow': ({ id }) => ({ runId: tasks.runNow(id) }),
+    'tasks.runs': ({ taskId, limit }) => ({ runs: tasks.runs(taskId, limit ?? 20) }),
+
+    'inbox.list': () => ({ actions: inbox.list() }),
+    'inbox.resolve': async ({ id, decision }) => {
+      const stored = inbox.find(id);
+      if (!stored || resolving.has(id)) return { outcome: 'gone' as const, detail: null };
+      if (decision === 'deny') {
+        inbox.resolve(id, 'denied', null);
+        audit.append({ kind: 'inbox.denied', actor: 'user', data: { tool: stored.tool, task: stored.taskName } });
+        return { outcome: 'denied' as const, detail: null };
+      }
+      resolving.add(id);
+      try {
+        const result = await gateway.executeApproved(stored);
+        if (result.executed) {
+          inbox.resolve(id, 'executed', null);
+          return { outcome: 'executed' as const, detail: null };
+        }
+        // It stays in the inbox: the user can fix what blocked it and approve again, or decline it.
+        return { outcome: 'failed' as const, detail: result.detail };
+      } finally {
+        resolving.delete(id);
+      }
+    },
+
+    'background.get': () => scheduler.settings(),
+    'background.set': (settings) => {
+      const saved = scheduler.saveSettings(settings);
+      audit.append({ kind: 'background.changed', actor: 'user', data: { ...saved } });
+      return saved;
+    },
+    'system.wake': () => {
+      void scheduler.tick();
+      return null;
+    },
     'birthdays.list': () => ({ birthdays: birthdays.list() }),
 
     'permissions.list': () => ({ capabilities: acl.list(), paused: acl.paused() }),
@@ -292,7 +417,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     },
     'agent.setPaused': ({ paused }) => {
       acl.setPaused(paused);
-      if (paused) chat.cancelAll();
+      if (paused) {
+        chat.cancelAll();
+        tasks.cancelAll();
+      }
       audit.append({ kind: paused ? 'agent.paused' : 'agent.resumed', actor: 'user', data: {} });
       emit('agent.paused', { paused });
       return { paused };
@@ -317,11 +445,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'activity.verify': () => audit.verify(),
   });
 
+  const interval = options.schedulerIntervalMs === undefined ? 30_000 : options.schedulerIntervalMs;
+  if (interval !== null) scheduler.start(interval);
+
   return {
     handleRequest,
     status,
+    tick,
     close: () => {
+      scheduler.stop();
       chat.cancelAll();
+      tasks.shutdown();
       sqlite.close();
     },
   };

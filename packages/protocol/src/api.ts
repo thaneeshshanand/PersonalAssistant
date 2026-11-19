@@ -5,6 +5,7 @@ import {
   ApprovalOutcome,
   ApprovalRequest,
   ApprovalRule,
+  BackgroundSettings,
   Birthday,
   Capability,
   CapabilityId,
@@ -15,10 +16,15 @@ import {
   Effort,
   FolderAccess,
   FolderMode,
+  PendingAction,
   Reminder,
   RoutingTable,
+  ScheduledTask,
+  TaskRun,
+  TaskSchedule,
   Tier,
   Todo,
+  TodaySummary,
 } from './schemas';
 
 /**
@@ -121,6 +127,53 @@ export const api = {
     result: Todo,
   },
   'reminders.list': { params: NoParams, result: z.object({ reminders: z.array(Reminder) }) },
+  // Direct user actions on a reminder, from a notification button or the Today screen.
+  'reminders.snooze': {
+    params: z.object({ id: Id, minutes: z.number().int().min(1).max(7 * 24 * 60) }).strict(),
+    result: Reminder,
+  },
+  'reminders.cancel': { params: z.object({ id: Id }).strict(), result: Reminder },
+
+  'today.get': { params: NoParams, result: TodaySummary },
+
+  // Scheduled tasks are created and changed only here. The agent has no tool
+  // for it, so nothing it reads can make it schedule work for itself.
+  'tasks.list': { params: NoParams, result: z.object({ tasks: z.array(ScheduledTask) }) },
+  'tasks.save': {
+    params: z
+      .object({
+        id: Id.optional(),
+        name: z.string().trim().min(1).max(80),
+        prompt: z.string().trim().min(1).max(2000),
+        schedule: TaskSchedule,
+        capabilities: z.array(CapabilityId).max(20),
+        tier: Tier,
+        enabled: z.boolean(),
+      })
+      .strict(),
+    result: ScheduledTask,
+  },
+  'tasks.delete': { params: z.object({ id: Id }).strict(), result: z.null() },
+  'tasks.runNow': { params: z.object({ id: Id }).strict(), result: z.object({ runId: z.string() }) },
+  'tasks.runs': {
+    params: z.object({ taskId: Id.optional(), limit: z.number().int().min(1).max(100).optional() }).strict(),
+    result: z.object({ runs: z.array(TaskRun) }),
+  },
+
+  // The approval inbox for unattended runs.
+  'inbox.list': { params: NoParams, result: z.object({ actions: z.array(PendingAction) }) },
+  'inbox.resolve': {
+    params: z.object({ id: Id, decision: z.enum(['approve', 'deny']) }).strict(),
+    result: z.object({
+      outcome: z.enum(['executed', 'denied', 'failed', 'gone']),
+      detail: z.string().nullable(),
+    }),
+  },
+
+  'background.get': { params: NoParams, result: BackgroundSettings },
+  'background.set': { params: BackgroundSettings.strict(), result: BackgroundSettings },
+  /** The host calls this when the computer wakes, so anything missed is caught up at once. */
+  'system.wake': { params: NoParams, result: z.null() },
   'birthdays.list': { params: NoParams, result: z.object({ birthdays: z.array(Birthday) }) },
 
   'permissions.list': {
@@ -181,9 +234,22 @@ export const events = {
   'approval.requested': ApprovalRequest,
   'approval.resolved': z.object({ id: z.string(), outcome: ApprovalOutcome }),
   'data.changed': z.object({
-    kind: z.enum(['todos', 'reminders', 'birthdays', 'permissions', 'activity', 'folders', 'rules', 'routing']),
+    kind: z.enum([
+      'todos',
+      'reminders',
+      'birthdays',
+      'permissions',
+      'activity',
+      'folders',
+      'rules',
+      'routing',
+      'tasks',
+      'inbox',
+    ]),
   }),
   'agent.paused': z.object({ paused: z.boolean() }),
+  /** Sent by the host, not the core: show this screen (after a notification click). */
+  'host.navigate': z.object({ section: z.enum(['today', 'automations']) }),
 } as const;
 
 export type EventTopic = keyof typeof events;

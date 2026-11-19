@@ -1,5 +1,5 @@
 import { utilityProcess } from 'electron';
-import type { SecretStore } from '@assistant/core';
+import type { Notice, SecretStore } from '@assistant/core';
 import {
   createDispatcher,
   events,
@@ -26,6 +26,8 @@ export interface CoreProcessOptions {
   pickFolder(request: { title: string; startIn: string | null }): Promise<string | null>;
   /** Moves a file to the Trash. */
   trashFile(path: string): Promise<void>;
+  /** Shows a notification. */
+  notify(notice: Notice): void;
   onEvent: (topic: string, payload: unknown) => void;
 }
 
@@ -68,6 +70,10 @@ export function startCore(options: CoreProcessOptions): CoreProcess {
       'folders.pick': (request) => options.pickFolder(request),
       'files.trash': async ({ path }) => {
         await options.trashFile(path);
+        return null;
+      },
+      'notifications.show': (notice) => {
+        options.notify(notice);
         return null;
       },
       'secrets.get': ({ name }) => options.secrets.get(name),

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { Effort, RiskTier, SecondOpinion, ToolCallRecord } from '@assistant/protocol';
+import type { CapabilityId, Effort, RiskTier, SecondOpinion, ToolCallRecord } from '@assistant/protocol';
 import type { AclStore } from '../security/acl';
 import type { ApprovalBroker } from '../security/approvals';
 import type { AuditLog } from '../security/audit';
+import { MAX_PENDING_PER_RUN, type InboxStore, type StoredAction } from '../security/inbox';
 import { capabilityInfo } from '../security/capabilities';
 import type { RiskJudge } from '../security/judge';
 import { decide, type PolicyDecision } from '../security/policy';
@@ -24,6 +25,11 @@ export interface TurnContext {
   signal: AbortSignal;
   /** Mutable facts about the turn so far; the gateway is the only writer. */
   state: { tainted: boolean; writes: number };
+  /**
+   * Set when the turn is a scheduled task: the only capabilities it may use,
+   * and where actions that need approval are left for the user.
+   */
+  task?: { id: string; runId: string; name: string; capabilities: ReadonlySet<CapabilityId> };
   onToolStarted(event: { callId: string; tool: string; title: string }): void;
   onToolFinished(record: ToolCallRecord): void;
 }
@@ -42,6 +48,8 @@ export interface GatewayDeps {
   rules: RuleStore;
   /** Independent check on risky actions. Without one, policy alone decides. */
   judge?: RiskJudge | undefined;
+  /** Where unattended runs leave actions that need approval. */
+  inbox?: InboxStore | undefined;
   onRulesChanged: () => void;
   onInternalError: (error: unknown, context: string) => void;
 }
@@ -64,9 +72,16 @@ export class ToolGateway {
     }
   }
 
-  /** Tools the model is told about: those whose capability is not switched off. */
-  available(): AnyTool[] {
-    return [...this.#tools.values()].filter((tool) => this.#deps.acl.state(tool.capability) !== 'off');
+  /**
+   * Tools the model is told about: those whose capability is not switched off
+   * and, for a scheduled task, that the task is allowed to use.
+   */
+  available(turn?: Pick<TurnContext, 'task'>): AnyTool[] {
+    return [...this.#tools.values()].filter(
+      (tool) =>
+        this.#deps.acl.state(tool.capability) !== 'off' &&
+        (turn?.task === undefined || turn.task.capabilities.has(tool.capability)),
+    );
   }
 
   async execute(name: string, rawInput: unknown, turn: TurnContext): Promise<ToolResult> {
@@ -114,10 +129,17 @@ export class ToolGateway {
     // make the decision stricter and never looser.
     let opinion: SecondOpinion | null = null;
     const changesSomething = (assessment.effect ?? tool.effect) !== 'read';
+    // An unattended run that has already filled its share of the inbox is
+    // refused below, so there is nothing for a second opinion to inform.
+    const inboxFull =
+      turn.mode === 'unattended' &&
+      (turn.task === undefined ||
+        this.#deps.inbox === undefined ||
+        this.#deps.inbox.queuedBy(turn.task.runId) >= MAX_PENDING_PER_RUN);
     if (
       this.#deps.judge &&
       changesSomething &&
-      turn.mode === 'interactive' &&
+      !inboxFull &&
       (decision.decision === 'ask' || coveredByRule)
     ) {
       opinion = await this.#deps.judge.review({
@@ -182,7 +204,33 @@ export class ToolGateway {
 
     if (decision.decision === 'ask') {
       if (turn.mode === 'unattended') {
-        return refuse(decision.risk, 'This needs your approval, which an unattended run cannot give.');
+        // Nobody is here to ask. The action is not carried out; it is left in
+        // the inbox exactly as validated, for the user to approve or decline.
+        const queued =
+          turn.task === undefined || inboxFull
+            ? null
+            : (this.#deps.inbox?.defer({
+                taskId: turn.task.id,
+                taskRunId: turn.task.runId,
+                taskName: turn.task.name,
+                tool: name,
+                input,
+                title: description.title,
+                fields: description.fields,
+                risk: decision.risk,
+                reasons: decision.reasons,
+                secondOpinion: opinion,
+              }) ?? null);
+        if (queued === null) {
+          return refuse(decision.risk, 'This needs your approval, which an unattended run cannot give.');
+        }
+        return finish(
+          'queued',
+          decision.risk,
+          'Waiting for your approval.',
+          'Not done yet. This needs the user\'s approval, so it has been left in their inbox. ' +
+            'Do not retry it or look for another way; mention in your report that it is waiting.',
+        );
       }
       const offered = decision.canSaveApproval ? assessment.alwaysAllow : undefined;
       const answer = await this.#deps.approvals.request(
@@ -245,6 +293,74 @@ export class ToolGateway {
     }
   }
 
+  /**
+   * Carries out an action the user approved from the inbox. The stored input
+   * is validated again and checked against today's permissions: approving
+   * answers "may this happen", it does not switch the rules off.
+   */
+  async executeApproved(stored: StoredAction): Promise<{ executed: boolean; detail: string | null }> {
+    const { audit } = this.#deps;
+    const ref = { callId: randomUUID(), conversationId: null, turnId: null };
+
+    const tool = this.#tools.get(stored.tool);
+    if (!tool) return { executed: false, detail: 'That action is no longer available.' };
+    const parsed = tool.input.safeParse(stored.input);
+    if (!parsed.success) return { executed: false, detail: 'The stored action is no longer valid.' };
+    const input: unknown = parsed.data;
+    const description = tool.describe(input);
+
+    const assessment = this.#assess(tool, input);
+    const decision = decide({
+      tool: {
+        name: tool.name,
+        capabilityLabel: capabilityInfo(tool.capability).label,
+        effect: assessment.effect ?? tool.effect,
+        baseRisk: assessment.risk ?? tool.baseRisk,
+        forbidden: assessment.forbidden,
+        reasons: assessment.reasons,
+      },
+      capabilityState: this.#deps.acl.state(tool.capability),
+      paused: this.#deps.acl.paused(),
+      run: { mode: 'interactive', tainted: false, writesSoFar: 0 },
+      hasSavedApproval: false,
+    });
+    const refused = decision.decision === 'deny';
+    audit.append({
+      kind: 'tool.decision',
+      actor: 'agent',
+      ...ref,
+      data: {
+        tool: tool.name,
+        capability: tool.capability,
+        title: description.title,
+        input: loggable(input),
+        risk: decision.risk,
+        decision: refused ? 'deny' : 'ask',
+        reasons: refused ? decision.reasons : [`Requested by the scheduled task "${stored.taskName}".`],
+        mode: 'inbox',
+      },
+    });
+    const record = (outcome: 'executed' | 'denied' | 'failed', detail: string | null): void =>
+      audit.append({ kind: 'tool.outcome', actor: 'system', ...ref, data: { tool: tool.name, outcome, detail } });
+
+    if (refused) {
+      const why = decision.reasons.join(' ');
+      record('denied', why);
+      return { executed: false, detail: why };
+    }
+    audit.append({ kind: 'approval', actor: 'user', ...ref, data: { tool: tool.name, outcome: 'approved', via: 'inbox' } });
+    try {
+      await tool.execute(input);
+      record('executed', null);
+      return { executed: true, detail: null };
+    } catch (error) {
+      const detail = error instanceof ToolError ? error.message : 'The action failed.';
+      if (!(error instanceof ToolError)) this.#deps.onInternalError(error, `Approved action "${tool.name}" failed`);
+      record('failed', detail);
+      return { executed: false, detail };
+    }
+  }
+
   /** A tool whose own assessment throws is treated as targeting something forbidden. */
   #assess(tool: AnyTool, input: unknown): ToolAssessment {
     if (!tool.assess) return {};
@@ -257,13 +373,20 @@ export class ToolGateway {
   }
 
   #decide(tool: AnyTool, assessment: ToolAssessment, turn: TurnContext): PolicyDecision {
+    const label = capabilityInfo(tool.capability).label;
+    // A scheduled task can use only the capabilities it was given, however
+    // Permissions is set; it is never wider than Permissions either.
+    const outsideTask =
+      turn.task !== undefined && !turn.task.capabilities.has(tool.capability)
+        ? `The scheduled task "${turn.task.name}" is not allowed to use "${label}".`
+        : undefined;
     return decide({
       tool: {
         name: tool.name,
-        capabilityLabel: capabilityInfo(tool.capability).label,
+        capabilityLabel: label,
         effect: assessment.effect ?? tool.effect,
         baseRisk: assessment.risk ?? tool.baseRisk,
-        forbidden: assessment.forbidden,
+        forbidden: outsideTask ?? assessment.forbidden,
         reasons: assessment.reasons,
       },
       capabilityState: this.#deps.acl.state(tool.capability),

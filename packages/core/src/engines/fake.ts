@@ -18,6 +18,8 @@ export interface FakeTurn {
   /** The model and effort this turn was routed to. */
   model: string;
   effort: Effort;
+  /** Aborted when the turn is cancelled or runs out of time, as a real engine would notice. */
+  signal: AbortSignal;
   toolNames: string[];
   say(text: string): void;
   callTool(name: string, input: unknown): Promise<{ ok: boolean; content: string }>;
@@ -66,6 +68,7 @@ export class FakeEngine implements AgentEngine {
       userMessage: input.userMessage,
       model: input.model,
       effort: input.effort,
+      signal: input.signal,
       toolNames: input.tools.map((tool) => tool.name),
       say: (text) => queue.push({ type: 'text_delta', text }),
       callTool: (name, toolInput) => input.executeTool(name, toolInput),

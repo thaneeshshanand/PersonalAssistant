@@ -44,6 +44,7 @@ export const reminders = sqliteTable('reminders', {
   recurrence: text('recurrence'),
   todoId: text('todo_id'),
   status: text('status', { enum: ['scheduled', 'fired', 'cancelled'] }).notNull().default('scheduled'),
+  lastFiredAt: text('last_fired_at'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
@@ -133,4 +134,67 @@ export const approvalRules = sqliteTable('approval_rules', {
   lastUsedAt: text('last_used_at'),
   useCount: integer('use_count').notNull().default(0),
   revokedAt: text('revoked_at'),
+});
+
+/** Work the assistant does on a schedule with nobody watching. */
+export const scheduledTasks = sqliteTable('scheduled_tasks', {
+  id: text('id').primaryKey(),
+  kind: text('kind', { enum: ['briefing', 'custom'] }).notNull(),
+  name: text('name').notNull(),
+  prompt: text('prompt').notNull(),
+  /** JSON: { kind: 'daily', time } or { kind: 'weekly', weekday, time }. */
+  schedule: text('schedule').notNull(),
+  /** JSON array of capability ids this task may use. */
+  capabilities: text('capabilities').notNull(),
+  tier: text('tier').notNull(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  lastRunAt: text('last_run_at'),
+  nextRunAt: text('next_run_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  deletedAt: text('deleted_at'),
+});
+
+export const taskRuns = sqliteTable('task_runs', {
+  id: text('id').primaryKey(),
+  taskId: text('task_id').notNull(),
+  taskName: text('task_name').notNull(),
+  startedAt: text('started_at').notNull(),
+  finishedAt: text('finished_at'),
+  status: text('status', { enum: ['running', 'complete', 'error', 'skipped'] }).notNull(),
+  output: text('output').notNull().default(''),
+  toolCalls: text('tool_calls').notNull().default('[]'),
+  model: text('model'),
+  effort: text('effort'),
+});
+
+/**
+ * Actions an unattended run asked for but could not approve itself. The input
+ * is stored exactly as validated; approving runs that input and nothing else.
+ */
+export const pendingActions = sqliteTable('pending_actions', {
+  id: text('id').primaryKey(),
+  taskId: text('task_id'),
+  taskRunId: text('task_run_id'),
+  taskName: text('task_name').notNull(),
+  tool: text('tool').notNull(),
+  input: text('input').notNull(),
+  title: text('title').notNull(),
+  fields: text('fields').notNull(),
+  risk: integer('risk').notNull(),
+  reasons: text('reasons').notNull(),
+  secondOpinion: text('second_opinion'),
+  status: text('status', { enum: ['pending', 'executed', 'denied', 'failed', 'expired'] })
+    .notNull()
+    .default('pending'),
+  detail: text('detail'),
+  createdAt: text('created_at').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  resolvedAt: text('resolved_at'),
+});
+
+/** Remembers which one-off notices went out, so none is sent twice. */
+export const sentNotices = sqliteTable('sent_notices', {
+  key: text('key').primaryKey(),
+  sentAt: text('sent_at').notNull(),
 });

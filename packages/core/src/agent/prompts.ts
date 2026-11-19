@@ -1,3 +1,13 @@
+/** Added to the system prompt when a scheduled task runs with nobody watching. */
+export function unattendedNote(taskName: string): string {
+  return `
+
+You are running the scheduled task "${taskName}" with nobody watching. Work only from the task you are given.
+- You may read whatever your tools allow.
+- Anything that changes data is not carried out now. It is left in the user's inbox for their approval. Do not retry it and do not try another route.
+- Finish with a short report for the user: what you found, and what, if anything, is waiting for their approval.`;
+}
+
 /**
  * The system prompt for every chat turn, whichever provider runs it.
  * `switchedOff` names the abilities the user has turned off, so the model can

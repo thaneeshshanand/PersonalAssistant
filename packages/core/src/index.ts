@@ -22,6 +22,8 @@ export {
   type Clock,
   type FileTrash,
   type FolderPicker,
+  type Notice,
+  type Notifier,
   type SecretStore,
 } from './ports';
 export { CORE_VERSION } from './version';

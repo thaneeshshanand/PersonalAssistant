@@ -55,6 +55,11 @@ async function main(): Promise<void> {
         await host.call('files.trash', { path });
       },
     },
+    notifier: {
+      show: async (notice) => {
+        await host.call('notifications.show', notice);
+      },
+    },
     emit: (topic, payload) => peer.emit(topic, payload),
     ...(config.engine === 'fake' ? { engine: new FakeEngine() } : {}),
   });
