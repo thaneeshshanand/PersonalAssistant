@@ -7,7 +7,13 @@ export {
 } from './core';
 export { DatabaseKeyError } from './db/client';
 export type { AgentEngine, EngineEvent, EngineTool, EngineTurnInput } from './engines/engine';
-export { demoScript, FakeEngine, type FakeScript, type FakeTurn } from './engines/fake';
+export {
+  demoScript,
+  FakeEngine,
+  type FakeCompletion,
+  type FakeScript,
+  type FakeTurn,
+} from './engines/fake';
 export {
   MemorySecretStore,
   systemClock,

@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { Effort } from '@assistant/protocol';
+import type { Effort, RoutingTable } from '@assistant/protocol';
 
 /**
  * An engine turns a conversation and a list of tools into model output. It is
@@ -33,8 +33,19 @@ export interface EngineTurnInput {
   signal: AbortSignal;
 }
 
+/** A single question with a text answer: no tools, no conversation. */
+export interface CompletionInput {
+  systemPrompt: string;
+  prompt: string;
+  model: string;
+  effort: Effort;
+  signal: AbortSignal;
+}
+
 export type EngineEvent =
   | { type: 'text_delta'; text: string }
+  /** The provider's own name for the model that is answering. */
+  | { type: 'model_resolved'; model: string }
   | {
       type: 'finished';
       reason: 'completed' | 'cancelled' | 'turn_limit' | 'error';
@@ -46,7 +57,11 @@ export interface AgentEngine {
   readonly id: string;
   readonly defaultModel: string;
   readonly defaultEffort: Effort;
+  /** This provider's model and effort for each tier, before the user changes anything. */
+  readonly defaultRouting: RoutingTable;
   runTurn(input: EngineTurnInput): AsyncIterable<EngineEvent>;
+  /** Used for small internal judgements such as grading a request. */
+  complete(input: CompletionInput): Promise<string>;
 }
 
 /** A minimal async queue so callback-style producers can feed an async iterator. */

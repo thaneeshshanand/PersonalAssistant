@@ -6,9 +6,11 @@ The full design is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Status
 
-Milestones M0 to M2 are complete. You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals. Reminders are stored but do not fire notifications yet (M7).
+Milestones M0, M1, M2 and M5 are complete (M3 and M4 wait on a Google OAuth client and provider API keys). You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals. Reminders are stored but do not fire notifications yet (M7).
 
 File access is off until you choose a workspace folder and switch the file permissions on.
+
+Each request is graded quick, standard, complex or deep, and sent to the matching model and effort: Haiku at low effort, Sonnet at medium, Opus at high, and Opus at extra-high. Obvious requests are graded instantly; unclear ones are graded by the quick model. The reply shows which model answered and why, the chat box lets you pick a level yourself, and Settings holds the editable table and a count of replies per model.
 
 The assistant currently runs on your Claude subscription, using the Claude Code login already on this Mac.
 

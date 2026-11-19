@@ -293,3 +293,14 @@ Security is built in from the first agent milestone. Every milestone ends with t
 - **Workspace folder** location, chosen at onboarding. It must be separate from this source folder so the agent can never edit its own code.
 - Notification action buttons (Done / Snooze) need a signed build; in development they appear as plain notifications.
 - Commits are local. No remote is configured and nothing is pushed unless you ask.
+
+## Implementation notes
+
+Things that turned out differently from the plan above, recorded as they were found.
+
+- **Deep tier uses Opus, not Fable.** On a Claude subscription, the Agent SDK answers a request for Fable 5.2 with Opus 5.5. The deep tier therefore runs Opus at extra-high effort. The reply always shows the model that actually answered. With an API key (M4) the deep tier can point at Fable.
+- **File capabilities start Off.** Reading, writing and removing files do nothing until a workspace is chosen and the capabilities are switched on in Permissions.
+- **Claude sign-in.** The app uses the Claude Code login already on the Mac. A dedicated token in an isolated config directory is implemented (`claude.oauth-token` in the secret store) but has no Settings field yet and has not been exercised with a real token.
+- **Escalation is guarded.** A request is moved up a tier only while it has changed nothing, because moving up re-runs it from the start.
+- **Saved approvals are narrower than planned.** They never apply once a request has read outside content, so an injected instruction cannot ride on an earlier "always allow".
+- **Milestone order.** M5 (model routing) was built before M3 and M4, which need a Google OAuth client and provider API keys.

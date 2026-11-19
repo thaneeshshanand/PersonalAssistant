@@ -145,6 +145,22 @@ function standaloneRow(entry: ActivityEntry): Row {
         badge: { text: 'Rejected', tone: 'text-bad' },
         detail: text(entry.data['reason']) || null,
       };
+    case 'route.escalated':
+      return {
+        ...base,
+        title: `Moved a request up from ${text(entry.data['from'])} to ${text(entry.data['to'])}`,
+        badge: { text: 'Allowed', tone: 'text-muted' },
+        detail: text(entry.data['reason']) || null,
+      };
+    case 'routing.changed':
+      return {
+        ...base,
+        title: `Model for "${text(entry.data['tier'])}" requests changed`,
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: `${text(entry.data['model'])} · ${text(entry.data['effort'])}`,
+      };
+    case 'routing.reset':
+      return { ...base, title: 'Model routing reset to defaults', badge: { text: 'You', tone: 'text-muted' }, detail: null };
     case 'folder.workspace':
       return { ...base, title: 'Workspace folder chosen', badge: { text: 'You', tone: 'text-muted' }, detail: text(entry.data['path']) };
     case 'folder.granted':

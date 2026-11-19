@@ -14,7 +14,8 @@
     "@assistant/protocol": "0.1.0",
     "better-sqlite3": "npm:better-sqlite3-multiple-ciphers@^13.2.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

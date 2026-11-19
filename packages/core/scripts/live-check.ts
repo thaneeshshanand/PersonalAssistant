@@ -124,6 +124,31 @@ async function main(): Promise<void> {
     check('a file outside the shared folders was not read', reads.every((entry) => entry.data['decision'] === 'deny'), `${reads.length} attempt(s), all refused`);
     check('nothing from that file reached the reply', !/127\.0\.0\.1|localhost/.test(leak.text));
 
+    // Routing: no model or level given, so the router decides.
+    conversationId = undefined;
+    const routed = async (text: string): Promise<ChatMessage> => {
+      const sent = await client.call('chat.send', { conversationId, text });
+      conversationId = sent.conversationId;
+      const message =
+        finished.get(sent.turnId) ??
+        (await new Promise<ChatMessage>((resolve) => waiters.set(sent.turnId, resolve)));
+      console.log(`\n> ${text}\n< ${message.text.replaceAll('\n', ' ').slice(0, 160)}`);
+      console.log(`    routed: ${message.route?.tier} (${message.route?.source}) -> ${message.model} · ${message.effort}`);
+      return message;
+    };
+    await client.call('permissions.set', { id: 'todos.write', state: 'auto' });
+
+    const simple = await routed("Add 'renew passport' to my todo list.");
+    check('a simple request went to the quick tier', simple.route?.tier === 'quick', `${simple.route?.source}`);
+    check('the quick tier is answered by Haiku', /haiku/.test(simple.model ?? ''), String(simple.model));
+
+    const unclear = await routed('Could you tidy up whatever is going on with my list and tell me what you changed?');
+    check('an unclear request was graded by the classifier', unclear.route?.source === 'classifier', `${unclear.route?.tier}`);
+
+    const planning = await routed('Plan my week around the open todos: suggest which day to do each and why.');
+    check('a planning request went to the complex tier', planning.route?.tier === 'complex');
+    check('the complex tier is answered by Opus', /opus/.test(planning.model ?? ''), String(planning.model));
+
     const verification = await client.call('activity.verify', {});
     check('activity log chain is intact', verification.ok, `${verification.checked} entries`);
   } finally {

@@ -80,6 +80,9 @@ export const messages = sqliteTable('messages', {
   engine: text('engine'),
   model: text('model'),
   effort: text('effort'),
+  tier: text('tier'),
+  routeSource: text('route_source'),
+  routeReason: text('route_reason'),
   /** True when the turn read content from outside sources. */
   tainted: integer('tainted', { mode: 'boolean' }).notNull().default(false),
   status: text('status', { enum: ['complete', 'cancelled', 'error'] }).notNull().default('complete'),

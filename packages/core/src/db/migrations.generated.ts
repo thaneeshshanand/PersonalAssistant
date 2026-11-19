@@ -29,5 +29,14 @@ export const migrations: Migration[] = [
       "CREATE TABLE `approval_rules` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`tool` text NOT NULL,\n\t`scope_key` text NOT NULL,\n\t`label` text NOT NULL,\n\t`created_at` text NOT NULL,\n\t`last_used_at` text,\n\t`use_count` integer DEFAULT 0 NOT NULL,\n\t`revoked_at` text\n);",
       "CREATE TABLE `folder_access` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`kind` text NOT NULL,\n\t`path` text NOT NULL,\n\t`mode` text NOT NULL,\n\t`granted_at` text NOT NULL,\n\t`expires_at` text,\n\t`revoked_at` text\n);"
     ]
+  },
+  {
+    "id": 4,
+    "name": "0003_normal_toad",
+    "statements": [
+      "ALTER TABLE `messages` ADD `tier` text;",
+      "ALTER TABLE `messages` ADD `route_source` text;",
+      "ALTER TABLE `messages` ADD `route_reason` text;"
+    ]
   }
 ];

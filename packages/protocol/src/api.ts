@@ -16,6 +16,8 @@ import {
   FolderAccess,
   FolderMode,
   Reminder,
+  RoutingTable,
+  Tier,
   Todo,
 } from './schemas';
 
@@ -60,6 +62,9 @@ export const api = {
       .object({
         conversationId: Id.optional(),
         text: z.string().trim().min(1).max(8000),
+        /** Pick the tier yourself instead of letting the router decide. */
+        tier: Tier.optional(),
+        /** Override the model or effort outright, whatever the tier. */
         model: z.string().min(1).max(100).optional(),
         effort: Effort.optional(),
       })
@@ -131,6 +136,22 @@ export const api = {
     result: z.object({ paused: z.boolean() }),
   },
 
+  'routing.get': { params: NoParams, result: z.object({ table: RoutingTable, engine: z.string() }) },
+  'routing.set': {
+    params: z.object({ tier: Tier, model: z.string().trim().min(1).max(100), effort: Effort }).strict(),
+    result: z.object({ table: RoutingTable }),
+  },
+  'routing.reset': { params: NoParams, result: z.object({ table: RoutingTable }) },
+  'usage.summary': {
+    params: z.object({ days: z.number().int().min(1).max(365).optional() }).strict(),
+    result: z.object({
+      days: z.number().int(),
+      rows: z.array(
+        z.object({ tier: Tier.nullable(), model: z.string(), effort: Effort.nullable(), replies: z.number().int() }),
+      ),
+    }),
+  },
+
   'activity.list': {
     params: z
       .object({
@@ -160,7 +181,7 @@ export const events = {
   'approval.requested': ApprovalRequest,
   'approval.resolved': z.object({ id: z.string(), outcome: ApprovalOutcome }),
   'data.changed': z.object({
-    kind: z.enum(['todos', 'reminders', 'birthdays', 'permissions', 'activity', 'folders', 'rules']),
+    kind: z.enum(['todos', 'reminders', 'birthdays', 'permissions', 'activity', 'folders', 'rules', 'routing']),
   }),
   'agent.paused': z.object({ paused: z.boolean() }),
 } as const;

@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { createSdkMcpServer, query, tool, type Options } from '@anthropic-ai/claude-agent-sdk';
-import type { Effort } from '@assistant/protocol';
-import type { AgentEngine, EngineEvent, EngineTurnInput } from './engine';
+import type { Effort, RoutingTable } from '@assistant/protocol';
+import type { AgentEngine, CompletionInput, EngineEvent, EngineTurnInput } from './engine';
 
 const SERVER_NAME = 'assistant';
 const TOOL_PREFIX = `mcp__${SERVER_NAME}__`;
@@ -38,6 +38,14 @@ export class ClaudeSubscriptionEngine implements AgentEngine {
   readonly id = 'claude-subscription';
   readonly defaultModel = 'sonnet';
   readonly defaultEffort: Effort = 'medium';
+  // The top tier stays on Opus with more effort: on a subscription, the SDK
+  // answers a request for a higher model with Opus anyway.
+  readonly defaultRouting: RoutingTable = {
+    quick: { model: 'haiku', effort: 'low' },
+    standard: { model: 'sonnet', effort: 'medium' },
+    complex: { model: 'opus', effort: 'high' },
+    deep: { model: 'opus', effort: 'xhigh' },
+  };
   readonly #options: ClaudeSubscriptionOptions;
 
   constructor(options: ClaudeSubscriptionOptions) {
@@ -116,7 +124,10 @@ export class ClaudeSubscriptionEngine implements AgentEngine {
       };
 
       for await (const message of query({ prompt: buildPrompt(input), options })) {
-        if (message.type === 'stream_event' && message.parent_tool_use_id === null) {
+        if (message.type === 'system' && message.subtype === 'init') {
+          const model = (message as { model?: unknown }).model;
+          if (typeof model === 'string') yield { type: 'model_resolved', model };
+        } else if (message.type === 'stream_event' && message.parent_tool_use_id === null) {
           const event = message.event;
           if (event.type === 'content_block_start' && event.content_block.type === 'text' && wroteText) {
             // Text before and after a tool call arrives as separate blocks.
@@ -144,6 +155,41 @@ export class ClaudeSubscriptionEngine implements AgentEngine {
     }
 
     yield finished ?? { type: 'finished', reason: input.signal.aborted ? 'cancelled' : 'completed' };
+  }
+
+  /** One question, one text answer, with no tools of any kind available. */
+  async complete(input: CompletionInput): Promise<string> {
+    const abort = new AbortController();
+    const onAbort = (): void => abort.abort();
+    input.signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      const auth = await this.#options.resolveAuth();
+      let answer = '';
+      for await (const message of query({
+        prompt: input.prompt,
+        options: {
+          model: input.model,
+          effort: input.effort,
+          systemPrompt: input.systemPrompt,
+          tools: [],
+          settingSources: [],
+          strictMcpConfig: true,
+          persistSession: false,
+          permissionMode: 'default',
+          maxTurns: 1,
+          cwd: this.#options.workDir,
+          env: buildEnvironment(auth),
+          abortController: abort,
+        },
+      })) {
+        if (message.type === 'result' && message.subtype === 'success' && message.is_error !== true) {
+          answer = message.result;
+        }
+      }
+      return answer;
+    } finally {
+      input.signal.removeEventListener('abort', onAbort);
+    }
   }
 }
 

@@ -18,6 +18,21 @@ export function engineLabel(engine: string | null): string {
   return engine ?? 'Unknown';
 }
 
+/** How a reply's model was chosen, in a few words. */
+export function routeSourceLabel(source: string): string {
+  switch (source) {
+    case 'manual':
+      return 'your choice';
+    case 'heuristic':
+    case 'classifier':
+      return 'chosen automatically';
+    case 'escalation':
+      return 'moved up';
+    default:
+      return 'default';
+  }
+}
+
 /** A due value is either a calendar day or an exact moment. */
 export function formatDue(value: string): string {
   if (DATE_ONLY.test(value)) {

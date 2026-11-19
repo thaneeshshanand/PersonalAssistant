@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import type { ApprovalRequest, ChatMessage } from '@assistant/protocol';
+import type { ApprovalRequest, ChatMessage, RouteInfo, Tier } from '@assistant/protocol';
 import { ApprovalCard } from '../components/ApprovalCard';
+import { Markdown } from '../components/Markdown';
+import { TIERS } from '../components/RoutingSettings';
 import { ToolChip, type ToolChipState } from '../components/ToolChip';
 import { core } from '../lib/core';
 import { useCoreEvent } from '../lib/events';
-import { engineLabel, errorMessage } from '../lib/format';
+import { engineLabel, errorMessage, routeSourceLabel } from '../lib/format';
 
 /** A reply that is still being produced. */
 interface LiveTurn {
@@ -12,8 +14,10 @@ interface LiveTurn {
   text: string;
   tools: ToolChipState[];
   engine: string;
+  /** Empty until the router has chosen. */
   model: string;
   effort: string;
+  route: RouteInfo;
 }
 
 export function ChatPage({ paused }: { paused: boolean }) {
@@ -22,6 +26,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
   const [live, setLive] = useState<LiveTurn | null>(null);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [draft, setDraft] = useState('');
+  const [tier, setTier] = useState<'auto' | Tier>('auto');
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const conversationRef = useRef<string | null>(null);
@@ -66,7 +71,22 @@ export function ChatPage({ paused }: { paused: boolean }) {
           engine: event.engine,
           model: event.model,
           effort: event.effort,
+          route: event.route,
         });
+        return;
+      case 'route_changed':
+        setLive((turn) =>
+          turn?.turnId === event.turnId
+            ? {
+                ...turn,
+                model: event.model,
+                effort: event.effort,
+                route: event.route,
+                // A restart means a more capable model is starting the answer again.
+                text: event.restarted ? '' : turn.text,
+              }
+            : turn,
+        );
         return;
       case 'text_delta':
         setLive((turn) => (turn?.turnId === event.turnId ? { ...turn, text: turn.text + event.text } : turn));
@@ -116,7 +136,11 @@ export function ChatPage({ paused }: { paused: boolean }) {
     setError(null);
     setDraft('');
     core
-      .call('chat.send', conversationId ? { conversationId, text } : { text })
+      .call('chat.send', {
+        text,
+        ...(conversationId ? { conversationId } : {}),
+        ...(tier === 'auto' ? {} : { tier }),
+      })
       .catch((cause: unknown) => {
         setDraft(text);
         setError(errorMessage(cause));
@@ -178,8 +202,17 @@ export function ChatPage({ paused }: { paused: boolean }) {
                 <ToolChip key={tool.phase === 'running' ? tool.callId : tool.call.callId} state={tool} />
               ))}
             </div>
-            {live.text && <p className="selectable mt-2 whitespace-pre-wrap leading-relaxed">{live.text}</p>}
+            {live.text && (
+              <div className="mt-2">
+                <Markdown text={live.text} />
+              </div>
+            )}
             {!live.text && live.tools.length === 0 && <p className="text-muted">Thinking…</p>}
+            <p className="mt-1.5 text-[11px] text-muted" data-testid="live-route" title={live.route.reason}>
+              {live.model === ''
+                ? 'Choosing a model…'
+                : `${engineLabel(live.engine)} · ${live.model} · ${live.effort} · ${live.route.tier}, ${routeSourceLabel(live.route.source)}`}
+            </p>
           </div>
         )}
 
@@ -208,6 +241,20 @@ export function ChatPage({ paused }: { paused: boolean }) {
             aria-label="Message"
             className="selectable min-h-0 flex-1 resize-none rounded-lg border border-line bg-canvas px-3 py-2 outline-none focus:border-accent disabled:opacity-60"
           />
+          <select
+            value={tier}
+            onChange={(event) => setTier(event.target.value as 'auto' | Tier)}
+            aria-label="Model level"
+            title="Auto grades each request and picks the model. Choose a level to decide yourself."
+            className="rounded-lg border border-line bg-canvas px-2 py-2 text-muted"
+          >
+            <option value="auto">Auto</option>
+            {TIERS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
           {live ? (
             <button
               type="button"
@@ -251,12 +298,13 @@ function MessageView({ message }: { message: ChatMessage }) {
         </div>
       )}
       {message.text && (
-        <p className={`selectable whitespace-pre-wrap leading-relaxed ${message.status === 'error' ? 'text-bad' : ''}`}>
-          {message.text}
-        </p>
+        <div className={message.status === 'error' ? 'text-bad' : ''} data-testid="message-text">
+          <Markdown text={message.text} />
+        </div>
       )}
-      <p className="mt-1.5 text-[11px] text-muted">
+      <p className="mt-1.5 text-[11px] text-muted" data-testid="message-route" title={message.route?.reason}>
         {engineLabel(message.engine)} · {message.model} · {message.effort}
+        {message.route && ` · ${message.route.tier}, ${routeSourceLabel(message.route.source)}`}
         {message.status === 'cancelled' && ' · stopped'}
       </p>
     </div>

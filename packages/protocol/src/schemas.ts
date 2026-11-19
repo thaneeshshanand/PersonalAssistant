@@ -5,6 +5,25 @@ import { z } from 'zod';
 export const Effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
 export type Effort = z.infer<typeof Effort>;
 
+// --- Model routing ---------------------------------------------------------
+
+/** How demanding a request is. Tiers describe the task, not a vendor's model. */
+export const Tier = z.enum(['quick', 'standard', 'complex', 'deep']);
+export type Tier = z.infer<typeof Tier>;
+
+/** Which model and effort a tier uses. */
+export const RoutingTable = z.record(Tier, z.object({ model: z.string().min(1).max(100), effort: Effort }));
+export type RoutingTable = z.infer<typeof RoutingTable>;
+
+/** Why a reply was produced by the model it was. */
+export const RouteInfo = z.object({
+  tier: Tier,
+  /** manual: you chose. heuristic/classifier: chosen automatically. escalation: moved up mid-request. */
+  source: z.enum(['manual', 'heuristic', 'classifier', 'escalation', 'fallback']),
+  reason: z.string(),
+});
+export type RouteInfo = z.infer<typeof RouteInfo>;
+
 // --- Permissions -----------------------------------------------------------
 
 export const CapabilityId = z.enum([
@@ -155,8 +174,10 @@ export const ChatMessage = z.object({
   text: z.string(),
   toolCalls: z.array(ToolCallRecord),
   engine: z.string().nullable(),
+  /** The model that actually answered, as reported by the provider. */
   model: z.string().nullable(),
   effort: Effort.nullable(),
+  route: RouteInfo.nullable(),
   status: z.enum(['complete', 'cancelled', 'error']),
   createdAt: z.string(),
 });
@@ -172,6 +193,19 @@ export const ChatEvent = z.discriminatedUnion('type', [
     engine: z.string(),
     model: z.string(),
     effort: Effort,
+    route: RouteInfo,
+  }),
+  /**
+   * The request moved to a different model part-way, or the provider reported
+   * which model is really answering. With `restarted`, text so far is discarded.
+   */
+  z.object({
+    type: z.literal('route_changed'),
+    ...turnRef,
+    model: z.string(),
+    effort: Effort,
+    route: RouteInfo,
+    restarted: z.boolean(),
   }),
   z.object({ type: z.literal('text_delta'), ...turnRef, text: z.string() }),
   z.object({

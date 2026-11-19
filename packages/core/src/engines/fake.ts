@@ -1,7 +1,8 @@
-import type { Effort } from '@assistant/protocol';
+import type { Effort, RoutingTable } from '@assistant/protocol';
 import {
   createEventQueue,
   type AgentEngine,
+  type CompletionInput,
   type EngineEvent,
   type EngineTurnInput,
 } from './engine';
@@ -14,6 +15,9 @@ import {
 
 export interface FakeTurn {
   userMessage: string;
+  /** The model and effort this turn was routed to. */
+  model: string;
+  effort: Effort;
   toolNames: string[];
   say(text: string): void;
   callTool(name: string, input: unknown): Promise<{ ok: boolean; content: string }>;
@@ -21,20 +25,38 @@ export interface FakeTurn {
 
 export type FakeScript = (turn: FakeTurn) => Promise<void>;
 
+/** Answers one-shot questions, such as the router's "how demanding is this?". */
+export type FakeCompletion = (input: CompletionInput) => Promise<string> | string;
+
 export class FakeEngine implements AgentEngine {
   readonly id = 'fake';
-  readonly defaultModel = 'fake-model';
-  readonly defaultEffort: Effort = 'low';
+  readonly defaultModel = 'fake-standard';
+  readonly defaultEffort: Effort = 'medium';
+  readonly defaultRouting: RoutingTable = {
+    quick: { model: 'fake-quick', effort: 'low' },
+    standard: { model: 'fake-standard', effort: 'medium' },
+    complex: { model: 'fake-complex', effort: 'high' },
+    deep: { model: 'fake-deep', effort: 'xhigh' },
+  };
   readonly #script: FakeScript;
+  readonly #completion: FakeCompletion;
 
-  constructor(script: FakeScript = demoScript) {
+  constructor(script: FakeScript = demoScript, completion: FakeCompletion = () => 'standard') {
     this.#script = script;
+    this.#completion = completion;
+  }
+
+  async complete(input: CompletionInput): Promise<string> {
+    return this.#completion(input);
   }
 
   runTurn(input: EngineTurnInput): AsyncIterable<EngineEvent> {
     const queue = createEventQueue<EngineEvent>();
+    queue.push({ type: 'model_resolved', model: input.model });
     const turn: FakeTurn = {
       userMessage: input.userMessage,
+      model: input.model,
+      effort: input.effort,
       toolNames: input.tools.map((tool) => tool.name),
       say: (text) => queue.push({ type: 'text_delta', text }),
       callTool: (name, toolInput) => input.executeTool(name, toolInput),
@@ -95,6 +117,23 @@ export const demoScript: FakeScript = async (turn) => {
   } else if ((match = message.match(/^read file (\S+)$/i))) {
     const result = await turn.callTool('file_read', { path: match[1] });
     turn.say(result.ok ? `Here it is: ${result.content}` : `I could not read that. ${result.content}`);
+  } else if (/^show formatting$/i.test(message)) {
+    turn.say(
+      [
+        'Here is **bold text** and a list:',
+        '',
+        '- first item',
+        '- second item',
+        '',
+        '<script>globalThis.__markdownScriptRan = true</script>',
+        '',
+        '<img src="https://example.com/track.png?data=secret" onerror="globalThis.__markdownImgRan = true">',
+        '',
+        '![tracker](https://example.com/pixel.png?data=secret)',
+        '',
+        'A [link](https://example.com/page) too.',
+      ].join('\n'),
+    );
   } else {
     turn.say('This is the scripted test engine. Try "add todo buy milk" or "list todos".');
   }

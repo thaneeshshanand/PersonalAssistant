@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { RoutingSettings } from '../components/RoutingSettings';
 import type { CoreState } from '../lib/useCoreStatus';
 
 export function SettingsPage({ core }: { core: CoreState }) {
@@ -23,9 +24,7 @@ export function SettingsPage({ core }: { core: CoreState }) {
                 {core.status.database.encrypted ? 'Encrypted' : 'Not encrypted'} ·{' '}
                 {core.status.database.cipher} · schema version {core.status.database.schemaVersion}
               </Row>
-              <Row label="Model">
-                {core.status.agent.engine} · {core.status.agent.defaultModel} · {core.status.agent.defaultEffort}
-              </Row>
+              <Row label="Engine">{core.status.agent.engine}</Row>
               <Row label="App version">{core.status.appVersion}</Row>
               <Row label="Runtime">
                 Node {core.status.runtime.node} · {core.status.runtime.platform}
@@ -35,6 +34,7 @@ export function SettingsPage({ core }: { core: CoreState }) {
           )}
         </div>
       </section>
+      {core.phase === 'running' && <RoutingSettings />}
     </div>
   );
 }

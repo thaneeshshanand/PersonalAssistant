@@ -12,6 +12,7 @@ import {
   type SystemStatus,
 } from '@assistant/protocol';
 import { ChatService } from './agent/chat';
+import { ModelRouter } from './agent/router';
 import { DATABASE_CIPHER, openDatabase } from './db/client';
 import { createDb } from './db/drizzle';
 import { migrate } from './db/migrate';
@@ -164,12 +165,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       onInternalError,
     });
 
+  const router = new ModelRouter(db, clock, engine, onInternalError);
   const chat = new ChatService({
     db,
     clock,
     engine,
     gateway,
+    router,
     acl,
+    audit,
     emit: (event) => emit('chat.event', event),
     onInternalError,
   });
@@ -289,6 +293,21 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       emit('agent.paused', { paused });
       return { paused };
     },
+
+    'routing.get': () => ({ table: router.table(), engine: engine.id }),
+    'routing.set': ({ tier, model, effort }) => {
+      const table = router.set(tier, model, effort);
+      audit.append({ kind: 'routing.changed', actor: 'user', data: { tier, model, effort } });
+      emit('data.changed', { kind: 'routing' });
+      return { table };
+    },
+    'routing.reset': () => {
+      const table = router.reset();
+      audit.append({ kind: 'routing.reset', actor: 'user', data: {} });
+      emit('data.changed', { kind: 'routing' });
+      return { table };
+    },
+    'usage.summary': ({ days }) => ({ days: days ?? 30, rows: chat.usage(days ?? 30) }),
 
     'activity.list': ({ limit, beforeSeq }) => ({ entries: audit.list(limit ?? 100, beforeSeq) }),
     'activity.verify': () => audit.verify(),

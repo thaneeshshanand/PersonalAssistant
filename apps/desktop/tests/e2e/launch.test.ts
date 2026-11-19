@@ -166,7 +166,10 @@ describe('assistant', () => {
     await expect.poll(() => reply.innerText(), { timeout: 10_000 }).toContain('Added "buy milk" to your list.');
     expect(await reply.locator('[data-testid="tool-chip"]').getAttribute('data-outcome')).toBe('executed');
     expect(await reply.innerText()).toContain('Add todo "buy milk"');
-    expect(await reply.innerText()).toContain('Test engine');
+    // A short single-step request is graded "quick" without asking a model.
+    expect(await reply.getByTestId('message-route').innerText()).toBe(
+      'Test engine · fake-quick · low · quick, chosen automatically',
+    );
   });
 
   it('lists the todo and lets the user tick it off directly', async () => {
@@ -321,6 +324,70 @@ describe('permissions', () => {
 
     await folders.getByRole('button', { name: 'Revoke' }).click();
     await expect.poll(() => folders.innerText()).not.toContain(join(home, 'documents'));
+  });
+});
+
+describe('reply rendering', () => {
+  it('formats markdown but never renders markup, images or live links from the model', async () => {
+    await goTo('Chat');
+    await send('show formatting');
+    const reply = page.locator('[data-testid="message"][data-role="assistant"]').last().getByTestId('message-text');
+    await expect.poll(() => reply.innerText(), { timeout: 10_000 }).toContain('bold text');
+
+    expect(await reply.locator('strong').innerText()).toBe('bold text');
+    expect(await reply.locator('li').count()).toBe(2);
+    expect(await reply.locator('img').count()).toBe(0);
+    expect(await reply.locator('script').count()).toBe(0);
+    expect(await reply.locator('a').count()).toBe(0);
+    expect(await reply.innerText()).toContain('link (https://example.com/page)');
+    const ran = await page.evaluate(() => {
+      const globals = globalThis as Record<string, unknown>;
+      return globals['__markdownScriptRan'] === true || globals['__markdownImgRan'] === true;
+    });
+    expect(ran).toBe(false);
+  });
+});
+
+describe('model routing', () => {
+  const lastRoute = () =>
+    page.locator('[data-testid="message"][data-role="assistant"]').last().getByTestId('message-route');
+  const sendAndRoute = async (text: string, expected: string): Promise<void> => {
+    await goTo('Chat');
+    const before = await page.locator('[data-testid="message"][data-role="assistant"]').count();
+    await send(text);
+    await expect
+      .poll(() => page.locator('[data-testid="message"][data-role="assistant"]').count(), { timeout: 10_000 })
+      .toBe(before + 1);
+    expect(await lastRoute().innerText()).toBe(expected);
+  };
+
+  it('sends a planning request to a more capable model than a simple one', async () => {
+    await sendAndRoute('plan my week around my deadlines', 'Test engine · fake-complex · high · complex, chosen automatically');
+  });
+
+  it('uses the level the user picks in the chat box', async () => {
+    await goTo('Chat');
+    await page.getByLabel('Model level').selectOption('deep');
+    await sendAndRoute('add todo routed by hand', 'Test engine · fake-deep · xhigh · deep, your choice');
+    await page.getByLabel('Model level').selectOption('auto');
+  });
+
+  it('lets the routing table be edited in Settings, with immediate effect', async () => {
+    await goTo('Settings');
+    const table = page.getByTestId('routing-table');
+    await table.waitFor();
+    const quickModel = page.getByLabel('Quick model');
+    await quickModel.fill('my-tiny-model');
+    await quickModel.press('Enter');
+    await expect.poll(() => page.getByLabel('Quick model').inputValue()).toBe('my-tiny-model');
+    await page.getByLabel('Quick effort').selectOption('medium');
+    await sendAndRoute('add todo cheap and cheerful', 'Test engine · my-tiny-model · medium · quick, chosen automatically');
+
+    await goTo('Settings');
+    expect(await page.getByTestId('usage-table').innerText()).toContain('fake-quick');
+    await page.screenshot({ path: join(shots, 'm5-settings.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Reset to defaults' }).click();
+    await expect.poll(() => page.getByLabel('Quick model').inputValue()).toBe('fake-quick');
   });
 });
 

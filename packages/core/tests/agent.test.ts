@@ -44,7 +44,15 @@ describe('agent: normal operation', () => {
     const types = h.events
       .filter(([topic]) => topic === 'chat.event')
       .map(([, payload]) => (payload as ChatEvent).type);
-    expect(types).toEqual(['turn_started', 'tool_started', 'tool_finished', 'text_delta', 'text_delta', 'turn_finished']);
+    expect(types).toEqual([
+      'turn_started',
+      'route_changed',
+      'tool_started',
+      'tool_finished',
+      'text_delta',
+      'text_delta',
+      'turn_finished',
+    ]);
     expect(await decisions(h)).toEqual(['todo_add:allow']);
     expect(await h.client.call('activity.verify', {})).toMatchObject({ ok: true });
   });

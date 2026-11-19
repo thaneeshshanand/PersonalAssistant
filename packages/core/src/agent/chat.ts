@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { asc, desc, eq } from 'drizzle-orm';
+import { z } from 'zod';
 import {
   RpcError,
   type ChatEvent,
   type ChatMessage,
   type ConversationSummary,
   type Effort,
+  type RouteInfo,
+  type Tier,
   type ToolCallRecord,
 } from '@assistant/protocol';
 import { schema, type Db } from '../db/drizzle';
@@ -13,11 +16,17 @@ import type { AgentEngine, EngineTool, HistoryMessage } from '../engines/engine'
 import type { ToolGateway, TurnContext } from '../gateway/gateway';
 import type { Clock } from '../ports';
 import type { AclStore } from '../security/acl';
+import type { AuditLog } from '../security/audit';
 import { buildSystemPrompt } from './prompts';
+import type { ModelRouter, Route } from './router';
 
 /** How many earlier messages are replayed to the model each turn. */
 const HISTORY_LIMIT = 20;
 const TITLE_LENGTH = 60;
+/** A request can move up at most this many tiers before it has to finish where it is. */
+const MAX_ESCALATIONS = 2;
+const ESCALATE_TOOL = 'escalate';
+const MS_PER_DAY = 86_400_000;
 
 type MessageRow = typeof schema.messages.$inferSelect;
 
@@ -26,7 +35,9 @@ export interface ChatDeps {
   clock: Clock;
   engine: AgentEngine;
   gateway: ToolGateway;
+  router: ModelRouter;
   acl: AclStore;
+  audit: AuditLog;
   emit(event: ChatEvent): void;
   onInternalError(error: unknown, context: string): void;
 }
@@ -34,13 +45,22 @@ export interface ChatDeps {
 export interface SendParams {
   conversationId?: string | undefined;
   text: string;
+  tier?: Tier | undefined;
   model?: string | undefined;
   effort?: Effort | undefined;
 }
 
+export interface UsageRow {
+  tier: Tier | null;
+  model: string;
+  effort: Effort | null;
+  replies: number;
+}
+
 /**
- * Runs chat turns: stores the conversation, hands each turn to the engine,
- * relays streamed output to clients, and records the result.
+ * Runs chat turns: stores the conversation, chooses a model for each request,
+ * hands the turn to the engine, relays streamed output to clients, and records
+ * the result.
  */
 export class ChatService {
   readonly #deps: ChatDeps;
@@ -86,6 +106,9 @@ export class ChatService {
       engine: null,
       model: null,
       effort: null,
+      tier: null,
+      routeSource: null,
+      routeReason: null,
       tainted: false,
       status: 'complete',
       createdAt: now,
@@ -93,20 +116,20 @@ export class ChatService {
     db.insert(schema.messages).values(userRow).run();
 
     const turnId = randomUUID();
-    const model = params.model ?? engine.defaultModel;
-    const effort = params.effort ?? engine.defaultEffort;
     this.#busyConversations.add(conversationId);
+    // The message appears at once; the model is named as soon as it is chosen.
     this.#deps.emit({
       type: 'turn_started',
       conversationId,
       turnId,
       userMessage: toMessage(userRow),
       engine: engine.id,
-      model,
-      effort,
+      model: '',
+      effort: engine.defaultEffort,
+      route: { tier: 'standard', source: 'fallback', reason: 'Choosing a model…' },
     });
 
-    void this.#run({ conversationId, turnId, text: params.text, history, model, effort });
+    void this.#run({ conversationId, turnId, params, history });
     return { conversationId, turnId };
   }
 
@@ -139,6 +162,25 @@ export class ChatService {
       .map((row) => ({ id: row.id, title: row.title, updatedAt: row.updatedAt }));
   }
 
+  /** How many replies each model produced over the last `days` days. */
+  usage(days: number): UsageRow[] {
+    const since = new Date(this.#deps.clock.now().getTime() - days * MS_PER_DAY).toISOString();
+    const counts = new Map<string, UsageRow>();
+    for (const row of this.#deps.db.select().from(schema.messages).where(eq(schema.messages.role, 'assistant')).all()) {
+      if (row.createdAt < since || row.model === null) continue;
+      const key = `${row.tier}|${row.model}|${row.effort}`;
+      const entry = counts.get(key) ?? {
+        tier: row.tier as Tier | null,
+        model: row.model,
+        effort: row.effort as Effort | null,
+        replies: 0,
+      };
+      entry.replies += 1;
+      counts.set(key, entry);
+    }
+    return [...counts.values()].sort((a, b) => b.replies - a.replies);
+  }
+
   #history(conversationId: string): HistoryMessage[] {
     return this.history(conversationId)
       .filter((message) => message.text.length > 0)
@@ -149,75 +191,158 @@ export class ChatService {
   async #run(turn: {
     conversationId: string;
     turnId: string;
-    text: string;
+    params: SendParams;
     history: HistoryMessage[];
-    model: string;
-    effort: Effort;
   }): Promise<void> {
-    const { db, clock, engine, gateway, emit } = this.#deps;
-    const { conversationId, turnId } = turn;
+    const { db, clock, engine, gateway, router, emit } = this.#deps;
+    const { conversationId, turnId, params } = turn;
     const controller = new AbortController();
     this.#running.set(turnId, controller);
 
     const toolCalls: ToolCallRecord[] = [];
-    const context: TurnContext = {
-      conversationId,
-      turnId,
-      mode: 'interactive',
-      engine: engine.id,
-      model: turn.model,
-      effort: turn.effort,
-      signal: controller.signal,
-      state: { tainted: false, writes: 0 },
-      onToolStarted: (event) => emit({ type: 'tool_started', conversationId, turnId, ...event }),
-      onToolFinished: (call) => {
-        toolCalls.push(call);
-        emit({ type: 'tool_finished', conversationId, turnId, call });
-      },
-    };
-
-    // The model is only told about tools whose capability is switched on. The
-    // gateway still checks every call, so this is about clarity, not safety.
-    const tools: EngineTool[] = gateway.available().map((tool) => ({
-      name: tool.name,
-      description: tool.description,
-      input: tool.input,
-      readOnly: tool.effect === 'read',
-    }));
-
     let text = '';
     let status: ChatMessage['status'] = 'complete';
     let note: string | null = null;
+    let route: Route | null = null;
+    let answeredBy: string | null = null;
+    // Shared across attempts so that writes and outside content are remembered.
+    const state = { tainted: false, writes: 0 };
 
     try {
-      const events = engine.runTurn({
-        systemPrompt: buildSystemPrompt(
-          clock.now(),
-          this.#deps.acl
-            .list()
-            .filter((capability) => capability.state === 'off')
-            .map((capability) => capability.label),
-        ),
-        history: turn.history,
-        userMessage: turn.text,
-        model: turn.model,
-        effort: turn.effort,
-        tools,
-        executeTool: (name, input) => gateway.execute(name, input, context),
+      route = await router.route({
+        text: params.text,
+        tier: params.tier,
+        model: params.model,
+        effort: params.effort,
         signal: controller.signal,
       });
-      for await (const event of events) {
-        if (event.type === 'text_delta') {
-          text += event.text;
-          emit({ type: 'text_delta', conversationId, turnId, text: event.text });
-        } else if (event.reason === 'cancelled') {
-          status = 'cancelled';
-        } else if (event.reason === 'error') {
-          status = 'error';
-          note = event.error ?? 'Something went wrong while answering.';
-        } else if (event.reason === 'turn_limit') {
+
+      for (let escalations = 0; ; escalations++) {
+        const current: Route = route;
+        emit({
+          type: 'route_changed',
+          conversationId,
+          turnId,
+          model: current.model,
+          effort: current.effort,
+          route: current.info,
+          restarted: escalations > 0,
+        });
+        if (escalations > 0) text = '';
+
+        // Stopping one attempt (to move up a tier) must not look like the user cancelling.
+        const attempt = new AbortController();
+        const signal = AbortSignal.any([controller.signal, attempt.signal]);
+        const pending: { moveUp: Route | null } = { moveUp: null };
+        const mayEscalate = current.info.source !== 'manual' && escalations < MAX_ESCALATIONS;
+
+        const context: TurnContext = {
+          conversationId,
+          turnId,
+          mode: 'interactive',
+          engine: engine.id,
+          model: current.model,
+          effort: current.effort,
+          signal,
+          state,
+          onToolStarted: (event) => emit({ type: 'tool_started', conversationId, turnId, ...event }),
+          onToolFinished: (call) => {
+            toolCalls.push(call);
+            emit({ type: 'tool_finished', conversationId, turnId, call });
+          },
+        };
+
+        /**
+         * Moving up re-runs the request from the start, so it is only allowed
+         * while nothing has been changed yet; otherwise changes would repeat.
+         */
+        const tryEscalate = (reason: string): boolean => {
+          if (!mayEscalate || state.writes > 0 || pending.moveUp !== null) return false;
+          const next = router.escalate(current.info.tier, reason);
+          if (!next) return false;
+          pending.moveUp = next;
+          return true;
+        };
+
+        // The model is only told about tools whose capability is switched on. The
+        // gateway still checks every call, so this is about clarity, not safety.
+        const tools: EngineTool[] = gateway.available().map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          input: tool.input,
+          readOnly: tool.effect === 'read',
+        }));
+        if (mayEscalate && router.escalate(current.info.tier, '') !== null) tools.push(ESCALATE);
+
+        let limitReached = false;
+        const events = engine.runTurn({
+          systemPrompt: buildSystemPrompt(
+            clock.now(),
+            this.#deps.acl
+              .list()
+              .filter((capability) => capability.state === 'off')
+              .map((capability) => capability.label),
+          ),
+          history: turn.history,
+          userMessage: params.text,
+          model: current.model,
+          effort: current.effort,
+          tools,
+          executeTool: async (name, input) => {
+            if (name !== ESCALATE_TOOL) return gateway.execute(name, input, context);
+            if (!tryEscalate('The first model asked for a more capable one.')) {
+              return { ok: false, content: 'Switching is not possible now. Continue as well as you can.' };
+            }
+            attempt.abort();
+            return { ok: true, content: 'Handing over to a more capable model.' };
+          },
+          signal,
+        });
+
+        for await (const event of events) {
+          if (event.type === 'text_delta') {
+            if (pending.moveUp !== null) continue;
+            text += event.text;
+            emit({ type: 'text_delta', conversationId, turnId, text: event.text });
+          } else if (event.type === 'model_resolved') {
+            answeredBy = event.model;
+            if (event.model !== current.model) {
+              emit({
+                type: 'route_changed',
+                conversationId,
+                turnId,
+                model: event.model,
+                effort: current.effort,
+                route: current.info,
+                restarted: false,
+              });
+            }
+          } else if (event.reason === 'cancelled') {
+            if (pending.moveUp === null) status = 'cancelled';
+          } else if (event.reason === 'error') {
+            status = 'error';
+            note = event.error ?? 'Something went wrong while answering.';
+          } else if (event.reason === 'turn_limit') {
+            limitReached = true;
+          }
+        }
+
+        if (limitReached && !tryEscalate('The first attempt ran out of steps.')) {
           note = 'I stopped because this was taking too many steps.';
         }
+        const next = pending.moveUp;
+        if (next === null || controller.signal.aborted) {
+          if (controller.signal.aborted) status = 'cancelled';
+          break;
+        }
+        this.#deps.audit.append({
+          kind: 'route.escalated',
+          actor: 'system',
+          conversationId,
+          turnId,
+          data: { from: current.info.tier, to: next.info.tier, reason: next.info.reason },
+        });
+        route = next;
       }
     } catch (error) {
       this.#deps.onInternalError(error, 'Chat turn failed');
@@ -235,9 +360,12 @@ export class ChatService {
       text,
       toolCalls: JSON.stringify(toolCalls),
       engine: engine.id,
-      model: turn.model,
-      effort: turn.effort,
-      tainted: context.state.tainted,
+      model: answeredBy ?? route?.model ?? null,
+      effort: route?.effort ?? null,
+      tier: route?.info.tier ?? null,
+      routeSource: route?.info.source ?? null,
+      routeReason: route?.info.reason ?? null,
+      tainted: state.tainted,
       status,
       createdAt: now,
     };
@@ -257,12 +385,29 @@ export class ChatService {
   }
 }
 
+/** Offered to the model alongside the real tools; handled here, never by the gateway. */
+const ESCALATE: EngineTool = {
+  name: ESCALATE_TOOL,
+  description:
+    'Hand this request to a more capable model. Use it only when the request needs more careful reasoning than you can give, and only before you have changed anything.',
+  input: z.strictObject({ reason: z.string().max(200).describe('Why more capability is needed, in a few words.') }),
+  readOnly: true,
+};
+
 function titleFrom(text: string): string {
   const firstLine = text.trim().split('\n')[0] ?? '';
   return firstLine.length <= TITLE_LENGTH ? firstLine : `${firstLine.slice(0, TITLE_LENGTH - 1)}…`;
 }
 
 function toMessage(row: MessageRow): ChatMessage {
+  const route: RouteInfo | null =
+    row.tier === null
+      ? null
+      : {
+          tier: row.tier as Tier,
+          source: (row.routeSource ?? 'fallback') as RouteInfo['source'],
+          reason: row.routeReason ?? '',
+        };
   return {
     id: row.id,
     conversationId: row.conversationId,
@@ -272,6 +417,7 @@ function toMessage(row: MessageRow): ChatMessage {
     engine: row.engine,
     model: row.model,
     effort: row.effort as Effort | null,
+    route,
     status: row.status,
     createdAt: row.createdAt,
   };
