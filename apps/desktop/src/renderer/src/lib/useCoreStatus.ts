@@ -27,7 +27,7 @@ export function useCoreStatus(): CoreState {
     };
     load();
     const unsubscribe = window.assistant.onEvent((topic) => {
-      if (topic === 'core.ready' || topic === 'core.failed') load();
+      if (topic === 'core.ready' || topic === 'core.failed' || topic === 'agent.paused') load();
     });
     return () => {
       cancelled = true;

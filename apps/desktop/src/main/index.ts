@@ -50,9 +50,15 @@ function start(): void {
     entry: join(__dirname, 'core.js'),
     dataDir: join(userData, 'core'),
     appVersion: app.getVersion(),
+    // The scripted test engine can only be selected in an unpackaged build.
+    engine: !app.isPackaged && process.env['ASSISTANT_ENGINE'] === 'fake' ? 'fake' : 'claude',
     secrets: new KeychainSecretStore(join(userData, 'secrets.enc.json')),
-    onEvent: (topic, payload) => forwardEvent(mainWindow, topic, payload),
+    onEvent: (topic, payload) => {
+      if (topic === 'agent.paused') refreshTrayMenu((payload as { paused?: unknown }).paused === true);
+      forwardEvent(mainWindow, topic, payload);
+    },
   });
+  core.ready.then((status) => refreshTrayMenu(status.agent.paused)).catch(() => {});
   core.ready.catch((error: unknown) => console.error('[main] Core failed to start:', error));
 
   uiSession = createUiSession(join(__dirname, '../renderer'));
@@ -111,11 +117,26 @@ function showWindow(): void {
 function createTray(): void {
   // A text-only menu bar item for now; a proper template icon comes with packaging.
   tray = new Tray(nativeImage.createEmpty());
-  tray.setTitle('✦');
   tray.setToolTip('Assistant');
+  refreshTrayMenu(false);
+}
+
+/** Rebuilds the menu bar menu so the Pause item reflects the current state. */
+function refreshTrayMenu(paused: boolean): void {
+  if (!tray) return;
+  tray.setTitle(paused ? '✦ paused' : '✦');
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open Assistant', click: showWindow },
+      {
+        label: 'Pause Assistant',
+        type: 'checkbox',
+        checked: paused,
+        // The kill switch: stops running work and blocks every tool until unchecked.
+        click: (item) => {
+          void core?.peer.request('agent.setPaused', { paused: item.checked }).catch(() => {});
+        },
+      },
       { type: 'separator' },
       { label: 'Quit', click: () => app.quit() },
     ]),

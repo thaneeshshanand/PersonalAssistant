@@ -3,7 +3,7 @@
 // ports with calls to the main process. The core package itself knows nothing
 // about any of this.
 
-import { createCore, type Core, type SecretStore } from '@assistant/core';
+import { createCore, FakeEngine, type Core, type SecretStore } from '@assistant/core';
 import { createClient, hostPorts, RpcPeer, type RpcHandler, type Transport } from '@assistant/protocol';
 
 const parentPort = process.parentPort;
@@ -46,6 +46,8 @@ async function main(): Promise<void> {
     dataDir: config.dataDir,
     appVersion: config.appVersion,
     secrets,
+    emit: (topic, payload) => peer.emit(topic, payload),
+    ...(config.engine === 'fake' ? { engine: new FakeEngine() } : {}),
   });
   resolveCore(core);
   peer.emit('core.ready', core.status());

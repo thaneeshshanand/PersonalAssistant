@@ -16,6 +16,8 @@ export const HostConfig = z.object({
   /** Directory the core owns for its database. Never grantable to the agent. */
   dataDir: z.string().min(1),
   appVersion: z.string().min(1),
+  /** "fake" is a scripted engine for tests; hosts must never offer it in a released build. */
+  engine: z.enum(['claude', 'fake']),
 });
 export type HostConfig = z.infer<typeof HostConfig>;
 

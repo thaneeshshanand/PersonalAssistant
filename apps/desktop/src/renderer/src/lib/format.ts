@@ -1,0 +1,43 @@
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+export function riskLabel(risk: number): 'Low risk' | 'Medium risk' | 'High risk' {
+  if (risk >= 3) return 'High risk';
+  if (risk === 2) return 'Medium risk';
+  return 'Low risk';
+}
+
+export function riskTone(risk: number): string {
+  if (risk >= 3) return 'text-bad';
+  if (risk === 2) return 'text-warn';
+  return 'text-muted';
+}
+
+export function engineLabel(engine: string | null): string {
+  if (engine === 'claude-subscription') return 'Claude';
+  if (engine === 'fake') return 'Test engine';
+  return engine ?? 'Unknown';
+}
+
+/** A due value is either a calendar day or an exact moment. */
+export function formatDue(value: string): string {
+  if (DATE_ONLY.test(value)) {
+    return new Date(`${value}T00:00:00`).toLocaleDateString(undefined, { dateStyle: 'medium' });
+  }
+  return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export function formatDay(value: string): string {
+  return new Date(`${value}T00:00:00`).toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'long',
+  });
+}
+
+export function formatTime(value: string): string {
+  return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+}
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Something went wrong.';
+}

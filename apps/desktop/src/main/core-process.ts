@@ -16,6 +16,7 @@ export interface CoreProcessOptions {
   entry: string;
   dataDir: string;
   appVersion: string;
+  engine: 'claude' | 'fake';
   secrets: SecretStore;
   onEvent: (topic: string, payload: unknown) => void;
 }
@@ -49,7 +50,11 @@ export function startCore(options: CoreProcessOptions): CoreProcess {
   const peer = new RpcPeer(
     transport,
     createDispatcher(hostPorts, {
-      'host.config': () => ({ dataDir: options.dataDir, appVersion: options.appVersion }),
+      'host.config': () => ({
+        dataDir: options.dataDir,
+        appVersion: options.appVersion,
+        engine: options.engine,
+      }),
       'secrets.get': ({ name }) => options.secrets.get(name),
       'secrets.set': async ({ name, value }) => {
         await options.secrets.set(name, value);

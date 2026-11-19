@@ -1,3 +1,4 @@
+import { core as coreClient } from '../lib/core';
 import type { CoreState } from '../lib/useCoreStatus';
 import { sections, type SectionId } from '../sections';
 
@@ -36,9 +37,11 @@ export function Sidebar({ active, onSelect, core }: SidebarProps) {
 }
 
 function CoreStatusLine({ core }: { core: CoreState }) {
-  const view =
-    core.phase === 'running'
-      ? { dot: 'bg-ok', text: 'Core running · encrypted' }
+  const paused = core.phase === 'running' && core.status.agent.paused;
+  const view = paused
+    ? { dot: 'bg-warn', text: 'Paused' }
+    : core.phase === 'running'
+      ? { dot: 'bg-ok', text: 'Running · encrypted' }
       : core.phase === 'failed'
         ? { dot: 'bg-bad', text: 'Core unavailable' }
         : { dot: 'bg-warn', text: 'Core starting…' };
@@ -47,9 +50,19 @@ function CoreStatusLine({ core }: { core: CoreState }) {
       className="flex items-center gap-2 border-t border-line px-3 py-2.5 text-[11px] text-muted"
       data-testid="core-status"
       data-phase={core.phase}
+      data-paused={paused}
     >
       <span className={`h-2 w-2 rounded-full ${view.dot}`} aria-hidden="true" />
-      <span>{view.text}</span>
+      <span className="flex-1">{view.text}</span>
+      {core.phase === 'running' && (
+        <button
+          type="button"
+          onClick={() => void coreClient.call('agent.setPaused', { paused: !paused })}
+          className="rounded px-1.5 py-0.5 hover:bg-line/60 hover:text-ink"
+        >
+          {paused ? 'Resume' : 'Pause'}
+        </button>
+      )}
     </div>
   );
 }

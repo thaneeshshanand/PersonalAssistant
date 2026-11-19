@@ -1,0 +1,169 @@
+import { useState } from 'react';
+import type { ActivityEntry } from '@assistant/protocol';
+import { core } from '../lib/core';
+import { engineLabel, errorMessage, formatTime, riskLabel } from '../lib/format';
+import { useList } from '../lib/useList';
+import { PageFrame } from './PageFrame';
+
+/** One line in the activity view: either a tool call (several log entries) or a single event. */
+interface Row {
+  key: string;
+  /** Position in the log, used for ordering. */
+  seq: number;
+  at: string;
+  title: string;
+  badge: { text: 'Allowed' | 'Approved' | 'Blocked' | 'Rejected' | 'Failed' | 'You'; tone: string };
+  detail: string | null;
+  meta: string | null;
+}
+
+type Verification = { ok: boolean; checked: number; brokenAtSeq: number | null } | { failed: string };
+
+export function ActivityPage() {
+  const list = useList<ActivityEntry>(
+    'activity',
+    async () => (await core.call('activity.list', { limit: 200 })).entries,
+  );
+  const [verification, setVerification] = useState<Verification | null>(null);
+
+  const verify = (): void => {
+    core
+      .call('activity.verify', {})
+      .then(setVerification)
+      .catch((cause: unknown) => setVerification({ failed: errorMessage(cause) }));
+  };
+
+  const rows = toRows(list.items);
+
+  return (
+    <PageFrame
+      title="Activity"
+      loading={list.loading}
+      error={list.error}
+      empty={rows.length === 0 ? 'Nothing has happened yet.' : null}
+      actions={
+        <button
+          type="button"
+          onClick={verify}
+          className="rounded-md border border-line px-2.5 py-1 hover:bg-line/50"
+        >
+          Verify log
+        </button>
+      }
+    >
+      {verification && <VerificationNote result={verification} />}
+      <ul className="rounded-lg border border-line" data-testid="activity-list">
+        {rows.map((row) => (
+          <li key={row.key} className="border-b border-line px-4 py-2.5 last:border-b-0">
+            <div className="flex items-baseline gap-3">
+              <span className={`w-16 shrink-0 text-[11px] font-medium ${row.badge.tone}`}>{row.badge.text}</span>
+              <span className="selectable min-w-0 flex-1">{row.title}</span>
+              <span className="shrink-0 text-[11px] text-muted">{formatTime(row.at)}</span>
+            </div>
+            {(row.detail || row.meta) && (
+              <p className="selectable mt-0.5 pl-19 text-[11px] text-muted">
+                {[row.detail, row.meta].filter(Boolean).join(' · ')}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </PageFrame>
+  );
+}
+
+function VerificationNote({ result }: { result: Verification }) {
+  if ('failed' in result) return <p className="mb-3 text-bad">Could not verify: {result.failed}</p>;
+  return (
+    <p className={`mb-3 ${result.ok ? 'text-ok' : 'text-bad'}`} data-testid="verification" role="status">
+      {result.ok
+        ? `Log is intact: ${result.checked} entries checked.`
+        : `Log has been altered at entry ${result.brokenAtSeq}.`}
+    </p>
+  );
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []);
+
+/** Folds the decision, approval and outcome entries of one tool call into a single row. */
+function toRows(entries: ActivityEntry[]): Row[] {
+  const rows: Row[] = [];
+  const calls = new Map<string, ActivityEntry[]>();
+
+  // Entries arrive newest first; walk oldest first so each call's story is in order.
+  for (const entry of [...entries].reverse()) {
+    if (entry.callId && entry.kind !== 'tool.rejected') {
+      const group = calls.get(entry.callId) ?? [];
+      if (group.length === 0) calls.set(entry.callId, group);
+      group.push(entry);
+    } else {
+      rows.push(standaloneRow(entry));
+    }
+  }
+
+  for (const [callId, group] of calls) {
+    const decision = group.find((entry) => entry.kind === 'tool.decision');
+    const approval = group.find((entry) => entry.kind === 'approval');
+    const outcome = group.find((entry) => entry.kind === 'tool.outcome');
+    if (!decision) continue;
+
+    const result = text(outcome?.data['outcome']);
+    const badge: Row['badge'] =
+      result === 'executed'
+        ? approval
+          ? { text: 'Approved', tone: 'text-ok' }
+          : { text: 'Allowed', tone: 'text-ok' }
+        : result === 'failed'
+          ? { text: 'Failed', tone: 'text-warn' }
+          : { text: 'Blocked', tone: 'text-bad' };
+    const reasons = list(decision.data['reasons']);
+    const why = text(outcome?.data['detail']) || reasons.join(' ');
+    const risk = typeof decision.data['risk'] === 'number' ? decision.data['risk'] : 0;
+
+    rows.push({
+      key: callId,
+      seq: decision.seq,
+      at: decision.at,
+      title: text(decision.data['title']) || text(decision.data['tool']),
+      badge,
+      detail: why || null,
+      meta: `${riskLabel(risk)} · ${engineLabel(text(decision.data['engine']))} ${text(decision.data['model'])}`,
+    });
+  }
+
+  return rows.sort((a, b) => b.seq - a.seq);
+}
+
+function standaloneRow(entry: ActivityEntry): Row {
+  const base = { key: `seq-${entry.seq}`, seq: entry.seq, at: entry.at, meta: null };
+  switch (entry.kind) {
+    case 'tool.rejected':
+      return {
+        ...base,
+        title: `Tried to use "${text(entry.data['tool'])}"`,
+        badge: { text: 'Rejected', tone: 'text-bad' },
+        detail: text(entry.data['reason']) || null,
+      };
+    case 'permission.changed':
+      return {
+        ...base,
+        title: `Permission "${text(entry.data['capability'])}" changed`,
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: `${text(entry.data['from'])} → ${text(entry.data['to'])}`,
+      };
+    case 'agent.paused':
+      return { ...base, title: 'Assistant paused', badge: { text: 'You', tone: 'text-muted' }, detail: null };
+    case 'agent.resumed':
+      return { ...base, title: 'Assistant resumed', badge: { text: 'You', tone: 'text-muted' }, detail: null };
+    case 'user.todo':
+      return {
+        ...base,
+        title: `Todo "${text(entry.data['title'])}" ${text(entry.data['action'])}`,
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: null,
+      };
+    default:
+      return { ...base, title: entry.kind, badge: { text: 'You', tone: 'text-muted' }, detail: null };
+  }
+}

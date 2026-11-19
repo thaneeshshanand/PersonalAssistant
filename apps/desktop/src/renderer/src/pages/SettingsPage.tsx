@@ -23,6 +23,9 @@ export function SettingsPage({ core }: { core: CoreState }) {
                 {core.status.database.encrypted ? 'Encrypted' : 'Not encrypted'} ·{' '}
                 {core.status.database.cipher} · schema version {core.status.database.schemaVersion}
               </Row>
+              <Row label="Model">
+                {core.status.agent.engine} · {core.status.agent.defaultModel} · {core.status.agent.defaultEffort}
+              </Row>
               <Row label="App version">{core.status.appVersion}</Row>
               <Row label="Runtime">
                 Node {core.status.runtime.node} · {core.status.runtime.platform}
