@@ -489,6 +489,72 @@ describe('background work', () => {
   });
 });
 
+describe('memory', () => {
+  const lastReply = () => page.locator('[data-testid="message"][data-role="assistant"]').last();
+  const ask = async (text: string, expected: string): Promise<void> => {
+    await goTo('Chat');
+    const before = await page.locator('[data-testid="message"][data-role="assistant"]').count();
+    await send(text);
+    await expect
+      .poll(() => page.locator('[data-testid="message"][data-role="assistant"]').count(), { timeout: 10_000 })
+      .toBe(before + 1);
+    expect(await lastReply().getByTestId('message-text').innerText()).toBe(expected);
+  };
+
+  it('remembers what it is told and shows it on the Memory screen', async () => {
+    await ask('remember I prefer meetings in the afternoon', 'I will remember that.');
+    await ask('recall', 'I remember: I prefer meetings in the afternoon');
+
+    await goTo('Memory');
+    const item = page.getByTestId('memory-item');
+    await item.waitFor();
+    expect(await item.innerText()).toContain('I prefer meetings in the afternoon');
+    expect(await item.innerText()).toContain('saved by the assistant');
+  });
+
+  it('lets you correct an item and add one yourself', async () => {
+    await goTo('Memory');
+    await page.getByTestId('memory-item').getByRole('button', { name: 'Edit' }).click();
+    await page.getByLabel('Edit memory item').fill('I prefer meetings in the morning');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => page.getByTestId('memory-list').innerText()).toContain('in the morning');
+
+    await page.getByLabel('Something to remember').fill('My sister is called Maya');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect.poll(() => page.getByTestId('memory-item').count()).toBe(2);
+    expect(await page.getByTestId('memory-list').innerText()).toContain('added by you');
+    await page.screenshot({ path: join(shots, 'm8-memory.png'), fullPage: true });
+
+    await ask('recall', 'I remember: My sister is called Maya; I prefer meetings in the morning');
+  });
+
+  it('refuses to hold a password', async () => {
+    await goTo('Memory');
+    await page.getByLabel('Something to remember').fill('my email password is tulips42');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect.poll(() => page.getByRole('alert').innerText()).toContain('not kept in memory');
+    expect(await page.getByTestId('memory-item').count()).toBe(2);
+    await page.getByLabel('Something to remember').fill('');
+  });
+
+  it('keeps what the assistant forgets where you can restore it, and erases for good only when you say so', async () => {
+    await ask('forget Maya', 'Forgotten.');
+    await ask('recall', 'I remember: I prefer meetings in the morning');
+
+    await goTo('Memory');
+    const removed = page.getByTestId('memory-removed');
+    await removed.waitFor();
+    expect(await removed.innerText()).toContain('My sister is called Maya');
+    await removed.getByRole('button', { name: 'Restore' }).click();
+    await expect.poll(() => page.getByTestId('memory-item').count()).toBe(2);
+
+    await page.getByRole('button', { name: 'Erase everything' }).click();
+    await page.getByRole('button', { name: 'Yes, erase' }).click();
+    await expect.poll(() => page.getByTestId('memory-item').count()).toBe(0);
+    await ask('recall', 'I remember nothing about you.');
+  });
+});
+
 // Kept last: once a navigation has been attempted and refused, the test driver
 // keeps waiting for it to finish and can no longer click anything.
 describe('navigation lock', () => {

@@ -168,6 +168,8 @@ function standaloneRow(entry: ActivityEntry): Row {
       return { ...base, title: `Scheduled task "${text(entry.data['task'])}" deleted`, badge: { text: 'You', tone: 'text-muted' }, detail: null };
     case 'inbox.denied':
       return { ...base, title: 'Declined a queued action', badge: { text: 'You', tone: 'text-muted' }, detail: `from "${text(entry.data['task'])}"` };
+    case 'user.memory':
+      return { ...base, title: `Memory: ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'text-muted' }, detail: null };
     case 'user.reminder':
       return { ...base, title: `Reminder "${text(entry.data['message'])}" ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'text-muted' }, detail: null };
     case 'background.changed':

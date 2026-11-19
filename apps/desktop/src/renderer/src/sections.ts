@@ -27,7 +27,7 @@ export const sections: Section[] = [
   { id: 'birthdays', label: 'Birthdays', summary: 'Birthdays and when you will be reminded of them.', milestone: null },
   { id: 'automations', label: 'Automations', summary: 'Scheduled tasks and actions waiting for your approval.', milestone: null },
   { id: 'activity', label: 'Activity', summary: 'A record of every action the assistant took or was refused.', milestone: null },
-  { id: 'memory', label: 'Memory', summary: 'What the assistant remembers about you, with delete for each item.', milestone: 'M8' },
+  { id: 'memory', label: 'Memory', summary: 'What the assistant remembers about you, with delete for each item.', milestone: null },
   { id: 'permissions', label: 'Permissions', summary: 'Switch capabilities, folder access and model providers on or off.', milestone: null },
   { id: 'settings', label: 'Settings', summary: 'System status and configuration.', milestone: null },
 ];

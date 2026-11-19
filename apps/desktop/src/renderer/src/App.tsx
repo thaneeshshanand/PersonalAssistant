@@ -10,6 +10,7 @@ import { AutomationsPage } from './pages/AutomationsPage';
 import { BirthdaysPage } from './pages/BirthdaysPage';
 import { ChatPage } from './pages/ChatPage';
 import { ComingSoon } from './pages/ComingSoon';
+import { MemoryPage } from './pages/MemoryPage';
 import { PermissionsPage } from './pages/PermissionsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TodayPage } from './pages/TodayPage';
@@ -52,6 +53,8 @@ export function App() {
               <AutomationsPage paused={paused} />
             ) : section.id === 'activity' ? (
               <ActivityPage />
+            ) : section.id === 'memory' ? (
+              <MemoryPage />
             ) : section.id === 'permissions' ? (
               <PermissionsPage paused={paused} />
             ) : (
