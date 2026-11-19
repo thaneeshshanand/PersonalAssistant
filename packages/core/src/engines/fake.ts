@@ -28,6 +28,15 @@ export type FakeScript = (turn: FakeTurn) => Promise<void>;
 /** Answers one-shot questions, such as the router's "how demanding is this?". */
 export type FakeCompletion = (input: CompletionInput) => Promise<string> | string;
 
+/** True when a one-shot question is the independent risk check rather than request grading. */
+export function isRiskCheck(input: CompletionInput): boolean {
+  return input.prompt.includes('<proposed_action>');
+}
+
+/** Grades every request "standard" and finds every action in keeping with the request. */
+export const agreeableCompletion: FakeCompletion = (input) =>
+  isRiskCheck(input) ? '{"verdict":"ok","reason":"This matches what you asked for."}' : 'standard';
+
 export class FakeEngine implements AgentEngine {
   readonly id = 'fake';
   readonly defaultModel = 'fake-standard';
@@ -41,7 +50,7 @@ export class FakeEngine implements AgentEngine {
   readonly #script: FakeScript;
   readonly #completion: FakeCompletion;
 
-  constructor(script: FakeScript = demoScript, completion: FakeCompletion = () => 'standard') {
+  constructor(script: FakeScript = demoScript, completion: FakeCompletion = agreeableCompletion) {
     this.#script = script;
     this.#completion = completion;
   }

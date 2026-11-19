@@ -8,8 +8,10 @@ export {
 export { DatabaseKeyError } from './db/client';
 export type { AgentEngine, EngineEvent, EngineTool, EngineTurnInput } from './engines/engine';
 export {
+  agreeableCompletion,
   demoScript,
   FakeEngine,
+  isRiskCheck,
   type FakeCompletion,
   type FakeScript,
   type FakeTurn,

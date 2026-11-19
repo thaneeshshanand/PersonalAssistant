@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { Effort, RiskTier, ToolCallRecord } from '@assistant/protocol';
+import type { Effort, RiskTier, SecondOpinion, ToolCallRecord } from '@assistant/protocol';
 import type { AclStore } from '../security/acl';
 import type { ApprovalBroker } from '../security/approvals';
 import type { AuditLog } from '../security/audit';
 import { capabilityInfo } from '../security/capabilities';
+import type { RiskJudge } from '../security/judge';
 import { decide, type PolicyDecision } from '../security/policy';
 import type { RuleStore } from '../security/rules';
 import { ToolError, type AnyTool, type ToolAssessment, type ToolDescription } from './tool';
@@ -14,6 +15,8 @@ const MAX_LOGGED_INPUT_CHARS = 4000;
 export interface TurnContext {
   conversationId: string;
   turnId: string;
+  /** What the user asked for in this turn, for the independent check. */
+  userRequest: string;
   mode: 'interactive' | 'unattended';
   engine: string;
   model: string;
@@ -37,6 +40,8 @@ export interface GatewayDeps {
   audit: AuditLog;
   approvals: ApprovalBroker;
   rules: RuleStore;
+  /** Independent check on risky actions. Without one, policy alone decides. */
+  judge?: RiskJudge | undefined;
   onRulesChanged: () => void;
   onInternalError: (error: unknown, context: string) => void;
 }
@@ -103,7 +108,37 @@ export class ToolGateway {
     let decision = this.#decide(tool, assessment, turn);
     const coveredByRule =
       decision.decision === 'allow' && decision.reasons.includes('Covered by a saved approval.');
-    if (coveredByRule && assessment.alwaysAllow) rules.recordUse(name, assessment.alwaysAllow.scopeKey);
+
+    // A second opinion on anything that changes something and is either about
+    // to be put to the user or about to run on a standing approval. It can
+    // make the decision stricter and never looser.
+    let opinion: SecondOpinion | null = null;
+    const changesSomething = (assessment.effect ?? tool.effect) !== 'read';
+    if (
+      this.#deps.judge &&
+      changesSomething &&
+      turn.mode === 'interactive' &&
+      (decision.decision === 'ask' || coveredByRule)
+    ) {
+      opinion = await this.#deps.judge.review({
+        userRequest: turn.userRequest,
+        tool: name,
+        description,
+        tainted: turn.state.tainted,
+        signal: turn.signal,
+      });
+      if (opinion.verdict !== 'ok') {
+        decision = {
+          decision: 'ask',
+          risk: opinion.verdict === 'dangerous' ? 3 : (Math.max(decision.risk, 2) as RiskTier),
+          reasons: [...decision.reasons.filter((reason) => reason !== 'Covered by a saved approval.')],
+          canSaveApproval: false,
+        };
+      }
+    }
+    if (decision.decision === 'allow' && coveredByRule && assessment.alwaysAllow) {
+      rules.recordUse(name, assessment.alwaysAllow.scopeKey);
+    }
 
     audit.append({
       kind: 'tool.decision',
@@ -119,6 +154,7 @@ export class ToolGateway {
         reasons: decision.reasons,
         tainted: turn.state.tainted,
         mode: turn.mode,
+        secondOpinion: opinion,
         ...context,
       },
     });
@@ -159,6 +195,7 @@ export class ToolGateway {
           risk: decision.risk,
           reasons: decision.reasons,
           alwaysAllowLabel: offered?.label ?? null,
+          secondOpinion: opinion,
         },
         turn.signal,
       );

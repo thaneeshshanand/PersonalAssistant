@@ -3,6 +3,22 @@ import type { ApprovalRequest } from '@assistant/protocol';
 import { core } from '../lib/core';
 import { riskLabel, riskTone } from '../lib/format';
 
+/** What a separate model, shown only the request and the action, made of it. */
+function SecondOpinionLine({ opinion }: { opinion: NonNullable<ApprovalRequest['secondOpinion']> }) {
+  const view =
+    opinion.verdict === 'ok'
+      ? { tone: 'text-ok', lead: 'Independent check: looks consistent with your request.' }
+      : opinion.verdict === 'suspicious'
+        ? { tone: 'text-warn', lead: 'Independent check has doubts.' }
+        : { tone: 'text-bad', lead: 'Independent check advises against this.' };
+  return (
+    <p className="mt-2" data-testid="second-opinion" data-verdict={opinion.verdict}>
+      <span className={`font-medium ${view.tone}`}>{view.lead}</span>{' '}
+      <span className="selectable text-muted">{opinion.reason}</span>
+    </p>
+  );
+}
+
 /**
  * Asks the user whether the assistant may do one specific thing. Everything
  * shown here was built by the core from the validated tool call; none of it is
@@ -47,7 +63,9 @@ export function ApprovalCard({ request }: { request: ApprovalRequest }) {
         </p>
       )}
 
-      <div className="mt-4 flex gap-2">
+      {request.secondOpinion && <SecondOpinionLine opinion={request.secondOpinion} />}
+
+      <div className="mt-4 flex flex-wrap gap-2">
         <button
           type="button"
           disabled={busy}

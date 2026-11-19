@@ -81,7 +81,7 @@ export function decide(input: PolicyInput): PolicyDecision {
   if (changesSomething) {
     if (run.tainted) {
       risk += 1;
-      reasons.push('This request has read content from outside sources.');
+      reasons.push('Content from outside sources has been read in this conversation.');
     }
     if (run.writesSoFar >= BULK_WRITE_THRESHOLD) {
       risk += 1;

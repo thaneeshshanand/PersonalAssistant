@@ -6,7 +6,7 @@ The full design is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Status
 
-Milestones M0, M1, M2 and M5 are complete (M3 and M4 wait on a Google OAuth client and provider API keys). You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals. Reminders are stored but do not fire notifications yet (M7).
+Milestones M0, M1, M2, M5 and M6 are complete (M3 and M4 wait on a Google OAuth client and provider API keys). You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals. Reminders are stored but do not fire notifications yet (M7).
 
 File access is off until you choose a workspace folder and switch the file permissions on.
 
@@ -64,6 +64,8 @@ It also understands `write file notes/a.md some text`, `replace file notes/a.md 
 - File paths are resolved to where they really point before they are checked, so `..`, absolute paths and symbolic links cannot reach outside the folders you shared. Hidden files, key and password files, your Library, and this app's own data and code are off limits even inside a shared folder.
 - A folder path only ever comes from the macOS folder dialog. Neither the window nor the model can supply one.
 - The assistant writes documents only (`.md`, `.txt`, `.csv`, `.json` and similar), never scripts or programs, and never marks a file executable.
+- Any change that needs approval, or would run on a saved approval, first gets an independent check: a separate model call, shown only your request and the proposed action, judges whether one follows from the other. Its opinion appears on the approval card. It can make a decision stricter and never looser, and a failed or unreadable check counts as doubt.
+- Once a conversation has read a file, later changes in that conversation ask first, because the file's text may still be steering the model. A new chat starts clean.
 - "Always allow" covers one kind of action in one folder at its ordinary risk. It does not apply once a request has read outside content, and it is never offered for high-risk actions.
 - The Activity log is hash-chained, so an edited or removed entry is detected by "Verify log".
 - The window runs sandboxed with no Node access; it can only call the core's public API through one validated bridge.

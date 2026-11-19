@@ -92,6 +92,7 @@ function turn(overrides: Partial<TurnContext> = {}): TurnContext & { finished: T
   return {
     conversationId: 'conversation',
     turnId: 'turn',
+    userRequest: 'write a note',
     mode: 'interactive',
     engine: 'test',
     model: 'test-model',

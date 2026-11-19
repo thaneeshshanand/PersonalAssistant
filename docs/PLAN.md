@@ -303,4 +303,5 @@ Things that turned out differently from the plan above, recorded as they were fo
 - **Claude sign-in.** The app uses the Claude Code login already on the Mac. A dedicated token in an isolated config directory is implemented (`claude.oauth-token` in the secret store) but has no Settings field yet and has not been exercised with a real token.
 - **Escalation is guarded.** A request is moved up a tier only while it has changed nothing, because moving up re-runs it from the start.
 - **Saved approvals are narrower than planned.** They never apply once a request has read outside content, so an injected instruction cannot ride on an earlier "always allow".
-- **Milestone order.** M5 (model routing) was built before M3 and M4, which need a Google OAuth client and provider API keys.
+- **Milestone order.** M5 (model routing) and M6 (independent risk check, carried-over caution) were built before M3 and M4, which need a Google OAuth client and provider API keys.
+- **The independent check never denies by itself.** A "dangerous" verdict raises the action to high risk and removes "always allow", but the decision stays with you, so a mistaken verdict cannot lock you out of something you asked for. It runs on the standard-tier model of the active provider; using a different provider for it becomes possible with M4.

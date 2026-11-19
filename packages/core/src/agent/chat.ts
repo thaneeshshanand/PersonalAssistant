@@ -97,6 +97,16 @@ export class ChatService {
     }
 
     const history = this.#history(conversationId);
+    // If an earlier reply in this conversation was shaped by outside content,
+    // that content may still be steering the model, so the caution carries over.
+    const carriedTaint = this.#deps.db
+      .select({ tainted: schema.messages.tainted })
+      .from(schema.messages)
+      .where(eq(schema.messages.conversationId, conversationId))
+      .orderBy(desc(schema.messages.createdAt))
+      .limit(HISTORY_LIMIT)
+      .all()
+      .some((row) => row.tainted);
     const userRow: MessageRow = {
       id: randomUUID(),
       conversationId,
@@ -129,7 +139,7 @@ export class ChatService {
       route: { tier: 'standard', source: 'fallback', reason: 'Choosing a model…' },
     });
 
-    void this.#run({ conversationId, turnId, params, history });
+    void this.#run({ conversationId, turnId, params, history, carriedTaint });
     return { conversationId, turnId };
   }
 
@@ -193,6 +203,7 @@ export class ChatService {
     turnId: string;
     params: SendParams;
     history: HistoryMessage[];
+    carriedTaint: boolean;
   }): Promise<void> {
     const { db, clock, engine, gateway, router, emit } = this.#deps;
     const { conversationId, turnId, params } = turn;
@@ -206,7 +217,7 @@ export class ChatService {
     let route: Route | null = null;
     let answeredBy: string | null = null;
     // Shared across attempts so that writes and outside content are remembered.
-    const state = { tainted: false, writes: 0 };
+    const state = { tainted: turn.carriedTaint, writes: 0 };
 
     try {
       route = await router.route({
@@ -239,6 +250,7 @@ export class ChatService {
         const context: TurnContext = {
           conversationId,
           turnId,
+          userRequest: params.text,
           mode: 'interactive',
           engine: engine.id,
           model: current.model,

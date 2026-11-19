@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ApprovalOutcome, ApprovalRequest, RiskTier } from '@assistant/protocol';
+import type { ApprovalOutcome, ApprovalRequest, RiskTier, SecondOpinion } from '@assistant/protocol';
 import type { Clock } from '../ports';
 
 export const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000;
@@ -13,6 +13,7 @@ export interface ApprovalAsk {
   risk: RiskTier;
   reasons: string[];
   alwaysAllowLabel: string | null;
+  secondOpinion: SecondOpinion | null;
 }
 
 export interface ApprovalAnswer {

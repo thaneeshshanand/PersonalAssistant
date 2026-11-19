@@ -32,6 +32,7 @@ import {
 import { AclStore } from './security/acl';
 import { ApprovalBroker } from './security/approvals';
 import { AuditLog } from './security/audit';
+import { RiskJudge } from './security/judge';
 import type { PathEnvironment } from './security/paths';
 import { RuleStore } from './security/rules';
 import { BirthdayStore } from './stores/birthdays';
@@ -142,6 +143,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const reminders = new ReminderStore(db, clock, changed('reminders'));
   const birthdays = new BirthdayStore(db, clock, changed('birthdays'));
 
+  const engine =
+    options.engine ??
+    new ClaudeSubscriptionEngine({
+      workDir: join(options.dataDir, 'engine-workdir'),
+      resolveAuth: () => resolveClaudeAuth(options.secrets, options.dataDir),
+      onInternalError,
+    });
+  const router = new ModelRouter(db, clock, engine, onInternalError);
+  // The independent check runs on the everyday model, whatever tier the request itself uses.
+  const judge = new RiskJudge(engine, () => router.table().standard, onInternalError);
+
   const gateway = new ToolGateway({
     tools: [
       ...createTodoTools(todos),
@@ -153,19 +165,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     audit,
     approvals,
     rules,
+    judge,
     onRulesChanged: changed('rules'),
     onInternalError,
   });
 
-  const engine =
-    options.engine ??
-    new ClaudeSubscriptionEngine({
-      workDir: join(options.dataDir, 'engine-workdir'),
-      resolveAuth: () => resolveClaudeAuth(options.secrets, options.dataDir),
-      onInternalError,
-    });
-
-  const router = new ModelRouter(db, clock, engine, onInternalError);
   const chat = new ChatService({
     db,
     clock,

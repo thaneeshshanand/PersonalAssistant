@@ -103,6 +103,13 @@ export type Birthday = z.infer<typeof Birthday>;
 
 // --- Approvals -------------------------------------------------------------
 
+/** What an independent model check made of a risky action. */
+export const SecondOpinion = z.object({
+  verdict: z.enum(['ok', 'suspicious', 'dangerous']),
+  reason: z.string(),
+});
+export type SecondOpinion = z.infer<typeof SecondOpinion>;
+
 export const ApprovalRequest = z.object({
   id: z.string(),
   conversationId: z.string().nullable(),
@@ -119,6 +126,8 @@ export const ApprovalRequest = z.object({
    * or raised by circumstances such as outside content.
    */
   alwaysAllowLabel: z.string().nullable(),
+  /** Null when no independent check was run for this action. */
+  secondOpinion: SecondOpinion.nullable(),
   createdAt: z.string(),
   expiresAt: z.string(),
 });

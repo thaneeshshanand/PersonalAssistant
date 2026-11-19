@@ -289,6 +289,8 @@ describe('permissions', () => {
     const card = page.getByTestId('approval-card');
     await card.waitFor({ timeout: 10_000 });
     expect(await card.innerText()).toContain('Replaces an existing file.');
+    expect(await card.getByTestId('second-opinion').getAttribute('data-verdict')).toBe('ok');
+    expect(await card.innerText()).toContain('Independent check: looks consistent with your request.');
     await page.screenshot({ path: join(shots, 'm2-approval-always.png') });
     await card.getByRole('button', { name: 'Always allow: Replace existing files in ~/workspace' }).click();
     await expect.poll(() => lastReply().innerText(), { timeout: 10_000 }).toContain('Wrote notes/hello.md.');
