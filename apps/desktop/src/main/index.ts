@@ -48,6 +48,12 @@ if (!app.isPackaged) {
   app.setPath('userData', override ?? join(app.getPath('appData'), `${APP_NAME}-dev`));
 }
 
+// A self-test must never run against real data: it needs a folder of its own.
+if (selfTest && !isSelfTestFolder(app.getPath('userData'))) {
+  console.error('--self-test needs --user-data-dir=<an empty folder> so that it leaves real data alone.');
+  process.exit(2);
+}
+
 app.enableSandbox();
 registerAppScheme();
 lockDownWebContents();
@@ -73,13 +79,6 @@ function askCore(method: string, params: unknown): Promise<unknown> {
 
 function start(): void {
   const userData = app.getPath('userData');
-
-  // A self-test must never run against real data: it needs a folder of its own.
-  if (selfTest && !isSelfTestFolder(userData)) {
-    console.error('--self-test needs --user-data-dir=<an empty folder> so that it leaves real data alone.');
-    app.exit(2);
-    return;
-  }
   mkdirSync(userData, { recursive: true, mode: 0o700 });
   const secretsFile = join(userData, 'secrets.enc.json');
 

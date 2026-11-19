@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { app, type BrowserWindow } from 'electron';
 import { api, createClient, events } from '@assistant/protocol';
 import type { CoreProcess } from './core-process';
@@ -84,7 +84,11 @@ export async function runSelfTest(options: SelfTestOptions): Promise<number> {
 
   await check('secrets are stored as ciphertext, readable by the owner only', async () => {
     const mode = statSync(options.secretsFile).mode & 0o777;
-    return { ok: mode === 0o600, detail: `mode ${mode.toString(8)}` };
+    const stored = JSON.parse(readFileSync(options.secretsFile, 'utf8')) as Record<string, string>;
+    const key = Buffer.from(stored['db.key'] ?? '', 'base64');
+    // The database key itself is 64 hexadecimal characters; what is stored must not be.
+    const sealed = key.length > 0 && !/^[0-9a-f]{64}$/.test(key.toString('latin1'));
+    return { ok: mode === 0o600 && sealed, detail: `mode ${mode.toString(8)}, key sealed: ${sealed}` };
   });
 
   await check('file access is off until switched on', async () => {

@@ -19,7 +19,9 @@
     "test:e2e": "npm run build && vitest run --project e2e",
     "core:smoke": "tsx packages/core/scripts/smoke.ts",
     "db:generate": "npm run db:generate -w @assistant/core",
-    "core:live": "tsx packages/core/scripts/live-check.ts"
+    "core:live": "tsx packages/core/scripts/live-check.ts",
+    "package": "npm run build && npm run package -w @assistant/desktop",
+    "package:verify": "npm run package:verify -w @assistant/desktop --"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

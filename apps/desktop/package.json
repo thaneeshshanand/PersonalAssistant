@@ -7,25 +7,27 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "preview": "electron-vite preview"
+    "preview": "electron-vite preview",
+    "package": "electron-builder --mac --config electron-builder.yml",
+    "package:verify": "node scripts/verify-package.mjs"
   },
   "dependencies": {
-    "@assistant/core": "0.1.0",
-    "@assistant/protocol": "0.1.0",
-    "better-sqlite3": "npm:better-sqlite3-multiple-ciphers@^13.2.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-markdown": "^10.1.0"
+    "better-sqlite3": "npm:better-sqlite3-multiple-ciphers@^13.2.0"
   },
   "devDependencies": {
+    "@assistant/core": "0.1.0",
+    "@assistant/protocol": "0.1.0",
     "@electron/fuses": "^2.1.3",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "electron": "^45.4.1",
+    "electron": "45.4.1",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
     "tailwindcss": "^4.3.5",
     "vite": "^8.3.8"
   }

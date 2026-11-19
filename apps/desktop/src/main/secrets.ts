@@ -16,14 +16,20 @@ export class KeychainSecretStore implements SecretStore {
   async get(name: string): Promise<string | null> {
     const blob = this.#read()[name];
     if (blob === undefined) return null;
-    this.#requireEncryption();
-    return safeStorage.decryptString(Buffer.from(blob, 'base64'));
+    await this.#requireEncryption();
+    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(blob, 'base64'));
+    // The operating system has moved to a newer key: store the value again under it.
+    if (shouldReEncrypt) await this.set(name, result);
+    return result;
   }
 
   async set(name: string, value: string): Promise<void> {
-    this.#requireEncryption();
+    await this.#requireEncryption();
+    const blob = (await safeStorage.encryptStringAsync(value)).toString('base64');
+    // Read, change and write in one go, with no pause in between, so two
+    // values being saved at the same moment cannot overwrite each other.
     const all = this.#read();
-    all[name] = safeStorage.encryptString(value).toString('base64');
+    all[name] = blob;
     this.#write(all);
   }
 
@@ -34,9 +40,9 @@ export class KeychainSecretStore implements SecretStore {
     this.#write(all);
   }
 
-  #requireEncryption(): void {
+  async #requireEncryption(): Promise<void> {
     // Never fall back to storing a secret in the clear.
-    if (!safeStorage.isEncryptionAvailable()) {
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) {
       throw new Error('Operating system encryption is unavailable; refusing to handle secrets.');
     }
   }

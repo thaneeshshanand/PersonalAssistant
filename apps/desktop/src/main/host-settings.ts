@@ -1,3 +1,4 @@
+import { uptime } from 'node:os';
 import { app } from 'electron';
 import { createDispatcher, hostApi, RpcError, type HostSettings, type RpcHandler } from '@assistant/protocol';
 
@@ -26,7 +27,20 @@ export function createHostHandler(): RpcHandler {
   });
 }
 
-/** True when macOS started the app as a login item, in which case it stays in the menu bar. */
+/** How soon after the Mac starts a launch is taken to be the automatic one. */
+const LOGIN_LAUNCH_WINDOW_SECONDS = 180;
+
+/**
+ * True when macOS started the app as a login item, in which case it stays in
+ * the menu bar. Current versions of macOS no longer say so directly, so a
+ * launch shortly after the Mac starts, with start at login switched on, is
+ * taken to be that one. (Opening the app by hand in that time reaches the copy
+ * already running, which shows its window.) After logging out and back in
+ * without a restart the window does open.
+ */
 export function openedAtLogin(): boolean {
-  return app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin === true;
+  if (!app.isPackaged) return false;
+  const settings = app.getLoginItemSettings();
+  if (!settings.openAtLogin) return false;
+  return settings.wasOpenedAtLogin === true || uptime() < LOGIN_LAUNCH_WINDOW_SECONDS;
 }

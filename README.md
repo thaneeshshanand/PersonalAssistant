@@ -6,7 +6,7 @@ The full design is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Status
 
-Milestones M0, M1, M2, M5, M6, M7 and M8 are complete (M3 and M4 wait on a Google OAuth client and provider API keys). You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals.
+Milestones M0, M1, M2, M5, M6, M7, M8 and M9 are complete (M3 and M4 wait on a Google OAuth client and provider API keys). You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals.
 
 While the app is running (its window can be closed; it stays in the menu bar), reminders notify you when they come due, birthdays are announced a week ahead and on the day, and scheduled tasks run on their own. A daily briefing at 08:00 is built in and switched on; change its time or switch it off under Automations. A scheduled task can read what you allow it, but anything it wants to change waits in an inbox for your approval. The Today screen gathers what is due, today's reminders, this week's birthdays and the latest briefing. Nothing fires while the app is not running; missed reminders are announced when it next starts.
 
@@ -16,7 +16,9 @@ File access is off until you choose a workspace folder and switch the file permi
 
 Each request is graded quick, standard, complex or deep, and sent to the matching model and effort: Haiku at low effort, Sonnet at medium, Opus at high, and Opus at extra-high. Obvious requests are graded instantly; unclear ones are graded by the quick model. The reply shows which model answered and why, the chat box lets you pick a level yourself, and Settings holds the editable table and a count of replies per model.
 
-The assistant currently runs on your Claude subscription, using the Claude Code login already on this Mac.
+The assistant currently runs on your Claude subscription, using the Claude Code login already on this Mac. Settings can instead hold a sign-in of its own (a token from `claude setup-token`), which is stored encrypted and never shown again.
+
+It can be built into an installable app; see [Installing the app](#installing-the-app).
 
 ## Commands
 
@@ -29,7 +31,27 @@ npm run core:smoke   # start the core with no desktop shell (proves it is portab
 npm run core:live    # drive the real Claude engine end to end (uses your subscription)
 npm run typecheck    # type-check all packages
 npm run db:generate  # after editing packages/core/src/db/schema.ts
+npm run package      # build the installable macOS app
+npm run package:verify            # check the packaged app from the outside
+npm run package:verify -- --live  # the same, plus one question to the model (uses your subscription)
 ```
+
+## Installing the app
+
+```bash
+npm run package
+```
+
+This produces `apps/desktop/release/mac-arm64/Personal Assistant.app`. Drag it to Applications and open it. It keeps its own data, separate from development runs, so it starts empty: choose a workspace and set permissions again.
+
+Things to know about this build:
+
+- **It is signed for this Mac only** ("ad hoc"), because no Developer ID certificate is installed. It runs here, but another Mac would refuse it. To sign it properly, install a Developer ID certificate and remove the `identity` line in `apps/desktop/electron-builder.yml`.
+- **macOS may ask for your login password after each rebuild**, to let the new build read the Keychain item that protects its secrets. That is a consequence of ad hoc signing: every build looks like a different app to the Keychain. Choose "Always Allow".
+- **Start at login** is a switch in Settings, in the installed app only.
+- The app is about 610 MB, of which 355 MB is the Claude engine it carries.
+
+`npm run package:verify` checks the result: the switches fixed into the binary, the signatures, what is in the bundle, and that the app refuses debugger and sandbox switches, cannot be run as plain Node.js, ignores `NODE_OPTIONS` and the switches meant for tests, and will not start from a copy whose code was altered. It works by running the app's own `--self-test`, always against a throwaway data folder and a stand-in keychain, so it never touches real data.
 
 ## Layout
 
@@ -77,7 +99,11 @@ It also understands `write file notes/a.md some text`, `replace file notes/a.md 
 - A scheduled task may use only the capabilities ticked for it, and never more than Permissions allows. It is stopped after three minutes, does not run while the assistant is paused, and is skipped rather than run late if it was missed by more than six hours.
 - A change wanted by an unattended run is stored exactly as validated and not carried out. Approving it from the inbox runs that stored action without consulting the model again, after checking it against the permissions in force at that moment. One run can queue at most ten actions, and queued actions lapse after a week.
 - "Always allow" covers one kind of action in one folder at its ordinary risk. It does not apply once a request has read outside content, and it is never offered for high-risk actions.
-- The Activity log is hash-chained, so an edited or removed entry is detected by "Verify log".
+- The Activity log is hash-chained, so an edited or removed entry is detected by "Verify log". The point the log has reached is also recorded outside the database, so removing its newest entries, or putting back an older copy of the database, is detected too; the log then notes the loss in itself.
+- If the core process ever stops unexpectedly it is started again (at most three times a minute). Work in progress ends with it, and anything that was waiting for approval is not run.
+- The installed app has its protections fixed into the binary: it cannot be run as plain Node.js, takes no code from `NODE_OPTIONS`, accepts no debugger, and loads only its own code archive, whose checksum must match. It also refuses to start with switches that would open a debugging port, load an extension or weaken the sandbox.
+- A Claude token saved in Settings can be replaced or removed but never read back, and the log records that it changed, not what it is.
+- Pages may not contain inline scripts or styles; both come only from the app's own files.
 - The window runs sandboxed with no Node access; it can only call the core's public API through one validated bridge.
 - The window cannot navigate away, open other windows, or make network requests to anything but the app's own files.
 - The core runs in a separate process with a minimal environment and no network port.

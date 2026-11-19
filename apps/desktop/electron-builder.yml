@@ -1,0 +1,69 @@
+# Builds the installable macOS app:  npm run package  (from the repository root)
+appId: local.personalassistant.desktop
+productName: Personal Assistant
+directories:
+  output: release
+  buildResources: resources
+
+# Package the Electron that the tests ran against, rather than downloading another copy.
+electronDist: ../../node_modules/electron/dist
+
+# Everything the app runs is bundled into out/ by the build. The one module
+# loaded at run time is the SQLite driver, which has a native part.
+files:
+  - out/**/*
+  - package.json
+  - "!**/node_modules/better-sqlite3/{deps,src,binding.gyp,README.md,index.d.ts}"
+  - "!**/node_modules/better-sqlite3/prebuilds/!(${platform}-${arch}).node"
+  - "!**/node_modules/node-addon-api/**"
+# Only the native binary sits outside the checksummed archive (it has to be a
+# real file to be loaded); the driver's JavaScript stays inside.
+asar:
+  smartUnpack: false
+asarUnpack:
+  - "**/*.node"
+afterPack: scripts/after-pack.cjs
+# The SQLite driver ships ready-built for Electron; nothing is compiled here.
+npmRebuild: false
+nodeGypRebuild: false
+
+# The Claude engine is a separate program, already signed by Anthropic. It
+# travels beside the code archive, untouched.
+extraResources:
+  - from: ../../node_modules/@anthropic-ai/claude-agent-sdk-${platform}-${arch}/claude
+    to: claude-engine/claude
+  - from: ../../node_modules/@anthropic-ai/claude-agent-sdk/LICENSE.md
+    to: claude-engine/LICENSE.md
+
+mac:
+  target:
+    - target: dir
+      arch: arm64
+  category: public.app-category.productivity
+  icon: resources/icon.icns
+  # "-" signs the app for this Mac only (ad hoc). To sign for distribution, put
+  # a Developer ID certificate in the Keychain and remove this line.
+  identity: "-"
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: resources/entitlements.mac.plist
+  entitlementsInherit: resources/entitlements.mac.plist
+  signIgnore:
+    - claude-engine
+  extendInfo:
+    NSHumanReadableCopyright: Personal build. Not for redistribution.
+
+# Switches fixed into the Electron binary itself, so they cannot be changed
+# with a command-line flag or an environment variable.
+electronFuses:
+  # The app cannot be turned into a plain Node.js interpreter.
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  # No debugger can be attached to the main process.
+  enableNodeCliInspectArguments: false
+  # Only the code archive built here is loaded, and only if its checksum matches.
+  onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: true
+  enableCookieEncryption: true
+  loadBrowserProcessSpecificV8Snapshot: false
+  grantFileProtocolExtraPrivileges: false
