@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["node"]
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/scripts/**/*.ts",
+    "packages/*/tests/**/*.ts",
+    "packages/*/drizzle.config.ts",
+    "apps/desktop/src/main/**/*.ts",
+    "apps/desktop/src/core-host/**/*.ts",
+    "apps/desktop/src/preload/**/*.ts",
+    "apps/desktop/tests/**/*.ts",
+    "apps/desktop/electron.vite.config.ts",
+    "vitest.config.ts"
+  ]
+}

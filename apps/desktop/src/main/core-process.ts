@@ -1,0 +1,112 @@
+import { utilityProcess } from 'electron';
+import type { SecretStore } from '@assistant/core';
+import {
+  createDispatcher,
+  events,
+  hostPorts,
+  RpcPeer,
+  SystemStatus,
+  type Transport,
+} from '@assistant/protocol';
+
+const STARTUP_TIMEOUT_MS = 20_000;
+
+export interface CoreProcessOptions {
+  /** Bundled entry script of the core host. */
+  entry: string;
+  dataDir: string;
+  appVersion: string;
+  secrets: SecretStore;
+  onEvent: (topic: string, payload: unknown) => void;
+}
+
+export interface CoreProcess {
+  readonly peer: RpcPeer;
+  /** Resolves once the database is open and the API is being served. */
+  readonly ready: Promise<SystemStatus>;
+  stop(): void;
+}
+
+/**
+ * Runs the core in its own process. It gets no window, no network port and a
+ * minimal environment; it reaches platform services only through the ports
+ * served here.
+ */
+export function startCore(options: CoreProcessOptions): CoreProcess {
+  const child = utilityProcess.fork(options.entry, [], {
+    serviceName: 'Assistant Core',
+    stdio: 'pipe',
+    env: minimalEnvironment(),
+  });
+  child.stdout?.on('data', (chunk: Buffer) => process.stdout.write(`[core] ${chunk.toString()}`));
+  child.stderr?.on('data', (chunk: Buffer) => process.stderr.write(`[core] ${chunk.toString()}`));
+
+  const transport: Transport = {
+    send: (message) => child.postMessage(message),
+    onMessage: (listener) => child.on('message', listener),
+  };
+
+  const peer = new RpcPeer(
+    transport,
+    createDispatcher(hostPorts, {
+      'host.config': () => ({ dataDir: options.dataDir, appVersion: options.appVersion }),
+      'secrets.get': ({ name }) => options.secrets.get(name),
+      'secrets.set': async ({ name, value }) => {
+        await options.secrets.set(name, value);
+        return null;
+      },
+      'secrets.delete': async ({ name }) => {
+        await options.secrets.delete(name);
+        return null;
+      },
+    }),
+    { onInternalError: (error, context) => console.error(`[core-host] ${context}`, error) },
+  );
+
+  const ready = new Promise<SystemStatus>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error('The core did not start in time.')),
+      STARTUP_TIMEOUT_MS,
+    );
+    const settle = (finish: () => void): void => {
+      clearTimeout(timer);
+      finish();
+    };
+    peer.onEvent((topic, payload) => {
+      if (topic === 'core.ready') {
+        const status = SystemStatus.safeParse(payload);
+        settle(() =>
+          status.success ? resolve(status.data) : reject(new Error('Core sent an invalid status.')),
+        );
+      } else if (topic === 'core.failed') {
+        const failure = events['core.failed'].safeParse(payload);
+        settle(() => reject(new Error(failure.success ? failure.data.message : 'Core failed.')));
+      }
+    });
+    child.once('exit', (code) => settle(() => reject(new Error(`Core exited with code ${code}.`))));
+  });
+  // Callers await `ready` when they need it; an early failure must not crash the app.
+  ready.catch(() => {});
+
+  peer.onEvent(options.onEvent);
+
+  return {
+    peer,
+    ready,
+    stop() {
+      peer.close();
+      child.kill();
+    },
+  };
+}
+
+/** The core never inherits the shell environment, which may hold unrelated credentials. */
+function minimalEnvironment(): Record<string, string> {
+  const keep = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'USER'];
+  const env: Record<string, string> = {};
+  for (const name of keep) {
+    const value = process.env[name];
+    if (value !== undefined) env[name] = value;
+  }
+  return env;
+}

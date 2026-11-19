@@ -1,0 +1,23 @@
+{
+  "name": "@assistant/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Headless assistant core. Must not import Electron or any desktop-only module.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "db:generate": "drizzle-kit generate && node scripts/inline-migrations.mjs"
+  },
+  "dependencies": {
+    "@assistant/protocol": "0.1.0",
+    "better-sqlite3-multiple-ciphers": "^13.2.0",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "drizzle-kit": "^0.31.11"
+  }
+}

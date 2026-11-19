@@ -1,0 +1,30 @@
+{
+  "name": "personal-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A security-first personal assistant: provider-neutral core with a macOS desktop shell.",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "npm run dev -w @assistant/desktop",
+    "build": "npm run build -w @assistant/desktop",
+    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json",
+    "test": "vitest run --project unit",
+    "test:e2e": "npm run build && vitest run --project e2e",
+    "core:smoke": "tsx packages/core/scripts/smoke.ts",
+    "db:generate": "npm run db:generate -w @assistant/core"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "playwright-core": "^1.65.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  }
+}

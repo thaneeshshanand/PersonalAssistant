@@ -1,0 +1,60 @@
+// Entry point of the core's own process on the desktop. It adapts the
+// parent-process message port to the core's transport and backs the core's
+// ports with calls to the main process. The core package itself knows nothing
+// about any of this.
+
+import { createCore, type Core, type SecretStore } from '@assistant/core';
+import { createClient, hostPorts, RpcPeer, type RpcHandler, type Transport } from '@assistant/protocol';
+
+const parentPort = process.parentPort;
+
+const transport: Transport = {
+  send: (message) => parentPort.postMessage(message),
+  onMessage: (listener) => parentPort.on('message', (event) => listener(event.data)),
+};
+
+let resolveCore!: (core: Core) => void;
+let rejectCore!: (reason: Error) => void;
+const coreReady = new Promise<Core>((resolve, reject) => {
+  resolveCore = resolve;
+  rejectCore = reject;
+});
+coreReady.catch(() => {});
+
+// Requests that arrive during startup wait for the core rather than failing.
+const handleRequest: RpcHandler = async (method, params) =>
+  (await coreReady).handleRequest(method, params);
+
+const peer = new RpcPeer(transport, handleRequest, {
+  onInternalError: (error, context) => console.error(context, error),
+});
+const host = createClient(hostPorts, peer);
+
+const secrets: SecretStore = {
+  get: (name) => host.call('secrets.get', { name }),
+  set: async (name, value) => {
+    await host.call('secrets.set', { name, value });
+  },
+  delete: async (name) => {
+    await host.call('secrets.delete', { name });
+  },
+};
+
+async function main(): Promise<void> {
+  const config = await host.call('host.config', {});
+  const core = await createCore({
+    dataDir: config.dataDir,
+    appVersion: config.appVersion,
+    secrets,
+  });
+  resolveCore(core);
+  peer.emit('core.ready', core.status());
+}
+
+main().catch((error: unknown) => {
+  console.error('Core failed to start:', error);
+  const message = error instanceof Error ? error.message : 'Unknown error';
+  rejectCore(new Error(message));
+  peer.emit('core.failed', { message });
+  setTimeout(() => process.exit(1), 100);
+});

@@ -1,0 +1,33 @@
+export type SectionId =
+  | 'chat'
+  | 'today'
+  | 'todos'
+  | 'calendar'
+  | 'birthdays'
+  | 'automations'
+  | 'activity'
+  | 'memory'
+  | 'permissions'
+  | 'settings';
+
+export interface Section {
+  id: SectionId;
+  label: string;
+  /** What this screen will do, shown until it is built. */
+  summary: string;
+  /** Milestone that delivers it; null once it exists. */
+  milestone: string | null;
+}
+
+export const sections: Section[] = [
+  { id: 'chat', label: 'Chat', summary: 'Talk to the assistant and approve what it wants to do.', milestone: 'M1' },
+  { id: 'today', label: 'Today', summary: 'Your events, due todos and reminders for the day.', milestone: 'M7' },
+  { id: 'todos', label: 'Todos', summary: 'Everything on your list, with due dates and priorities.', milestone: 'M1' },
+  { id: 'calendar', label: 'Calendar', summary: 'Your Google Calendar agenda.', milestone: 'M3' },
+  { id: 'birthdays', label: 'Birthdays', summary: 'Birthdays and when you will be reminded of them.', milestone: 'M1' },
+  { id: 'automations', label: 'Automations', summary: 'Scheduled tasks and actions waiting for your approval.', milestone: 'M7' },
+  { id: 'activity', label: 'Activity', summary: 'A record of every action the assistant took or was refused.', milestone: 'M1' },
+  { id: 'memory', label: 'Memory', summary: 'What the assistant remembers about you, with delete for each item.', milestone: 'M8' },
+  { id: 'permissions', label: 'Permissions', summary: 'Switch capabilities, folder access and model providers on or off.', milestone: 'M2' },
+  { id: 'settings', label: 'Settings', summary: 'System status and configuration.', milestone: null },
+];

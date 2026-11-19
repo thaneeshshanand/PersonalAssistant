@@ -1,0 +1,51 @@
+import { ipcMain, type BrowserWindow, type WebFrameMain } from 'electron';
+import { api, events, isMethodOf, RpcError } from '@assistant/protocol';
+import type { CoreProcess } from './core-process';
+import { isAppUrl } from './origin';
+
+export const REQUEST_CHANNEL = 'assistant:request';
+export const EVENT_CHANNEL = 'assistant:event';
+
+type Reply = { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
+
+const failure = (code: string, message: string): Reply => ({ ok: false, error: { code, message } });
+
+/**
+ * The single doorway between the window and the core. A request is forwarded
+ * only when it comes from the app's own top-level page and names a method in
+ * the public API; host ports such as secret access are unreachable from here.
+ */
+export function registerIpc(getWindow: () => BrowserWindow | null, core: CoreProcess): void {
+  const isTrusted = (frame: WebFrameMain | null): boolean => {
+    const window = getWindow();
+    if (!frame || !window || window.isDestroyed()) return false;
+    return frame === window.webContents.mainFrame && isAppUrl(frame.url);
+  };
+
+  ipcMain.handle(REQUEST_CHANNEL, async (event, method: unknown, params: unknown): Promise<Reply> => {
+    if (!isTrusted(event.senderFrame)) return failure('forbidden', 'Untrusted sender');
+    if (typeof method !== 'string' || !isMethodOf(api, method)) {
+      return failure('unknown_method', 'Unknown method');
+    }
+    try {
+      await core.ready;
+    } catch {
+      return failure('core_unavailable', 'The assistant core is not running.');
+    }
+    try {
+      return { ok: true, result: await core.peer.request(method, params) };
+    } catch (error) {
+      if (error instanceof RpcError) return failure(error.code, error.message);
+      return failure('internal', 'Internal error');
+    }
+  });
+}
+
+/** Forwards a core event to the window, but only known topics with valid payloads. */
+export function forwardEvent(window: BrowserWindow | null, topic: string, payload: unknown): void {
+  if (!window || window.isDestroyed()) return;
+  if (!Object.hasOwn(events, topic)) return;
+  const parsed = events[topic as keyof typeof events].safeParse(payload);
+  if (!parsed.success) return;
+  window.webContents.send(EVENT_CHANNEL, topic, parsed.data);
+}

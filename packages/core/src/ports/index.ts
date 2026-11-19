@@ -1,0 +1,36 @@
+/**
+ * Ports are the only way the core touches anything platform-specific. The
+ * desktop app backs them with macOS services; a cloud host backs them with
+ * its own. The core itself never imports a platform module.
+ */
+
+export interface SecretStore {
+  get(name: string): Promise<string | null>;
+  set(name: string, value: string): Promise<void>;
+  delete(name: string): Promise<void>;
+}
+
+export interface Clock {
+  now(): Date;
+}
+
+export const systemClock: Clock = {
+  now: () => new Date(),
+};
+
+/** Keeps secrets in process memory. For tests and smoke checks only. */
+export class MemorySecretStore implements SecretStore {
+  readonly #values = new Map<string, string>();
+
+  async get(name: string): Promise<string | null> {
+    return this.#values.get(name) ?? null;
+  }
+
+  async set(name: string, value: string): Promise<void> {
+    this.#values.set(name, value);
+  }
+
+  async delete(name: string): Promise<void> {
+    this.#values.delete(name);
+  }
+}

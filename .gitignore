@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# Local data and secrets: never commit
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+secrets.json
+
+# Test and tool output
+coverage/
+test-results/
+.vite/
+
+# OS and editor
+.DS_Store
+.idea/
+.vscode/
