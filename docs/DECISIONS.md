@@ -1,0 +1,481 @@
+# Decisions
+
+Why the Personal Assistant is built the way it is. Each entry says what was decided, when, why, what was turned down and what it costs.
+
+How to use this file:
+
+- Before changing something that looks odd, look for its entry here. It was probably deliberate.
+- A new decision gets the next number and goes in the section it belongs to, in the same commit as the code that carries it out.
+- An entry is never deleted. When a decision changes, add a new entry and mark the old one "Replaced by D-0xx".
+- What is still unproven or unfinished is in [ROADMAP.md](ROADMAP.md). How the system is put together is in [ARCHITECTURE.md](ARCHITECTURE.md). What it defends against is in [SECURITY.md](SECURITY.md).
+
+"You" in this file is the owner of the project. M0 to M10 are the milestones of the original plan, kept in [PLAN.md](PLAN.md).
+
+Sections: [Scope](#scope) · [Architecture](#architecture) · [Security](#security) · [Model providers and routing](#model-providers-and-routing) · [Google Calendar](#google-calendar) · [Background work](#background-work) · [Memory](#memory) · [Desktop shell and packaging](#desktop-shell-and-packaging) · [The look](#the-look) · [Process](#process)
+
+## Scope
+
+### D-001 · A desktop app built with web technology
+18 Nov 2026 · planning · In force
+The assistant is an Electron app on the Mac: a menu bar icon, a chat window and notifications.
+Why: you chose "Desktop app, web tech" when asked what form the interface should take.
+
+### D-002 · Todos and reminders live in a local database
+18 Nov 2026 · planning · In force
+They are kept on this Mac, in the app's own encrypted database, and nowhere else.
+Why: you chose "Local database only".
+Costs: nothing syncs to a phone or another computer.
+
+### D-003 · Google access is the calendar: read, and create and edit
+18 Nov 2026 · planning · In force
+You chose "Calendar: read events" and "Calendar: create and edit". Each is its own permission. Deleting events and inviting people were added as two further permissions during M3 (see D-061).
+
+### D-004 · The only broader power in the first version is files in the workspace
+18 Nov 2026 · planning · In force
+No web browsing, no shell, no Gmail, no control of other Mac apps.
+Why: you chose "Files in the workspace folder" and nothing else.
+Consequence: with no web or email tools, the only way the assistant can reach another person is a calendar invitation, which is its own permission and off by default.
+
+### D-005 · Four kinds of background work
+18 Nov 2026 · planning · In force
+Reminder notifications, a daily briefing, birthday heads-ups and unattended tasks. You chose all four.
+
+### D-006 · Approvals depend on risk
+18 Nov 2026 · planning · In force
+Low-risk actions run, medium ones ask, high ones always ask, forbidden ones are blocked.
+Why: you chose "Risk-tiered" when asked how strict approvals should be.
+
+### D-007 · It runs on a Claude subscription and picks model and effort per request
+18 Nov 2026 · planning · In force
+In your words: "I have a Max plan. But the agent should be able to switch between the multiple models and choose the appropriate effort level based on the complexity of the items or tasks."
+Checked against Anthropic's documentation at the time: a Claude subscription may be used through the Claude Agent SDK for personal use on your own machine. Anthropic prohibits offering that login to other people in a product.
+
+### D-008 · Long-term memory, with a page to see and erase it
+18 Nov 2026 · planning · In force
+You chose "Yes, with a memory page".
+
+### D-009 · OpenAI and Gemini are reached with API keys, not subscription logins
+18 Nov 2026 · planning · In force
+Why: checked against the vendors' own documentation. Google's terms say that third-party software using the Gemini CLI login is a violation and can get the account suspended. ChatGPT-plan sign-in exists only through OpenAI's Codex coding agent, and OpenAI recommends API keys for automation. You chose "API keys for both".
+Costs: each provider bills for its key separately from any subscription.
+
+### D-010 · Mac first; a cloud host is possible later and is on hold
+18 Nov 2026, held 20 Nov 2026 · In force
+The first home is your MacBook. Hosting it in the cloud is milestone M10. On 20 Nov 2026 you said "We can hold M10 for now".
+Consequence: a cloud-hosted assistant would use API keys for every provider, Claude included, because subscription logins are for interactive personal use.
+
+### D-011 · TypeScript throughout, no Swift
+18 Nov 2026 · planning (revision 2) · In force
+Why: Swift was only listed as installed and nothing used it. With one language the same code runs on the Mac and on a server.
+
+### D-012 · It must not depend on one model provider
+18 Nov 2026 · planning (revision 2) · In force
+Claude, OpenAI and Gemini plug in behind one interface. Adding, removing or switching a provider changes nothing else.
+Instead of: building directly on the Claude SDK, as the first draft of the plan did.
+
+## Architecture
+
+### D-013 · The core and the shell are separate
+18 Nov 2026 · M0 · In force
+All of the assistant's logic is in a headless core (`packages/core`). It reaches anything that depends on the platform through small interfaces called ports: the secret store, the clock, the folder chooser, notifications, the browser opener and the Trash. The Mac app is one client of the core.
+Why: the same core can later run on a server with different things behind the ports.
+Guard: a test fails if anything in `packages/core` or `packages/protocol` imports Electron.
+
+### D-014 · The core runs in its own process, with no network port
+18 Nov 2026 · M0 · In force
+On the Mac the app starts the core as a separate background process. It is handed only six environment variables (PATH, HOME, TMPDIR, LANG, LC_ALL, USER), has no window, and listens on no network port. The app and the core exchange messages over a private channel between the two processes.
+Why: nothing else on the machine or the network can talk to the core, and a fault in the window does not reach it.
+
+### D-015 · One typed contract between the core and every client
+18 Nov 2026 · M0 · In force
+`packages/protocol` holds the list of requests the core answers, the events it sends, and the shape of each. Both sides check every message against it. A request for anything not on the list is refused, extra fields are refused, and the details of an internal error never cross from one process to another.
+Why: the list is the whole of what a client can do. What is absent from it matters as much as what is on it (see D-027).
+
+### D-016 · Engines are interchangeable, and an engine never runs a tool
+18 Nov 2026 · M1 · In force
+An engine turns a conversation and a list of tools into model output. It is the only part of the core that knows a particular provider. When the model wants a tool, the engine reports that and passes the answer back; it runs nothing itself.
+There are three: the Claude subscription engine (wrapping the Claude Agent SDK), the native engine (our own loop for Anthropic, OpenAI and Gemini by key) and a scripted engine for tests.
+
+### D-017 · Security lives in one gateway, below the engines
+18 Nov 2026 · M1 · In force
+Every tool request from every engine goes to one gateway, which checks the input, applies the rules, gets approval when needed, writes the log and only then runs the tool.
+Why: adding a provider cannot weaken the security model, because no provider's model can do anything except ask the gateway for one of our tools.
+Guard: one scenario, hostile requests included, is run through the scripted engine and each provider's wire format and must produce the same decisions and the same log.
+
+### D-018 · One repository, three packages
+18 Nov 2026 · M0 · In force
+npm workspaces: `packages/protocol`, `packages/core`, `apps/desktop`. A cloud host would be added as `apps/server`.
+
+### D-019 · SQLite, encrypted with SQLCipher, with Drizzle for the tables
+18 Nov 2026 · M0 · In force
+The database is one file, encrypted as a whole. Changes to its tables are generated by Drizzle and built into the code, so no SQL files have to be found when the app runs. That matters once the core is packaged or hosted elsewhere.
+Kept open: the stores hide the database from the rest of the core, so a move to another database for the cloud stays possible.
+
+### D-020 · Tests live beside each package, and the security cases are part of the ordinary run
+18 Nov 2026 · M0 onward · In force
+`npm test` runs the unit tests of every package, the security cases among them. `npm run test:e2e` builds the real app and drives it.
+Instead of: the top-level `tests/` folder and the separate `npm run test:security` named in the original plan.
+Why: (not written down at the time; my reading) the security cases are most of the tests, so a separate command would have been one more thing to forget to run.
+
+### D-021 · Outside services are tested against strict stand-ins
+19 Nov 2026 · M3, M4 · In force
+Google and the three keyed providers are replaced in tests by local servers that are strict about the same things the real ones are: for Google, PKCE, the client secret, bearer tokens, granted scopes and version markers; for the providers, the key and each one's wire format.
+Why: the tests need no accounts or keys and never touch real data.
+Costs: a stand-in can be wrong about the real service. What has and has not run against the real thing is listed in [ROADMAP.md](ROADMAP.md).
+
+### D-022 · The window is plain React with one stylesheet
+18 Nov 2026 onward · In force
+The screens are written directly in React with Tailwind and one stylesheet. shadcn/ui, Radix and Zustand, named in the original plan, are not used. Model replies are drawn with `react-markdown` set to drop raw HTML, remove images and show links as inert text; `rehype-sanitize`, also named in the plan, is not needed because no raw HTML is ever rendered.
+Why: (not written down at the time; my reading) the same preference for fewer dependencies as elsewhere, in a window that shows untrusted text.
+
+## Security
+
+### D-023 · Nothing is allowed unless it is a switched-on capability
+18 Nov 2026 · M1 · In force
+There is a fixed list of fifteen capabilities: todos (read; add and change), reminders (read; set and cancel), birthdays (read; add and change), files (read; create and change; move to Trash), calendar (read; add and change events; delete events; invite other people), memory (use; save and change). Nothing the assistant says can add one. Each is Off, Ask or Auto. Auto means "follow the risk levels"; Ask means ask even for low-risk actions. A tool whose capability is Off is not even shown to the model.
+Differs from the plan: "Notifications" and "Unattended tasks" are not capabilities. Reminders and birthday notices involve no model, and unattended tasks are switched per task (D-068).
+
+### D-024 · File capabilities and inviting people start Off
+18 Nov 2026 · M2, M3 · In force
+Reading, writing and removing files do nothing until a workspace is chosen and the capabilities are switched on in Permissions. Inviting other people to an event is Off until you turn it on. Everything else starts on Auto.
+
+### D-025 · A tool is one narrow action that declares what it touches
+18 Nov 2026 · M1 · In force
+Each tool has a strict input shape and declares its capability, its effect (read, write, destructive or outward), its ordinary risk, and whether what it returns can contain text written by someone other than you. That declaration, not the model, decides how the request is treated.
+
+### D-026 · The rules are one pure function that fails closed
+18 Nov 2026 · M1 · In force
+The decision "allow, ask or deny" is made by a function with no side effects that reads nothing but its input, so every rule can be tested over every combination.
+Risk levels: 0 read, 1 low write, 2 medium (asks; "always allow" may be offered), 3 high (always asks), 4 forbidden. Three things each raise a change by one level: outside content has been read, more than five changes in one request, or the run is unattended. They can raise an action to "always ask" but never forbid it outright.
+While the assistant is paused everything is denied, reads included.
+
+### D-027 · The assistant cannot reach its own controls
+18 Nov 2026 · M1 · In force
+Changing permissions, answering an approval, pausing and resuming, sharing folders, creating scheduled tasks, changing settings and reading secrets are requests only a client can make. None of them is a tool, so nothing the assistant reads can make it do any of them.
+
+### D-028 · Approvals are drawn from the validated request, not from what the model wrote
+18 Nov 2026 · M1 · In force
+The card shows what will happen, the exact details, the risk and the reasons, all built from the checked request. A request that cannot be described is refused. No answer within five minutes counts as no. After an approval the rules are checked again, because permissions or the target may have changed while the question was open: an approval answers the question that was asked, nothing more.
+
+### D-029 · "Always allow" is narrow
+18 Nov 2026 · M2 · In force
+It covers one kind of action in one place (one folder, or events nobody else is on) at its ordinary risk. It is never offered for high-risk actions, and it does not apply once a request has read outside content.
+Why: so an instruction planted in a file or an event cannot ride on an earlier "always allow".
+Differs from the plan, which did not have the outside-content limit.
+
+### D-030 · An independent check, which can only make things stricter
+18 Nov 2026 · M6 · In force
+Any change that needs approval, or would run on a saved approval, first gets a separate model call with no tools. It is given your request and the proposed action, never the outside content the assistant read, so that content cannot argue with it. Its opinion appears on the approval card and in the log. A failed, slow or unreadable check counts as doubt. It runs on the standard-level model, of the provider that is answering or of another one (D-059).
+
+### D-031 · The independent check never denies by itself
+18 Nov 2026 · M6 · In force
+A "dangerous" verdict raises the action to high risk and removes "always allow", but the decision stays with you.
+Why: a mistaken verdict cannot lock you out of something you asked for.
+
+### D-032 · Outside content is fenced, and the caution carries across the conversation
+18 Nov 2026 · M1, M6 · In force
+File contents and calendar text reach the model inside a fence labelled as data, with "<" escaped so the content cannot close the fence. Once a conversation has read such content, every later change in it asks first, because that content may still be steering the model. A new chat starts clean.
+Costs: after reading a file or the calendar, the assistant asks about everything for the rest of that conversation.
+
+### D-033 · One workspace, and explicit grants for anything else
+18 Nov 2026 · M2 · In force
+The assistant works in one workspace folder. Any other folder needs a grant, which is read-only or read-and-write, can expire, and can be revoked. The workspace must be separate from this source folder, so the assistant can never edit its own code.
+
+### D-034 · A folder path only ever comes from the macOS folder dialog
+18 Nov 2026 · M2 · In force
+Neither the window nor the model can supply one. The tool the assistant has for this can only ask you to share a folder; you pick it in the system dialog. The home folder itself, anything above it, hidden folders and protected folders are refused even when picked.
+
+### D-035 · Paths are judged by where they really point
+18 Nov 2026 · M2 · In force
+Every path is resolved to its real location before it is checked, so "..", absolute paths and symbolic links cannot leave the shared folders. Hidden files, key and password files, your Library, and this app's own data and code are refused even inside a shared folder.
+
+### D-036 · Documents only, never programs, and deleting means the Trash
+18 Nov 2026 · M2 · In force
+The assistant writes documents (`.md`, `.txt`, `.csv`, `.json` and similar), never scripts or programs, and never marks a file executable. It reads at most 256 KB of a file, writes at most 1 MB, and refuses files that are not text. Removing a file moves it to the Trash, where you can get it back.
+
+### D-037 · Removing a todo, a birthday or a memory only hides it
+18 Nov 2026 · M1, M8 · In force
+The row is kept so that a mistaken or manipulated removal can be undone.
+
+### D-038 · Secrets go through one port and are write-only
+18 Nov 2026 · M0, M9 · In force
+API keys, the Google sign-in, a Claude token and the database key are kept by the secret store. On the Mac that is a file of ciphertext whose key macOS holds in the login Keychain. A key or token can be saved, replaced or removed, but never read back by a client, and never placed in front of the model or in the log.
+
+### D-039 · The database is encrypted, and its key lives in the secret store
+18 Nov 2026 · M0 · In force
+The key is made on first start. If the database exists but its key is gone, the core refuses to start instead of making a new, empty database.
+
+### D-040 · A tamper-evident activity log
+18 Nov 2026 · M1, M9 · In force
+Every tool request, decision, approval and outcome is appended to a log in which each entry carries a hash of the one before, so an edited or removed entry is detected. The point the log has reached is also recorded outside the database, in the secret store, so that removing its newest entries, or putting back an older copy of the database, is detected too; the log then notes the loss in itself.
+Its limits are in [SECURITY.md](SECURITY.md).
+
+### D-041 · Pause is the kill switch
+18 Nov 2026 · M1 · In force
+Pausing stops running work and blocks every tool until resumed. It is in the sidebar, on Permissions and in the menu bar.
+
+### D-042 · Inputs are checked in the gateway, in one place
+20 Nov 2026 · M4 · In force
+The model is shown each tool's input shape, but the provider library is not asked to enforce it: what the model writes reaches the gateway as written, so one place checks it and logs what it refuses. A request the library cannot match to a tool, or cannot parse at all, is reported to the gateway too.
+Detail: the long text patterns in the shapes (for dates) are left out of what the model sees, because providers differ in which they accept.
+
+### D-043 · A tool may look its target up before the decision
+19 Nov 2026 · M3 · In force
+A tool can have a look-up step that runs before the rules decide, and only for actions that are not switched off or paused. It may read but must not change anything.
+Why: an approval then shows what is really there (the event's real title, time and guests) and not what the model says is there.
+
+### D-044 · A tool tied to an account is not offered while the account is not connected
+19 Nov 2026 · M3 · In force
+The calendar tools do not exist for the model until a calendar is connected.
+
+### D-045 · Unattended work can never approve its own changes
+18 Nov 2026 · M7 · In force
+A change wanted by a scheduled task is stored exactly as checked and not carried out. Approving it from the inbox runs that stored action without consulting the model again, after checking it against the permissions in force at that moment. One run can queue at most ten actions, and queued actions lapse after a week. There is no way to pre-approve a change for a scheduled task.
+
+### D-046 · If the core stops, it is started again, and nothing waiting is run
+18 Nov 2026 · M9 · In force
+At most three restarts a minute. Work in progress ends with the old core, and anything that was waiting for approval is not carried out.
+
+## Model providers and routing
+
+### D-047 · The Claude engine is stripped of everything but our tools
+18 Nov 2026 · M1 · In force
+The Claude Agent SDK is started with no built-in tools, no settings loaded from the Mac, no other tool servers, nothing saved between sessions, and a minimal environment. Our tools are the only ones it is offered.
+Why: nothing from your developer Claude Code setup can leak into the assistant.
+
+### D-048 · Claude sign-in uses the login already on the Mac, or a dedicated token
+18 Nov 2026 · M1, M9 · In force
+By default the app uses the Claude Code login already on this Mac. Settings can instead save a dedicated token (from `claude setup-token`), kept in the secret store and used with a configuration folder of its own.
+
+### D-049 · Requests are graded into four levels
+18 Nov 2026 · M5 · In force
+Quick, standard, complex, deep. Obvious requests are graded instantly by their shape; unclear ones by the quick model; if grading fails, the standard level is used. The Claude defaults are Haiku at low effort, Sonnet at medium, Opus at high, and Opus at extra-high. The chat box lets you pick a level, and each reply shows the model that actually answered, the effort and how it was chosen.
+
+### D-050 · On a subscription the deep level is Opus, not Fable
+18 Nov 2026 · M5 · In force
+On a Claude subscription, the Agent SDK answers a request for Fable 5.2 with Opus 5.5. The deep level therefore runs Opus at extra-high effort. With an API key the deep level can point at Fable (D-056).
+
+### D-051 · A request moves up a level only while it has changed nothing
+18 Nov 2026 · M5 · In force
+The model can hand a request up one level, and a run that hits its step limit moves up, at most twice.
+Why: moving up re-runs the request from the start, so it must not happen once something has been done.
+
+### D-052 · The keyed providers share one loop, on the AI SDK, fixed to exact versions
+20 Nov 2026 · M4 · In force
+Anthropic, OpenAI and Gemini by key all run through the Vercel AI SDK. Claude by key goes through the same library, not Anthropic's own SDK, so that all three share one loop.
+Why a library here but not for Google Calendar (D-058): three streaming formats with tool calls are not easy to speak directly, and they change.
+Safeguards: the libraries read addresses and keys from environment variables when given none, so both are always given outright; every request goes through a check that it is bound for the provider's own address; a redirect is an error; their telemetry and default error logging are off.
+
+### D-053 · No provider's built-in tools are ever switched on
+20 Nov 2026 · M4 · In force
+Web search, code execution and the like stay off. OpenAI is asked not to keep a copy of responses.
+
+### D-054 · One order of providers, and a model per level for each
+20 Nov 2026 · M4 · In force
+The first provider that is switched on, ready and allowed answers; the next takes over if it cannot.
+Instead of: the plan's ordered list of provider, model and effort for each level.
+Why: simpler to set and to explain.
+Costs: it cannot say "quick requests to one provider, deep ones to another".
+
+### D-055 · Model names for the keyed providers are read, not fixed
+20 Nov 2026 · M4 · In force
+Saving a key lists the provider's models and suggests a small, a middle and a large one by the shape of their names (for example `gpt-<n>-nano`, `-mini`, plain). A name that does not fit a known shape is not guessed at: the level is left empty, the provider shows as not ready, and you choose from the list in Settings. "Reset to defaults" asks the provider again.
+
+### D-056 · With an API key the deepest level can use Fable
+20 Nov 2026 · M4 · In force
+The suggestion for Anthropic by key puts Haiku, Sonnet, Opus and Fable on the four levels when the key offers them.
+
+### D-057 · You decide which providers may see calendar and file content
+20 Nov 2026 · M4 · In force
+"Calendar and file content" means what the calendar and file tools return. A provider you add starts switched off and set to No. A provider set to No is not offered those tools unless another provider that is allowed stands behind it, in which case asking for one hands the request over before anything is read. A conversation that already holds such content stays away from that provider.
+What it does not cover: your own messages, your todos, reminders, birthdays and what the assistant remembers about you go to whichever provider answers. If a memory was saved from something read in a file, it travels with the rest of memory.
+
+### D-058 · A reply changes hands only while nothing has been changed
+20 Nov 2026 · M4 · In force
+A reply moves to another provider, because the first failed or may not see what is needed, only before anything has been done, so no change is ever made twice.
+
+### D-059 · A second opinion from another provider is on by default
+20 Nov 2026 · M4 · In force
+Once two providers are ready, the independent check (D-030) comes from a different provider than the one proposing the action. It can be switched off under Permissions. It costs one small request to the other provider per risky action. If that provider cannot be reached, the proposing provider is asked instead. A provider that may not see calendar and file content is never shown those details by the check.
+
+### D-060 · A scheduled task chooses its provider before it starts
+20 Nov 2026 · M4 · In force
+A task allowed to read the calendar or files runs only on a provider that may see them, since nobody is there to hand over to part-way. Tasks follow the same order as chat, so putting a keyed provider first means the daily briefing is billed to it.
+
+Also recorded in M4: `system.status` reports as "engine" the provider that needs no key (the Claude subscription, or the scripted engine in tests). The packaged app's self-test uses it to confirm the scripted engine cannot be selected there.
+
+## Google Calendar
+
+### D-061 · Reading runs, changing asks, deleting always asks, inviting is separate
+19 Nov 2026 · M3 · In force
+Adding and changing events never emails anyone. Inviting is its own capability and its own tool, off by default, and asks every time. Deleting an event with guests removes it from their calendars without an email. Changing an event that other people are on, or that someone else created, is high risk.
+
+### D-062 · No Google libraries
+19 Nov 2026 · M3 · In force
+The core speaks to four Google addresses directly: the sign-in page, the token and revoke addresses, and the Calendar API. Requests never follow a redirect.
+Why: fewer dependencies, and it is easy to see that nothing else is contacted.
+Instead of: `@googleapis/calendar` and `google-auth-library`, named in the original plan.
+
+### D-063 · You sign in to Google in your own browser, with a sign-in client of your own
+19 Nov 2026 · M3 · In force
+The app never sees your Google password. The answer from Google is received at an address that exists only while a sign-in is under way, can be reached from this computer only, and acts on the one answer that carries a random value made for that attempt. The only address the app will ever open in your browser is Google's sign-in page.
+Consequence: a cloud host will need a different sign-in route, because the browser-to-this-computer step only works when the core runs on your machine.
+
+### D-064 · Access is narrower than planned, and chosen when connecting
+19 Nov 2026 · M3 · In force
+Read-only access asks for the list of calendars and their events (`calendar.calendarlist.readonly`, `calendar.events.readonly`); read-and-change swaps the second for `calendar.events`.
+Instead of: access following Permissions automatically. Google has to ask you again whenever access widens, so the choice is made when connecting.
+
+### D-065 · All event text is untrusted, your own events included
+19 Nov 2026 · M3 · In force
+The plan said "text written by other people". An event you created can still carry someone else's words (an "add to calendar" link, an event made from an email), so no event text is trusted.
+Costs: after the assistant has read the calendar, every change in that conversation asks, and "always allow" does not apply.
+
+### D-066 · Approvals show the event as Google has it, and a stale change is refused
+19 Nov 2026 · M3 · In force
+Before asking you, the app fetches the event from Google, so the approval shows its real title, time and guests. The change is sent with the event's version marker, so it fails if the event changed while the question was open.
+
+### D-067 · Smaller choices about events
+19 Nov 2026 · M3 · In force
+- Repeating events: the id from a listing refers to one occurrence, so changes and deletions apply to that occurrence. Changing a whole series is possible only with the series' own id and is high risk.
+- Birthday import depends on Google's wording. Google names these events "Ada Lovelace's birthday" in English; the name is taken by removing that ending. In other languages the full title is kept as the name. Your own birthday and anniversaries are skipped.
+- The Google sign-in client: the plan asked for the consent screen to be "In production" so the sign-in would not expire after seven days. Google now refuses to publish an External app without a homepage and privacy policy on a domain the owner controls. Its Personal mode does what was wanted (only the creating account can sign in, nothing expires, no warning page), but it is not offered to every account. [GOOGLE_SETUP.md](GOOGLE_SETUP.md) leads with Personal mode and keeps External-in-Testing, with a weekly reconnect, as the fallback. Your own connection, made on 20 Nov 2026, uses the fallback.
+
+## Background work
+
+### D-068 · Unattended tasks are switched per task, not in Permissions
+18 Nov 2026 · M7 · In force
+Each scheduled task has its own on/off switch and its own list of allowed capabilities in Automations, never wider than Permissions allows. A run is stopped after three minutes, is skipped instead of run late if it was missed by more than six hours, and does not run while the assistant is paused.
+
+### D-069 · Scheduled tasks are made only by you
+18 Nov 2026 · M7 · In force
+They are created and changed only on the Automations screen. The assistant has no tool for it, so nothing it reads can make it schedule work for itself.
+
+### D-070 · The daily briefing is on by default
+18 Nov 2026 · M7 · In force
+At 08:00, read-only, on the standard level. It makes one model request each morning while the app is running. Its time and its switch are under Automations.
+
+### D-071 · Repeat rules are handled in-house
+18 Nov 2026 · M7 · In force
+Repeating reminders use a small, strictly parsed subset of the calendar repeat rule format (FREQ, INTERVAL, BYDAY for weekly rules, UNTIL), and task schedules are "every day at" or "every week on". Anything outside the subset is refused instead of misread.
+Instead of: the `rrule`, `croner` and `luxon` libraries named in the plan.
+Why: fewer dependencies.
+Costs: times follow the computer's own time zone. A cloud-hosted core will need a stored time zone for you.
+
+### D-072 · Reminders and birthday notices are yours, not the agent acting
+18 Nov 2026 · M7 · In force
+They involve no model, so they keep working while the assistant is paused. Birthdays are announced a week ahead and on the day, once each, not before 8 in the morning, with an off switch. Nothing fires while the app is not running; missed reminders are announced when it next starts.
+
+### D-073 · Clicking a notification opens the screen it is about
+18 Nov 2026 · M7 · In force
+The snooze button on a reminder notification needs a properly signed build. Clicking the notification opens the Today screen, which has the snooze buttons.
+
+## Memory
+
+### D-074 · Memory is notes in the prompt, plus a lookup tool
+18 Nov 2026 · M8 · In force
+The most recently changed items (up to 60, about 4,000 characters) are placed in front of the model each turn; a tool reaches the rest. There is a cap of 200 items of at most 500 characters each. With "Memory: use" set to Ask, nothing is shown to the model unless it asks through the tool.
+The notes are shown inside a fence labelled as information, not instructions, and angle brackets in a note are replaced so no note can close the fence.
+
+### D-075 · The assistant can hide a memory; only you can erase one
+18 Nov 2026 · M8 · In force
+When the assistant "forgets" something it is only hidden, so it can be restored. Erasing for good is done by you on the Memory screen. The remembered text is never written to the activity log, and a resolved inbox item drops its stored input, so erasing leaves no copy.
+Not covered: if you told the assistant something in chat, your message stays in that conversation's stored history. Deleting conversations is not built yet.
+
+### D-076 · Saving after outside content has been read needs your approval
+18 Nov 2026 · M8 · In force
+The approval shows the exact text, and an item saved that way stays marked. A scheduled task can never add to memory without you.
+
+### D-077 · Secrets are refused by a word list
+18 Nov 2026 · M8 · In force
+Memory refuses text that mentions passwords, keys, tokens, PINs and the like. It is a safeguard against obvious mistakes, not a guarantee.
+
+## Desktop shell and packaging
+
+### D-078 · The window is treated as hostile
+18 Nov 2026 · M0, M9 · In force
+It shows model output and other untrusted text, so it runs sandboxed with no Node or Electron access. It can only send a request on the public list and listen for events, through one bridge, and a request is accepted only from the app's own top-level page. Its pages come from the app's own files under a strict content policy: scripts and styles only from those files, nothing inline, nothing from the network. It cannot navigate away, open windows or be granted camera, microphone or any other permission. What it stores does not survive a restart.
+Detail: while developing, the policy is looser so that hot reload works. The strict one is what ships and what the app tests assert.
+
+### D-079 · App settings are served by the app, not the core
+18 Nov 2026 · M9 · In force
+Start at login and the appearance belong to the Mac app, not to the assistant's logic. They travel over a separate, host-only list of requests that is as closed to the agent as the core's own.
+
+### D-080 · Protections are fixed into the installed app
+18 Nov 2026 · M9 · In force
+Fixed into the packaged binary: no run-as-Node, no `NODE_OPTIONS`, no `--inspect`, load only `app.asar`, validate its checksum, encrypted cookies, no extra privileges for `file://`. Chromium's own debugging switches are not covered by these, so the app checks for them at startup and exits. Electron's default menu, which offered reload, developer tools and links that open a browser, is replaced. The scripted test engine can be selected only in builds run from source.
+
+### D-081 · The build is signed ad hoc
+18 Nov 2026 · M9 · In force until a Developer ID certificate is installed
+There is no Developer ID certificate on this Mac, so the packaged app is signed for this Mac only, with the hardened runtime on.
+Costs: the Keychain treats each rebuild as a new app and asks for the login password once, and the entitlement that lets an app load libraries without a team identity has to stay on. Both go away with a Developer ID certificate, which would also allow notarisation.
+
+### D-082 · The Claude engine ships beside the code archive, untouched
+18 Nov 2026 · M9 · In force
+As `Resources/claude-engine/claude`, byte for byte as published and still carrying Anthropic's signature. It is 355 MB of the app's 610 MB.
+
+### D-083 · Only the SQLite library sits outside the checksummed archive
+18 Nov 2026 · M9 · In force
+A native library has to be a real file. Everything else that is bundled was moved to development dependencies so that only the SQLite driver is packaged as a module. Electron is fixed to an exact version.
+
+### D-084 · An installed build is checked from the outside
+18 Nov 2026 · M9 · In force
+Because it refuses a debugger, the test tools cannot drive it. `--self-test` runs a fixed list of checks inside the app against a throwaway data folder and a stand-in keychain, and `npm run package:verify` runs that under hostile conditions: test switches in the environment, debugger and sandbox switches, run-as-Node, `NODE_OPTIONS`, and a copy with altered code.
+
+### D-085 · Start at login, and how a login launch is recognised
+18 Nov 2026 · M9 · In force
+The switch is offered in the installed app only. macOS no longer tells an app it was started at login, so a launch within three minutes of the Mac starting, with the switch on, is treated as that one and stays in the menu bar.
+
+### D-086 · Development and installed copies keep their data apart
+18 Nov 2026 · M0, M9 · In force
+Runs from source use `PersonalAssistant-dev`; the installed app uses `PersonalAssistant`. One copy runs per data folder: a second launch hands over to the one already running.
+
+## The look
+
+### D-087 · Whiteboard in light mode, Chalkboard in dark
+20 Nov 2026 · In force
+You asked for the app to be "interesting and captivating" with "fonts like in excalidraw". Four directions were drawn: A Whiteboard, B Chalkboard, C Notebook, D Poster. You chose "A, with B for dark": ink outlines and pastel fills on a dotted canvas in light mode, chalk lines on a green board in dark mode, both with A's sidebar on the left. C and D were not chosen.
+The four drawings are on a private design canvas: https://claude.ai/artifact/FBbNTb5qshCQuZDt2mTYmT
+The wireframes in [PLAN.md](PLAN.md) still show how each screen is arranged, not how it looks.
+
+### D-088 · Lettering is Excalifont, with Comic Shanns for times, model names and code
+20 Nov 2026 · In force
+Both are the typefaces Excalidraw uses and both are bundled, with their licences (Open Font License 1.1 and MIT), which also travel beside the packaged app. Excalifont has one weight, so nothing is bold: emphasis comes from size, colour and a highlighter stroke. A test checks that both typefaces load from the app's own files.
+Costs: it needs about 17px to read comfortably, against 13px before, so each screen holds less and scrolls sooner.
+
+### D-089 · Everything visual is in one stylesheet
+20 Nov 2026 · In force
+The content policy forbids inline styles and remote files, and that was kept. Hand-drawn boxes are ordinary borders with uneven corners; hatching, the dotted canvas and the highlighter are gradients; ticks and arrows are small drawings, because the typeface has no such characters.
+
+### D-090 · Colour carries risk and state
+20 Nov 2026 · In force
+Approval cards are coloured by risk: low is plain, medium is yellow, high is red, in both looks. Risk levels on Permissions and outcomes in Activity are coloured tags. "Off" and "No" are drawn greyed, so what is switched off can be seen at a glance.
+
+### D-091 · You can choose the look yourself
+20 Nov 2026 · In force
+The app follows the macOS appearance unless one is chosen under Settings, App, Appearance (Match macOS, Whiteboard, Chalkboard). You asked for this switch ("Add the switch").
+How: the choice is the app's own setting (D-079), kept as `preferences.json` in the app's data folder (plain text: a preference, not a secret), and put on before the window opens so the other look never flashes. It is handed to Electron, and the page's light and dark styles answer to that, so the stylesheet needed no change.
+
+### D-092 · Every screen can be photographed in both looks
+20 Nov 2026 · In force
+`npm run screens` saves a picture of every screen, light and dark, from throwaway sample data, optionally at a given window size. The pictures go to `test-results/` and are not kept in the repository.
+
+## Process
+
+### D-093 · Commit as the work goes
+18 Nov 2026 · In force
+You wrote "Make sure the code base is committed." Every milestone and every working step is committed, with its checks passing.
+
+### D-094 · Push after each commit, straight to main, with checks on GitHub
+20 Nov 2026 · In force
+The repository is on a private GitHub repository. You chose to have each commit pushed once its checks pass, to keep committing straight to main without pull requests, and to have GitHub run the type check, unit tests, headless core check and a dependency audit on every push.
+Consequence: with no pull request to look over, the security review of a risky change happens before the commit.
+
+### D-095 · Decisions are kept in the repository
+20 Nov 2026 · In force
+You asked for the design decisions to be stored somewhere lasting. They are here, versioned beside the code they explain.
+Instead of: Claude's private memory folder, which lives on one Mac, outside the repository, and is for how you like the work done.
+
+### D-096 · The order the milestones were built in
+18 to 20 Nov 2026 · For the record
+M0, M1, M2, then M5 to M9, then M3, which needed a Google sign-in client, and last M4, which was built against stand-ins because no provider API keys were at hand. M10 is on hold (D-010).

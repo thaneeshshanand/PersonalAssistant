@@ -1,0 +1,111 @@
+# Security
+
+What the Personal Assistant defends against, what it guarantees, and where the guarantees stop. Security is the first requirement of this project, so this page is updated in the same commit as any change that touches it.
+
+The reasons behind each mechanism are in [DECISIONS.md](DECISIONS.md). How a request is checked, step by step, is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Who it defends against
+
+- **Text planted in what the assistant reads.** Anyone can put words on your calendar by sending an invitation, and a file in a shared folder can come from anywhere. Such text may try to give the assistant instructions. It is treated as data, and reading it makes the assistant ask before every later change.
+- **A model that misbehaves, or is talked into it.** No model can do anything by itself. It can only ask for one of the assistant's own narrow tools, and every request is checked against your permissions before it runs.
+- **A model provider seeing more than you meant it to.** You choose which providers are switched on and which of them may be sent what the assistant reads from your calendar and files.
+- **A hostile page in the window.** The window shows text written by models and by other people, so it is given nothing: no access to the computer, no network, and one narrow way to send requests.
+- **Other software reaching in.** The core listens on no network port. The one address that ever opens, for Google's answer during sign-in, exists only for that moment and can be reached from this computer only.
+- **Someone holding a copy of the data files.** The database is encrypted and the secrets file is ciphertext; the keys are held by the macOS login Keychain.
+- **Someone altering the installed app or starting it with debugging switched on.** The installed app refuses both, within the limits of how it is signed (see below).
+- **Someone editing the record afterwards.** The activity log shows when an entry was changed or removed.
+
+## Who it does not defend against
+
+- **Software already running as you on this Mac.** It can read your files without the assistant's help, and something able to run code as the app itself can rewrite both the activity log and the record that guards it.
+- **Your own approval.** An approval card shows exactly what will happen and how risky it is. If you approve something harmful, it happens.
+- **What a provider does with what it is sent.** Once a conversation goes to a model provider or a request goes to Google, their handling of it is theirs.
+- **Someone at your unlocked Mac.** The app has no lock of its own.
+
+## What is guaranteed
+
+Each of these is a property the code has today. Most are held in place by a test; [CLAUDE.md](../CLAUDE.md) lists the main rules beside the tests that guard them.
+
+
+### The assistant can only ask
+
+- The model has no built-in tools. It can only request the narrow tools the core defines, and each request is validated, checked against your permissions, and logged before anything runs.
+- The agent cannot change permissions, answer its own approval requests, or pause and resume itself; those are client-only actions.
+
+### Approvals
+
+- Changes beyond five in one request, any action under a capability set to "ask", replacing or moving a file, and any change made after reading a file's contents all need your approval.
+- "Always allow" covers one kind of action in one folder at its ordinary risk. It does not apply once a request has read outside content, and it is never offered for high-risk actions.
+- Any change that needs approval, or would run on a saved approval, first gets an independent check: a separate model call, shown only your request and the proposed action, judges whether one follows from the other. Its opinion appears on the approval card. It can make a decision stricter and never looser, and a failed or unreadable check counts as doubt.
+
+### Content from outside
+
+- Once a conversation has read a file, later changes in that conversation ask first, because the file's text may still be steering the model. A new chat starts clean.
+- Everything written on a calendar event is treated as outside content, because anyone can put text on your calendar by sending an invitation. It reaches the model fenced as data, and once it has been read, every change in that conversation asks first.
+
+### Files
+
+- File paths are resolved to where they really point before they are checked, so `..`, absolute paths and symbolic links cannot reach outside the folders you shared. Hidden files, key and password files, your Library, and this app's own data and code are off limits even inside a shared folder.
+- A folder path only ever comes from the macOS folder dialog. Neither the window nor the model can supply one.
+- The assistant writes documents only (`.md`, `.txt`, `.csv`, `.json` and similar), never scripts or programs, and never marks a file executable.
+
+### Memory
+
+- Memory is shown to the model as fenced notes labelled as information, not instructions, and a note cannot close the fence. Passwords, keys and similar secrets are refused.
+- Saving to memory after outside content has been read needs your approval, which shows the exact text; an item saved that way stays marked. A scheduled task can never add to memory without you.
+- When the assistant "forgets" something it is only hidden, so a mistaken or manipulated removal can be undone. Erasing for good is done by you on the Memory screen, and the remembered text is never written to the activity log, so no copy survives there.
+
+### Unattended work
+
+- Scheduled tasks are created and changed only in the Automations screen. The assistant has no tool for it, so nothing it reads can make it schedule work for itself.
+- A scheduled task may use only the capabilities ticked for it, and never more than Permissions allows. It is stopped after three minutes, does not run while the assistant is paused, and is skipped rather than run late if it was missed by more than six hours.
+- A change wanted by an unattended run is stored exactly as validated and not carried out. Approving it from the inbox runs that stored action without consulting the model again, after checking it against the permissions in force at that moment. One run can queue at most ten actions, and queued actions lapse after a week.
+
+### Model providers
+
+- Every model provider is held to the same rules, because the rules live below them: a provider's model can only ask the gateway for one of our tools. One scenario, hostile requests included, is run through each provider's wire format and must produce the same decisions and the same log.
+- No tool built into a provider (web search, code execution and the like) is ever switched on, and OpenAI is asked not to keep a copy of responses.
+- A provider's key is sent only to that provider's own address, in a header. Addresses and keys left in environment variables are ignored, a request to any other address is refused, and a redirect is treated as an error rather than followed.
+- A key can be saved, replaced or removed but never read back; the log records that it changed, not what it is. A key the provider does not accept is not stored.
+- A provider is sent calendar and file content only if you allowed it. One that is not allowed is refused the calendar and file tools before anything is looked up; the request is passed to the next provider that is allowed, or declined. A conversation that already holds such content stays away from that provider.
+- A reply moves to another provider (because the first failed, or may not see what is needed) only while nothing has been changed, so no change is ever made twice.
+- The independent check on a risky action can come from a different company's model than the one proposing it. It is never shown calendar or file details by a provider that may not see them.
+- A Claude token saved in Settings can be replaced or removed but never read back, and the log records that it changed, not what it is.
+
+### Google Calendar
+
+- Google sign-in happens in your own browser, on Google's page. The app never sees your Google password, asks only for calendar access (read-only unless you choose otherwise), and keeps what Google issues in the encrypted secret store, out of the model's sight and out of the log.
+- The address that receives Google's answer exists only while a sign-in is under way, can be reached from this computer only, and acts on the one answer that carries a random value made for that attempt.
+- Before asking you about a change to an event, the app fetches the event from Google itself, so the approval shows the real title, time and guests rather than what the model says they are. The change is refused if the event has been altered in the meantime.
+- Changing an event that other people are on, or that someone else created, is treated as high risk. Changes never email anyone; only inviting someone does, and that is a separate permission.
+- The only address the app will ever open in your browser is Google's sign-in page.
+
+### The record
+
+- The Activity log is hash-chained, so an edited or removed entry is detected by "Verify log". The point the log has reached is also recorded outside the database, so removing its newest entries, or putting back an older copy of the database, is detected too; the log then notes the loss in itself.
+
+### The app itself
+
+- The core runs in a separate process with a minimal environment and no network port.
+- If the core process ever stops unexpectedly it is started again (at most three times a minute). Work in progress ends with it, and anything that was waiting for approval is not run.
+- The window runs sandboxed with no Node access; it can only call the core's public API through one validated bridge.
+- The window cannot navigate away, open other windows, or make network requests to anything but the app's own files.
+- Pages may not contain inline scripts or styles; both come only from the app's own files.
+- The installed app has its protections fixed into the binary: it cannot be run as plain Node.js, takes no code from `NODE_OPTIONS`, accepts no debugger, and loads only its own code archive, whose checksum must match. It also refuses to start with switches that would open a debugging port, load an extension or weaken the sandbox.
+- The database is encrypted at rest; its key is generated on first start and kept in the Keychain.
+- Internal error details never cross a process boundary.
+
+## Known limits
+
+- **The build is signed for this Mac only.** There is no Developer ID certificate, so the app is signed ad hoc. The Keychain treats each rebuild as a new app and asks for your login password once, and the entitlement that lets an app load libraries without a team identity has to stay on.
+- **The SQLite library sits outside the checksummed code archive.** A native library has to be a real file. In an ad hoc build nothing stops a changed copy of it from loading; with a Developer ID signature, library validation would.
+- **What the log's guard record covers.** The point the log has reached is recorded outside the database. That catches entries removed from the end and an older database put back, as long as the secret store was not rewritten to match. Someone able to run code as the app itself can change both. The record is written up to 300 ms after an entry, so the last moments before a crash are not covered.
+- **Chromium's debugging switches are caught at startup, not at build time.** The switches fixed into the binary do not cover them, so the app checks for them when it starts and exits.
+- **Secret detection in memory is a word list.** Memory refuses text that mentions passwords, keys, tokens, PINs and the like. It guards against obvious mistakes, not against every way of writing a secret down.
+- **Erasing a memory does not erase the conversation it came from.** If you told the assistant something in chat, your message stays in that conversation's stored history until conversations can be deleted, which is not built yet.
+- **Some things go to whichever provider answers.** The switch for "calendar and file content" covers what the calendar and file tools return. Your own messages, your todos, reminders, birthdays and what the assistant remembers about you go to whichever provider answers. A memory saved from something read in a file travels with the rest of memory.
+- **Sharing a folder shares what is in it.** Hidden files, key and password files and protected locations are refused even inside a shared folder, by their names and places. An ordinary-looking file that happens to hold something private is readable once its folder is shared.
+- **The independent check is a model's opinion.** It can be wrong in either direction, which is why it can only make a decision stricter and never decides by itself.
+- **The window's content policy is looser while developing.** Hot reload needs inline scripts and a local connection. The strict policy is what the built app serves and what the app tests assert.
+- **Much of this has been tested against stand-ins.** What has not yet run against the real Google, real provider keys or a real installed launch is listed in [ROADMAP.md](ROADMAP.md).
+- **Build tools carry known advisories**, none in anything that ships. See [ROADMAP.md](ROADMAP.md).

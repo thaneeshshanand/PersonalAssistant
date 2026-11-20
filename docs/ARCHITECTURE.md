@@ -1,0 +1,114 @@
+# Architecture
+
+How the Personal Assistant is put together today. This describes what exists, checked against the code. The reasons are in [DECISIONS.md](DECISIONS.md), the guarantees in [SECURITY.md](SECURITY.md), and what is still open in [ROADMAP.md](ROADMAP.md).
+
+## The three packages
+
+| Package | What it is | Rule |
+|---|---|---|
+| `packages/protocol` | The contract: every request the core answers, every event it sends, and the shape of each, written as zod schemas. Also the plumbing that carries them. | No logic of its own. |
+| `packages/core` | The assistant: chat, routing, engines, the gateway, the rules, tools, stores, the scheduler, the database. | Never imports Electron or anything Mac-specific. |
+| `apps/desktop` | The Mac app: the window, the menu bar icon, and the Mac services behind the core's ports. | Holds no assistant logic. |
+
+## Three processes on the Mac
+
+```
+ Window                         Main process                      Core process
+ (sandboxed web page)           (Electron)                        (plain Node, no window)
+┌──────────────────────┐       ┌───────────────────────────┐     ┌───────────────────────────┐
+│ React screens        │       │ the doorway (ipc.ts)      │     │ createCore()              │
+│                      │ ◄───► │ window, menu bar icon     │ ◄─► │ chat, router, engines     │
+│ window.assistant     │       │ app settings              │     │ gateway, rules, tools     │
+│  .request(), .onEvent│       │ Keychain, folder dialog,  │     │ stores, scheduler         │
+│                      │       │ notifications, Trash      │     │ encrypted database        │
+└──────────────────────┘       └───────────────────────────┘     └───────────────────────────┘
+```
+
+- **The window** is a web page with no Node or Electron access. The only things it can do are send a named request and listen for events (`apps/desktop/src/preload/index.ts`).
+- **The main process** owns everything Mac-specific. It accepts a request only from the app's own top-level page and only if it names something on one of two lists: the core's public API, which it passes on, or the app's own settings, which it answers itself (`apps/desktop/src/main/ipc.ts`). It starts the core and starts it again if it stops (`core-process.ts`, `supervisor.ts`).
+- **The core process** is started with six environment variables and no network port. Its entry point (`apps/desktop/src/core-host/entry.ts`) backs the core's ports with calls to the main process: secrets, the folder dialog, notifications, the Trash, and opening Google's sign-in page. Those port calls are a third list, which only the core can use and the window cannot reach.
+
+The core also runs with no app at all: `npm run core:smoke` starts it in plain Node and talks to it, which is what makes a cloud host possible later.
+
+## How one chat message travels
+
+1. A screen calls `core.call('chat.send', …)` (`apps/desktop/src/renderer/src/lib/core.ts`). The request crosses the bridge to the main process, which checks where it came from and that `chat.send` is on the public list, then hands it to the core.
+2. The core checks the parameters against the contract (`packages/core/src/core.ts`) and starts a turn in `agent/chat.ts`. The last 20 messages of the conversation are replayed to the model.
+3. The router grades the request quick, standard, complex or deep (`agent/router.ts`). The provider registry lists who may answer, in your order, leaving out any provider that may not see what the conversation already holds (`agent/providers.ts`).
+4. The chosen engine is given the system prompt (`agent/prompts.ts`, with memory notes), the conversation, and the tools whose capability is switched on. It streams text back, which the core sends to the window as `chat.event`.
+5. When the model asks for a tool, the engine does not run it. It calls the gateway (`gateway/gateway.ts`), which goes through these steps in order:
+   1. An unknown tool is refused and logged.
+   2. The input is checked against the tool's strict shape. Anything extra or malformed is refused and logged.
+   3. If the tool touches the calendar or files and this provider may not see such content, it is refused before anything is looked up.
+   4. The tool may look its target up (for example, fetch the event about to be changed). Nothing is looked up for an action that is switched off or paused.
+   5. The request is described for the approval card and the log from its checked input. If it cannot be described, it is refused.
+   6. The rules decide allow, ask or deny (`security/policy.ts`) from: paused or not, the capability's state, whether the target is forbidden, the action's risk, what has happened in this turn, and whether a saved approval covers it. A scheduled task is also held to its own list of capabilities.
+   7. If the action changes something and is about to be asked about, or about to run on a saved approval, the independent check gives its opinion (`security/judge.ts`). It can only make the decision stricter.
+   8. The decision is written to the log.
+   9. Deny: the model is told no, and told not to look for another way. Ask, in a chat: an approval is requested and the core waits, five minutes at most (`security/approvals.ts`). Ask, in a scheduled task: the action is stored in the inbox and not carried out (`security/inbox.ts`).
+   10. After an approval the rules are applied once more, in case something changed while the question was open.
+   11. The tool runs. The outcome is logged. If what it returns can contain other people's text, it goes back to the model fenced and labelled as data, and the turn is marked as having read outside content.
+6. Events flow the other way: the core emits `approval.requested`, `data.changed` and the rest; the main process passes on only known events with valid contents; screens refresh themselves.
+
+A request can change hands part-way, to a more capable model or to another provider, but only while nothing has been changed (`agent/chat.ts`).
+
+## Where things live
+
+```
+packages/protocol/src/
+  api.ts          the public API, the events, and the app's own settings list
+  ports.ts        what the core may ask its host for
+  schemas.ts      shared shapes (capabilities, risk levels, todos, messages, ...)
+  rpc.ts, contract.ts   the plumbing
+
+packages/core/src/
+  core.ts         createCore(): builds everything and answers the public API
+  agent/          chat.ts (a turn), router.ts (levels), providers.ts (who answers),
+                  tasks.ts (scheduled tasks), prompts.ts
+  engines/        engine.ts (the interface), claude-subscription.ts, native.ts and
+                  vendors.ts (providers by key), fake.ts (scripted, for tests)
+  gateway/        gateway.ts (the one place tools run), tool.ts (what a tool declares)
+  security/       policy.ts (the rules), capabilities.ts (the fixed list), acl.ts,
+                  approvals.ts, rules.ts (saved approvals), judge.ts, inbox.ts,
+                  paths.ts (the path guard), audit.ts (the log)
+  tools/          todos, reminders, birthdays, files, memory, calendar
+  stores/         todos, reminders, birthdays, memory, folders
+  files/          file-service.ts (reading and writing within the path guard)
+  integrations/google/   oauth.ts, account.ts, calendar.ts, endpoints.ts
+  scheduler/      scheduler.ts, recurrence.ts (repeat rules), schedule.ts
+  db/             schema.ts, client.ts, migrate.ts, migrations.generated.ts
+  ports/          the interfaces the host fills in
+
+apps/desktop/src/
+  main/           index.ts (startup, window, menu bar), ipc.ts (the doorway),
+                  security.ts (content policy, navigation locks), origin.ts,
+                  core-process.ts, supervisor.ts, secrets.ts, host-settings.ts,
+                  appearance.ts, notifications.ts, startup-guard.ts, self-test.ts
+  core-host/      entry.ts (the core process's entry point)
+  preload/        index.ts (the bridge)
+  renderer/src/   App.tsx, sections.ts, pages/ (one per screen), components/,
+                  lib/ (the typed clients and small hooks), styles.css (all styling)
+```
+
+Tests sit beside each package: `packages/*/tests`, `apps/desktop/tests/unit` and `apps/desktop/tests/e2e`. The stand-ins for Google and for the keyed providers are `packages/core/tests/fake-google.ts` and `fake-providers.ts`.
+
+## The database
+
+One SQLite file, encrypted as a whole. Tables: `settings`, `capabilities`, `todos`, `reminders`, `birthdays`, `conversations`, `messages`, `audit_log`, `folder_access`, `approval_rules`, `scheduled_tasks`, `task_runs`, `pending_actions`, `sent_notices`, `memory_items`.
+
+They are defined in `packages/core/src/db/schema.ts`. After editing that file run `npm run db:generate`, which writes a migration and builds it into the code.
+
+Where the files are on disk is in the [README](../README.md#where-data-lives). The app also keeps `preferences.json` in its data folder, for the chosen look.
+
+## Where to add things
+
+| To add | Touch |
+|---|---|
+| A tool | A `defineTool` in `packages/core/src/tools/`, added to the list given to the gateway in `core.ts`. Follow the checklist in [CLAUDE.md](../CLAUDE.md). |
+| A capability | `CapabilityId` in `packages/protocol/src/schemas.ts` and its entry in `packages/core/src/security/capabilities.ts`. |
+| A request a screen can make | Its shape in `packages/protocol/src/api.ts` and its handler in `core.ts`. Remember that this list is everything a client can do, and that the agent can reach none of it. |
+| An app setting | `hostApi` in `packages/protocol/src/api.ts` and its handler in `apps/desktop/src/main/host-settings.ts`. |
+| Something Mac-specific the core needs | A port: the interface in `packages/core/src/ports`, its request in `packages/protocol/src/ports.ts`, the Mac side in `core-process.ts`, the wiring in `core-host/entry.ts`. |
+| A model provider reached by key | `packages/core/src/engines/vendors.ts` and `native.ts`, where it is built in `core.ts`, and its name on screen in `apps/desktop/src/renderer/src/lib/format.ts`. Then the stand-in (`packages/core/tests/fake-providers.ts`) and the conformance suite. |
+| A screen | `sections.ts`, a page in `pages/`, and `App.tsx`. Style it with the classes in `styles.css`. |
+| A table or column | `packages/core/src/db/schema.ts`, then `npm run db:generate`. |

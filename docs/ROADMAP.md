@@ -1,0 +1,53 @@
+# Roadmap
+
+What is open. Move an item out of this file when it is done, in the same commit as the work. Reasons for what was built are in [DECISIONS.md](DECISIONS.md).
+
+## Not yet proven
+
+These are built and tested, but against stand-ins or by tests only. Each is a place where the first real use is the first real test. Working through this list comes before adding features.
+
+1. **A real request to each keyed provider.** Anthropic, OpenAI and Gemini by API key have only run against a local server that speaks their wire formats. Nothing has run with a real key. The thing most likely to differ is how each provider accepts the tool descriptions.
+2. **Reading and changing real Google events.** Signing in worked against Google itself on 20 November 2026, with an External client in Testing. Listing, adding, changing, deleting and inviting have otherwise only run against a stand-in.
+3. **The first real launch of the installed app.** `npm run package:verify` checks the packaged app from the outside, always with a throwaway data folder and a stand-in keychain. The real Keychain, the menu bar icon and notifications in the installed app are not covered.
+4. **Start at login.** The switch calls the macOS login-item service, which has never been exercised, because doing so changes a system setting. It may behave differently for a build signed for this Mac only.
+5. **The snooze button on a reminder notification.** It needs a properly signed build. Whether it appears in the present build has not been checked.
+6. **A conversation on a dedicated Claude token.** Saving and removing a token are tested. A conversation that uses one is not, because that needs your token.
+7. **Regions that use a 12-hour clock.** The screens have only been looked at with 24-hour times.
+
+## Known issues
+
+- **Activity shows a waiting approval as "Blocked"** until it is answered.
+- **Build tools carry known advisories.** `npm audit` reports moderate issues in `minimatch`, used by electron-builder while packaging. Nothing that ships in the app is affected: `npm audit --omit=dev` is clean, and the checks on GitHub fail if that stops being true.
+- **One unit test failed once and could not be reproduced.** The test that makes 200 separate saves to check the memory limit failed once in a full run on 18 November 2026, and not again in over 100 further runs. Its message was not captured. A busy disk is the most likely cause; that is not confirmed. Test databases no longer wait for the disk, and that test has a longer time limit.
+
+## On hold
+
+**M10, the cloud host.** Held on 20 November 2026. What it will involve:
+
+- `apps/server`: the same core behind HTTPS and a WebSocket, with a strong single-user login, in a container whose outbound traffic is limited to the model providers and Google.
+- API keys for every provider. The Claude subscription stays a Mac-only option.
+- SQLite on a persistent volume to begin with; the stores keep a move to another database open.
+- The scheduler runs on the server, so reminders and briefings fire while the Mac is asleep. Notifications and approval requests have to be pushed to your devices.
+- The workspace becomes a folder on the server. A cloud assistant cannot see folders on your Mac unless the desktop app later acts as a bridge.
+- A stored time zone for you, because times currently follow the computer's own (D-071).
+- A different Google sign-in route, because the present one sends Google's answer to this computer (D-063).
+
+## Not built
+
+From the original plan, checked against the code on 20 November 2026:
+
+- **Onboarding.** The plan had a first-run sequence: connect Claude, choose a workspace, connect Google, add other providers, review permissions. Today each is done on its own screen.
+- **Quick capture from the menu bar.** The plan had a popover with a capture box and today's events and todos. The menu bar icon offers Open, Pause and Quit.
+- **Rate limits on the assistant's actions.** The plan listed them beside the bulk threshold and size limits. The threshold, the size limits, the step limit and the inbox limits exist; a rate limit does not.
+- **Adding and editing todos and birthdays on their screens.** Todos can be ticked off and birthdays imported from Google there; adding and editing go through the assistant.
+
+Found during the build:
+
+- **Deleting conversations.** Until it exists, something you told the assistant in chat stays in that conversation's stored history even after the matching memory is erased (D-075).
+- **A Developer ID signature and notarisation.** Would let the app run on another Mac, stop the Keychain asking after each rebuild, and let macOS refuse a changed copy of the SQLite library (D-081, D-083).
+- **A provider per level.** The routing cannot say "quick requests to one provider, deep ones to another" (D-054).
+- **Keeping Electron current.** Its updates carry browser security fixes. It is fixed to an exact version, so updating is a deliberate step: check for a new stable release about once a month.
+
+## Ideas
+
+(Yours to fill in.)

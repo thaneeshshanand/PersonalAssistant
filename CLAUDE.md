@@ -1,0 +1,70 @@
+# Personal Assistant: rules for working here
+
+A security-first personal assistant for the Mac: todos, reminders, birthdays, Google Calendar and files in one workspace folder. The logic is a headless core (`packages/core`); the Mac app (`apps/desktop`) is one client of it; `packages/protocol` is the contract between them. Security is the first requirement, ahead of features and convenience.
+
+## Read before changing things
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it is built, how a request is checked, where to add things.
+- [docs/SECURITY.md](docs/SECURITY.md): what is defended, what is guaranteed, the known limits.
+- [docs/DECISIONS.md](docs/DECISIONS.md): why. If something looks odd, look for its entry before changing it.
+- [docs/ROADMAP.md](docs/ROADMAP.md): what is not yet proven, not built, or on hold. M10 (cloud host) is on hold.
+- [docs/PLAN.md](docs/PLAN.md) is the original plan, frozen. Do not update it and do not trust it over the others.
+
+## Rules that must hold
+
+Each rule is beside the test that fails when it is broken. Core tests are in `packages/core/tests`, app tests in `apps/desktop/tests/e2e/launch.test.ts`. Never weaken or delete one of these tests to get a change through.
+
+| Rule | Guard |
+|---|---|
+| The core and protocol never import Electron or anything Mac-specific. Platform needs go through a port. | `core.test.ts`: "imports nothing from Electron in core or protocol" |
+| Every tool request goes through the gateway. An engine never runs anything, and every provider gets the same decisions. | `conformance.test.ts`; `gateway.test.ts` |
+| A model is offered our tools and nothing else. No provider's built-in tools are switched on. | `native.test.ts`: "offers the model our tools only…". The Claude engine's settings (`tools: []`, `settingSources: []`, `strictMcpConfig`, `persistSession: false`) are **by review** and `npm run core:live`. |
+| The agent cannot reach its own controls: permissions, approvals, pause, folder sharing, scheduled tasks, settings, erasing memory. These are client requests, never tools. | `agent.test.ts`: "cannot widen its own permissions or approve its own request"; `background.test.ts`: "cannot be created, changed or approved by the model"; `memory.test.ts`: "gives the model no way to erase or rewrite memory…" |
+| Tool input is checked in the gateway against a strict shape. Unknown tools and extra fields are refused and logged. | `gateway.test.ts`: validation; `agent.test.ts`: "cannot smuggle extra fields…" |
+| The rules are one pure function. Doubt means ask, silence means no, and a failed check never loosens anything. | `policy.test.ts`: "holds for all inputs"; `gateway.test.ts`: "treats an unanswered approval as a refusal"; `judge.test.ts` |
+| Text from files, the calendar or anyone but the user is data: fenced, never obeyed, and it makes later changes ask. | `gateway.test.ts`: "fences the content…"; `judge.test.ts`; `files.test.ts`; `google.test.ts` |
+| An approval is drawn from the checked request, never from model prose, and is re-checked after it is given. | `gateway.test.ts`: "re-checks permissions after approval…"; `google.test.ts`: "shows the real event…" |
+| File paths are judged by where they really point. A folder path comes only from the macOS dialog. | `paths.test.ts`; `files.test.ts`: "cannot be steered to a protected folder…" |
+| Unattended work can never approve its own changes; they wait in the inbox. | `gateway.test.ts`: "never lets an unattended run obtain approval"; `background.test.ts` |
+| Secrets are write-only for clients and never reach a model, the log or this repository. | `providers.test.ts`: "a key is checked, stored and never handed back"; `core.test.ts`: claude sign-in; app test: "keeps every host port closed to the page" |
+| A provider's key goes only to that provider's own address. Environment variables are ignored and redirects are errors. | `native.test.ts`: "ignores addresses and keys left in the environment"; "refuses to follow a redirect…" |
+| Calendar and file content goes only to providers the user allowed. | `providers.test.ts`: "calendar and file content" |
+| The window has no Node access, no network and no inline scripts or styles, and cannot navigate away. All styling is classes in `styles.css`. | app tests: "desktop shell" and "navigation lock" |
+| Internal error details never cross a process boundary or reach the model. | `rpc.test.ts`: "never sends internal error details over the wire"; `gateway.test.ts`: failures |
+| The activity log shows tampering; remembered text never enters it. | `audit.test.ts`; `memory.test.ts` |
+| The installed app refuses debuggers, altered code and test switches. | `npm run package:verify` |
+
+## Adding a power
+
+For a new tool, capability, provider, or anything that reaches outside the app:
+
+1. Name its capability, its effect (read, write, destructive, outward) and its ordinary risk. Say whether what it returns can hold other people's text.
+2. Make the approval describe the real target from checked input. Add a look-up step if the model's word is not enough.
+3. Add hostile cases to its tests: a planted instruction, a forbidden target, a switched-off capability, an unattended run.
+4. Add it to the conformance scenario, to the scripted engine (`packages/core/src/engines/fake.ts`) and to an app test.
+5. Update `docs/SECURITY.md`, and write the decision in `docs/DECISIONS.md`.
+
+## Before every commit
+
+```bash
+npm run typecheck && npm test && npm run test:e2e
+```
+
+Chain with `&&`, never `;`, so a failure stops the commit. For anything visual also run `npm run screens` (and `npm run screens -- 880x560` for the smallest window) and look at both looks in `test-results/`. For packaging also run `npm run package && npm run package:verify`. The other commands are in the README.
+
+## How the work goes
+
+- **Commit as you go and push.** Commit each working step, then `git push origin main`. Work goes straight to main; there are no pull requests. GitHub runs the type check, unit tests, headless core check and a dependency audit on every push.
+- **Plan first near the boundary.** For the gateway, rules, paths, tools, engines, the main process, the bridge, or build settings: plan before writing, and run a security review before committing, since no pull request will catch it later.
+- **The reason goes in with the change.** A decision is written in `docs/DECISIONS.md` in the same commit. Entries are replaced, never deleted.
+- **Keep the documents true.** A feature: README. Structure: ARCHITECTURE. Anything security-relevant: SECURITY. A choice: DECISIONS. Work started or finished: ROADMAP.
+- **A dependency is a decision.** Adding one needs an entry. The provider libraries and Electron stay fixed to exact versions.
+- **Prove before extending.** Work down "Not yet proven" in the roadmap before adding features.
+- **Never touch real data.** Runs from source use `PersonalAssistant-dev`; tests use throwaway folders and stand-ins for Google and the providers. Nothing may read or write `~/Library/Application Support/PersonalAssistant`.
+- One copy of the app runs per data folder. If `npm run dev` says "Port 5173 is in use", an older copy is still running.
+
+## Conventions
+
+- Plain language in documents, comments and on screen. Comments say why, not what.
+- Tests are named as sentences that state what holds: "refuses a link to a file outside".
+- On screen: the typeface has one weight and no arrow or tick characters, so no bold and no such characters in text. Drawings are in `components/Sketch.tsx`.
