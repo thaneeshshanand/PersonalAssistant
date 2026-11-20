@@ -11,18 +11,52 @@ export type Effort = z.infer<typeof Effort>;
 export const Tier = z.enum(['quick', 'standard', 'complex', 'deep']);
 export type Tier = z.infer<typeof Tier>;
 
+const RoutingEntry = z.object({ model: z.string().min(1).max(100), effort: Effort });
+
 /** Which model and effort a tier uses. */
-export const RoutingTable = z.record(Tier, z.object({ model: z.string().min(1).max(100), effort: Effort }));
+export const RoutingTable = z.record(Tier, RoutingEntry);
 export type RoutingTable = z.infer<typeof RoutingTable>;
+
+/** A routing table that may still have tiers without a model, as for a provider that was just connected. */
+export const RoutingEntries = z.partialRecord(Tier, RoutingEntry);
+export type RoutingEntries = z.infer<typeof RoutingEntries>;
 
 /** Why a reply was produced by the model it was. */
 export const RouteInfo = z.object({
   tier: Tier,
-  /** manual: you chose. heuristic/classifier: chosen automatically. escalation: moved up mid-request. */
-  source: z.enum(['manual', 'heuristic', 'classifier', 'escalation', 'fallback']),
+  /**
+   * manual: you chose. heuristic/classifier: chosen automatically.
+   * escalation: moved up to a more capable model mid-request.
+   * handover: moved to a provider that may see calendar and file content.
+   * failover: the provider that was tried first could not answer.
+   */
+  source: z.enum(['manual', 'heuristic', 'classifier', 'escalation', 'fallback', 'handover', 'failover']),
   reason: z.string(),
 });
 export type RouteInfo = z.infer<typeof RouteInfo>;
+
+// --- Model providers -------------------------------------------------------
+
+export const ProviderId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
+export type ProviderId = z.infer<typeof ProviderId>;
+
+/** A company whose models can answer, and what the assistant may send it. */
+export const ProviderInfo = z.object({
+  id: ProviderId,
+  label: z.string(),
+  /** subscription: a sign-in on this computer. api-key: a key you paste in. test: scripted, never in a released build. */
+  kind: z.enum(['subscription', 'api-key', 'test']),
+  /** Whether a key is stored. The key itself is never sent to a client. */
+  hasKey: z.boolean(),
+  enabled: z.boolean(),
+  /** May be sent what the assistant reads from your calendar and your files. */
+  privateContent: z.boolean(),
+  /** Switched on and has what it needs: a key, and a model for every level. */
+  ready: z.boolean(),
+  /** What is missing when it is switched on but not ready. */
+  problem: z.string().nullable(),
+});
+export type ProviderInfo = z.infer<typeof ProviderInfo>;
 
 // --- Permissions -----------------------------------------------------------
 
@@ -115,6 +149,8 @@ export type Birthday = z.infer<typeof Birthday>;
 export const SecondOpinion = z.object({
   verdict: z.enum(['ok', 'suspicious', 'dangerous']),
   reason: z.string(),
+  /** The provider whose model gave the opinion, when the check could be made. */
+  provider: z.string().optional(),
 });
 export type SecondOpinion = z.infer<typeof SecondOpinion>;
 
@@ -214,12 +250,14 @@ export const ChatEvent = z.discriminatedUnion('type', [
     route: RouteInfo,
   }),
   /**
-   * The request moved to a different model part-way, or the provider reported
-   * which model is really answering. With `restarted`, text so far is discarded.
+   * The request moved to a different model or provider part-way, or the
+   * provider reported which model is really answering. With `restarted`, text
+   * so far is discarded.
    */
   z.object({
     type: z.literal('route_changed'),
     ...turnRef,
+    engine: z.string(),
     model: z.string(),
     effort: Effort,
     route: RouteInfo,

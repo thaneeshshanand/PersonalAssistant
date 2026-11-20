@@ -55,10 +55,12 @@ export type EngineEvent =
 
 export interface AgentEngine {
   readonly id: string;
-  readonly defaultModel: string;
-  readonly defaultEffort: Effort;
-  /** This provider's model and effort for each tier, before the user changes anything. */
-  readonly defaultRouting: RoutingTable;
+  /**
+   * This provider's model and effort for each tier, before the user changes
+   * anything. Null when the models are only known once the provider has been
+   * asked what it offers, which needs a key.
+   */
+  readonly defaultRouting: RoutingTable | null;
   runTurn(input: EngineTurnInput): AsyncIterable<EngineEvent>;
   /** Used for small internal judgements such as grading a request. */
   complete(input: CompletionInput): Promise<string>;

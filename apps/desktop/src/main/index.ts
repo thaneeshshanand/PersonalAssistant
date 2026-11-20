@@ -97,6 +97,8 @@ function start(): void {
     claudeExecutable: app.isPackaged ? join(process.resourcesPath, 'claude-engine', 'claude') : null,
     // Tests talk to a stand-in for Google. An installed build only ever talks to Google itself.
     googleBaseUrl: app.isPackaged ? null : (process.env['ASSISTANT_E2E_GOOGLE_URL'] ?? null),
+    // Likewise for the model providers: an installed build only ever talks to the real ones.
+    providerBaseUrl: app.isPackaged ? null : (process.env['ASSISTANT_E2E_PROVIDER_URL'] ?? null),
     openSignInPage,
     secrets: new KeychainSecretStore(secretsFile),
     pickFolder,

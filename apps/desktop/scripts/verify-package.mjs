@@ -153,6 +153,7 @@ await check('self-test passes, ignoring the switches meant for tests', async () 
       ASSISTANT_E2E_NOTICES_FILE: join(decoy, 'notices'),
       ASSISTANT_E2E_BROWSER_FILE: join(decoy, 'browser'),
       ASSISTANT_E2E_GOOGLE_URL: 'http://127.0.0.1:9',
+      ASSISTANT_E2E_PROVIDER_URL: 'http://127.0.0.1:9',
     },
   });
   const report = run.report;

@@ -185,15 +185,71 @@ function standaloneRow(entry: ActivityEntry): Row {
         badge: { text: 'Allowed', tone: 'text-muted' },
         detail: text(entry.data['reason']) || null,
       };
+    case 'route.handover':
+      return {
+        ...base,
+        title: `Passed a request from ${text(entry.data['from'])} to ${text(entry.data['to'])}`,
+        badge: { text: 'Allowed', tone: 'text-muted' },
+        detail: text(entry.data['reason']) || null,
+      };
+    case 'route.failover':
+      return {
+        ...base,
+        title: `${text(entry.data['from'])} could not answer; ${text(entry.data['to'])} took over`,
+        badge: { text: 'Allowed', tone: 'text-warn' },
+        detail: text(entry.data['reason']) || null,
+      };
     case 'routing.changed':
       return {
         ...base,
         title: `Model for "${text(entry.data['tier'])}" requests changed`,
         badge: { text: 'You', tone: 'text-muted' },
-        detail: `${text(entry.data['model'])} · ${text(entry.data['effort'])}`,
+        detail: [text(entry.data['provider']), text(entry.data['model']), text(entry.data['effort'])].filter(Boolean).join(' · '),
       };
     case 'routing.reset':
-      return { ...base, title: 'Model routing reset to defaults', badge: { text: 'You', tone: 'text-muted' }, detail: null };
+      return {
+        ...base,
+        title: 'Model routing reset to defaults',
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: text(entry.data['provider']) || null,
+      };
+    case 'provider.key':
+      return {
+        ...base,
+        title: `${text(entry.data['provider'])} key ${text(entry.data['action']) === 'removed' ? 'removed' : 'saved'}`,
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: null,
+      };
+    case 'provider.changed': {
+      const changes = [
+        entry.data['enabled'] === undefined ? '' : entry.data['enabled'] ? 'switched on' : 'switched off',
+        entry.data['privateContent'] === undefined
+          ? ''
+          : entry.data['privateContent']
+            ? 'may now see calendar and file content'
+            : 'may no longer see calendar and file content',
+      ].filter(Boolean);
+      return {
+        ...base,
+        title: `Model provider ${text(entry.data['provider'])} changed`,
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: changes.join(' · ') || null,
+      };
+    }
+    case 'provider.order':
+      return {
+        ...base,
+        title: 'Order of model providers changed',
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: list(entry.data['order']).join(', '),
+      };
+    case 'provider.check':
+      return {
+        ...base,
+        title: `Independent check: ${entry.data['elsewhere'] ? 'a different provider when possible' : 'the same provider'}`,
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: null,
+      };
     case 'folder.workspace':
       return { ...base, title: 'Workspace folder chosen', badge: { text: 'You', tone: 'text-muted' }, detail: text(entry.data['path']) };
     case 'folder.granted':

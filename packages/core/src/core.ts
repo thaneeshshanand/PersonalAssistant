@@ -13,6 +13,7 @@ import {
   type SystemStatus,
 } from '@assistant/protocol';
 import { ChatService } from './agent/chat';
+import { providerKeyName, ProviderRefused, ProviderRegistry, type ProviderSpec } from './agent/providers';
 import { ModelRouter } from './agent/router';
 import { TaskService } from './agent/tasks';
 import { DATABASE_CIPHER, openDatabase } from './db/client';
@@ -21,6 +22,8 @@ import { migrate } from './db/migrate';
 import { migrations } from './db/migrations.generated';
 import { ClaudeSubscriptionEngine, type ClaudeAuth } from './engines/claude-subscription';
 import type { AgentEngine } from './engines/engine';
+import { NativeEngine } from './engines/native';
+import { ProviderProblem, VENDORS, type ApiVendor } from './engines/vendors';
 import { FileService } from './files/file-service';
 import { ToolGateway } from './gateway/gateway';
 import { ToolError } from './gateway/tool';
@@ -77,8 +80,14 @@ export interface CoreOptions {
   clock?: Clock;
   /** Receives events destined for clients. */
   emit?: CoreEventSink;
-  /** Defaults to the Claude subscription engine. Tests pass a scripted one. */
+  /** Takes the place of the Claude subscription engine. Tests pass a scripted one. */
   engine?: AgentEngine;
+  /** Further scripted engines, each offered as a provider of its own. For tests. */
+  extraEngines?: AgentEngine[];
+  /** Where the providers reached with a key are. Tests point these at a stand-in. */
+  providerEndpoints?: Partial<Record<ApiVendor, string>>;
+  /** How often a model request that fails at the start is tried again. Tests pass 0 to avoid the waits. */
+  providerRetries?: number;
   /** How long an approval request waits for an answer. */
   approvalTimeoutMs?: number;
   /** The host's folder chooser. Without one, no folder can be shared. */
@@ -235,9 +244,59 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       resolveAuth: () => resolveClaudeAuth(options.secrets, options.dataDir),
       onInternalError,
     });
-  const router = new ModelRouter(db, clock, engine, onInternalError);
-  // The independent check runs on the everyday model, whatever tier the request itself uses.
-  const judge = new RiskJudge(engine, () => router.table().standard, onInternalError);
+  // The fixed list of model providers. The first needs no key; the others are
+  // reached with a key the user saves, and are switched off until then.
+  const scripted = (id: string): boolean => id === 'fake' || id.startsWith('fake-');
+  const keyed = (vendor: ApiVendor, label: string): ProviderSpec => ({
+    id: vendor,
+    label,
+    kind: 'api-key',
+    vendor,
+    baseUrl: options.providerEndpoints?.[vendor],
+    engine: new NativeEngine({
+      id: vendor,
+      vendor,
+      baseUrl: options.providerEndpoints?.[vendor],
+      resolveKey: () => options.secrets.get(providerKeyName(vendor)),
+      fetch: options.fetch,
+      maxRetries: options.providerRetries,
+      onInternalError,
+    }),
+  });
+  const providers = new ProviderRegistry({
+    db,
+    clock,
+    secrets: options.secrets,
+    fetch: options.fetch ?? fetch,
+    changed: changed('providers'),
+    specs: [
+      scripted(engine.id)
+        ? { id: engine.id, label: 'Test engine', kind: 'test', engine }
+        : { id: engine.id, label: 'Claude (subscription)', kind: 'subscription', engine, knownModels: ['haiku', 'sonnet', 'opus'] },
+      ...(options.extraEngines ?? []).map((extra): ProviderSpec => ({
+        id: extra.id,
+        label: `Test engine ${extra.id.replace(/^fake-/, '')}`,
+        kind: 'test',
+        engine: extra,
+      })),
+      keyed('anthropic', `Claude (${VENDORS.anthropic.name} API key)`),
+      keyed('openai', VENDORS.openai.name),
+      keyed('google', VENDORS.google.name),
+    ],
+  });
+  await providers.load();
+  const router = new ModelRouter(onInternalError);
+  // The independent check runs on the everyday model, whatever tier the
+  // request itself uses. With the setting on, a provider other than the one
+  // proposing the action is asked first, and the proposer only if that fails.
+  const judge = new RiskJudge(({ actingProvider, needPrivate }) => {
+    const ready = providers.candidates({ needPrivate });
+    const acting = ready.find((candidate) => candidate.id === actingProvider);
+    const other = providers.checkElsewhere() ? ready.find((candidate) => candidate.id !== actingProvider) : undefined;
+    return [other, acting]
+      .filter((candidate) => candidate !== undefined)
+      .map((candidate) => ({ provider: candidate.id, engine: candidate.engine, model: candidate.table.standard.model }));
+  }, onInternalError);
 
   const inbox = new InboxStore(db, clock, changed('inbox'));
   const gateway = new ToolGateway({
@@ -262,7 +321,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const chat = new ChatService({
     db,
     clock,
-    engine,
+    providers,
     gateway,
     router,
     acl,
@@ -279,21 +338,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     startedAt,
     database: { encrypted: true, cipher: DATABASE_CIPHER, schemaVersion },
     runtime: { node: process.versions.node, platform: process.platform },
-    agent: {
-      engine: engine.id,
-      defaultModel: engine.defaultModel,
-      defaultEffort: engine.defaultEffort,
-      paused: acl.paused(),
-    },
+    agent: { engine: providers.builtIn(), paused: acl.paused() },
   });
 
   const notifier: Notifier = options.notifier ?? { show: async () => {} };
   const tasks = new TaskService({
     db,
     clock,
-    engine,
+    providers,
     gateway,
-    router,
     acl,
     audit,
     inbox,
@@ -331,6 +384,16 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       throw error;
     }
   };
+
+  /** Runs a change to the model providers, turning a refusal into an error the client can show. */
+  const providing = async <T>(action: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await action();
+    } catch (error) {
+      if (error instanceof ProviderRefused || error instanceof ProviderProblem) throw new RpcError('refused', error.message);
+      throw error;
+    }
+  };
   const startOfToday = (): Date => {
     const now = clock.now();
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -356,7 +419,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const handleRequest = createDispatcher(api, {
     'system.status': () => status(),
 
-    'chat.send': (params) => chat.send(params),
+    'chat.send': (params) => {
+      if (params.provider !== undefined && !providers.list().some((provider) => provider.id === params.provider)) {
+        throw new RpcError('not_found', 'That model provider does not exist.');
+      }
+      return chat.send(params);
+    },
     'chat.cancel': ({ turnId }) => {
       chat.cancel(turnId);
       return null;
@@ -643,16 +711,58 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return { paused };
     },
 
-    'routing.get': () => ({ table: router.table(), engine: engine.id }),
-    'routing.set': ({ tier, model, effort }) => {
-      const table = router.set(tier, model, effort);
-      audit.append({ kind: 'routing.changed', actor: 'user', data: { tier, model, effort } });
+    'providers.list': () => ({ providers: providers.list(), checkElsewhere: providers.checkElsewhere() }),
+    'providers.update': async ({ id, enabled, privateContent }) => {
+      const before = await providing(() => providers.info(id));
+      const after = await providing(() => providers.update(id, { enabled, privateContent }));
+      audit.append({
+        kind: 'provider.changed',
+        actor: 'user',
+        data: {
+          provider: after.label,
+          ...(enabled === undefined || before.enabled === enabled ? {} : { enabled }),
+          ...(privateContent === undefined || before.privateContent === privateContent ? {} : { privateContent }),
+        },
+      });
+      return after;
+    },
+    'providers.move': async ({ id, direction }) => {
+      const list = await providing(() => providers.move(id, direction));
+      audit.append({ kind: 'provider.order', actor: 'user', data: { order: list.map((provider) => provider.label) } });
+      return { providers: list };
+    },
+    // The log records that a key was saved or removed, never the key.
+    'providers.setKey': async ({ id, key }) => {
+      const info = await providing(() => providers.setKey(id, key));
+      audit.append({ kind: 'provider.key', actor: 'user', data: { provider: info.label, action: 'saved' } });
+      emit('data.changed', { kind: 'routing' });
+      return info;
+    },
+    'providers.clearKey': async ({ id }) => {
+      const info = await providing(() => providers.clearKey(id));
+      audit.append({ kind: 'provider.key', actor: 'user', data: { provider: info.label, action: 'removed' } });
+      return info;
+    },
+    'providers.models': async ({ id }) => ({ models: await providing(() => providers.models(id)) }),
+    'providers.setCheckElsewhere': ({ enabled }) => {
+      audit.append({ kind: 'provider.check', actor: 'user', data: { elsewhere: enabled } });
+      return { checkElsewhere: providers.setCheckElsewhere(enabled) };
+    },
+
+    'routing.get': async ({ provider }) => ({ provider, table: await providing(() => providers.entries(provider)) }),
+    'routing.set': async ({ provider, tier, model, effort }) => {
+      const table = await providing(() => providers.setRoute(provider, tier, model, effort));
+      audit.append({
+        kind: 'routing.changed',
+        actor: 'user',
+        data: { provider: providers.label(provider), tier, model, effort },
+      });
       emit('data.changed', { kind: 'routing' });
       return { table };
     },
-    'routing.reset': () => {
-      const table = router.reset();
-      audit.append({ kind: 'routing.reset', actor: 'user', data: {} });
+    'routing.reset': async ({ provider }) => {
+      const table = await providing(() => providers.resetRoutes(provider));
+      audit.append({ kind: 'routing.reset', actor: 'user', data: { provider: providers.label(provider) } });
       emit('data.changed', { kind: 'routing' });
       return { table };
     },

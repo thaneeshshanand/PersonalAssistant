@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { createSdkMcpServer, query, tool, type Options } from '@anthropic-ai/claude-agent-sdk';
-import type { Effort, RoutingTable } from '@assistant/protocol';
+import type { RoutingTable } from '@assistant/protocol';
 import type { AgentEngine, CompletionInput, EngineEvent, EngineTurnInput } from './engine';
 
 const SERVER_NAME = 'assistant';
@@ -38,8 +38,6 @@ export interface ClaudeSubscriptionOptions {
  */
 export class ClaudeSubscriptionEngine implements AgentEngine {
   readonly id = 'claude-subscription';
-  readonly defaultModel = 'sonnet';
-  readonly defaultEffort: Effort = 'medium';
   // The top tier stays on Opus with more effort: on a subscription, the SDK
   // answers a request for a higher model with Opus anyway.
   readonly defaultRouting: RoutingTable = {

@@ -141,6 +141,15 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
 
 const byId = new Map(CAPABILITIES.map((capability) => [capability.id, capability]));
 
+/**
+ * Whether using a capability brings calendar or file content into a
+ * conversation. Such content goes only to a model provider the user has
+ * allowed to see it.
+ */
+export function holdsPrivateContent(id: CapabilityId): boolean {
+  return id.startsWith('calendar.') || id.startsWith('files.');
+}
+
 export function capabilityInfo(id: CapabilityId): CapabilityInfo {
   const info = byId.get(id);
   if (!info) throw new Error(`Unknown capability "${id}"`);

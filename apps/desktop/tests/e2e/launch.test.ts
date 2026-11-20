@@ -11,6 +11,7 @@ import {
   startFakeGoogle,
   type FakeGoogle,
 } from '../../../../packages/core/tests/fake-google';
+import { KEYS, startFakeProviders, type FakeProviders } from '../../../../packages/core/tests/fake-providers';
 
 // Launches the built app for real, with the scripted test engine standing in
 // for a model. Run `npm run test:e2e`, which builds first.
@@ -42,6 +43,8 @@ let noticesFile: string;
 // the app notes the sign-in page it would have opened in the browser.
 let google: FakeGoogle;
 let browserFile: string;
+// A stand-in for the model providers that are reached with an API key.
+let providers: FakeProviders;
 /** Notifications the app would have shown, recorded instead of displayed. */
 const notices = (): Array<{ title: string; body: string; about: { kind: string } }> =>
   existsSync(noticesFile)
@@ -70,6 +73,7 @@ beforeAll(async () => {
   noticesFile = join(userData, 'notices.jsonl');
   browserFile = join(userData, 'browser-url.txt');
   google = await startFakeGoogle();
+  providers = await startFakeProviders();
   nextPick(join(home, 'workspace'));
   mkdirSync(shots, { recursive: true });
   app = await electron.launch({
@@ -86,6 +90,7 @@ beforeAll(async () => {
       ASSISTANT_E2E_TICK_MS: '300',
       ASSISTANT_E2E_GOOGLE_URL: google.url,
       ASSISTANT_E2E_BROWSER_FILE: browserFile,
+      ASSISTANT_E2E_PROVIDER_URL: providers.url,
     },
   });
   page = await app.firstWindow();
@@ -95,6 +100,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.close();
   await google?.close();
+  await providers?.close();
   rmSync(userData, { recursive: true, force: true });
   rmSync(join(home, '..'), { recursive: true, force: true });
 });
@@ -800,6 +806,161 @@ describe('settings', () => {
         })) as Reply,
     );
     expect(reply).toMatchObject({ ok: false, error: { code: 'refused' } });
+  });
+});
+
+describe('model providers', () => {
+  const secretsFile = (): string => readFileSync(join(userData, 'secrets.enc.json'), 'utf8');
+  const replies = () => page.locator('[data-testid="message"][data-role="assistant"]');
+  const keyRow = () => page.getByTestId('provider-key-openai');
+  const providerRow = () => page.getByTestId('provider-openai');
+  /** Sends a message and waits for the reply that follows it. */
+  const ask = async (text: string): Promise<{ text: string; route: string }> => {
+    await goTo('Chat');
+    await page.getByLabel('Message').waitFor();
+    const before = await replies().count();
+    await send(text);
+    await expect.poll(() => replies().count(), { timeout: 10_000 }).toBe(before + 1);
+    return {
+      text: await replies().last().getByTestId('message-text').innerText(),
+      route: await replies().last().getByTestId('message-route').innerText(),
+    };
+  };
+  const setSwitch = async (name: string, option: string): Promise<void> => {
+    const radio = providerRow().getByRole('radiogroup', { name }).getByRole('radio', { name: option });
+    await radio.click();
+    await expect.poll(() => radio.getAttribute('aria-checked')).toBe('true');
+  };
+
+  it('starts with the other providers switched off and allowed nothing private', async () => {
+    await goTo('Permissions');
+    const list = page.getByTestId('provider-list');
+    await list.waitFor();
+    expect(await list.getByRole('listitem').first().innerText()).toContain('Test engine');
+    expect(await providerRow().innerText()).toContain('No key saved');
+    const groups = providerRow().getByRole('radiogroup');
+    expect(await groups.nth(0).getByRole('radio', { name: 'Off' }).getAttribute('aria-checked')).toBe('true');
+    expect(await groups.nth(1).getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('true');
+    // With one provider there is nothing to choose in the chat box.
+    await goTo('Chat');
+    expect(await page.getByTestId('chat-provider').count()).toBe(0);
+  });
+
+  it('refuses a key the provider does not accept', async () => {
+    await goTo('Settings');
+    await keyRow().locator('input').fill('sk-this-is-not-the-key');
+    await keyRow().getByRole('button', { name: 'Save' }).click();
+    await keyRow().getByRole('alert').waitFor();
+    expect(await keyRow().getByRole('alert').innerText()).toBe('OpenAI did not accept that key.');
+    expect(await keyRow().getByTestId('provider-status').innerText()).toBe('Not connected.');
+  });
+
+  it('saves a key without showing it or storing it in the clear, and suggests models', async () => {
+    await goTo('Settings');
+    const field = keyRow().locator('input');
+    await field.fill(KEYS.openai);
+    await keyRow().getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => keyRow().getByTestId('provider-status').innerText()).toBe('Connected.');
+
+    expect(await field.inputValue()).toBe('');
+    expect(await page.content()).not.toContain(KEYS.openai);
+    expect(secretsFile()).not.toContain(KEYS.openai);
+    expect(JSON.parse(secretsFile())).toHaveProperty(['provider.openai.key']);
+
+    // Its models were read from the provider and one was suggested for each level.
+    await page.getByTestId('routing-provider').selectOption('openai');
+    await expect.poll(() => page.getByTestId('routing-table').getAttribute('data-provider')).toBe('openai');
+    await expect.poll(() => page.getByLabel('Quick model').inputValue()).toBe('gpt-5.5-nano');
+    expect(await page.getByLabel('Complex model').inputValue()).toBe('gpt-5.5');
+    await page.screenshot({ path: join(shots, 'm4-settings.png'), fullPage: true });
+
+    await goTo('Activity');
+    await page.getByText('OpenAI key saved').waitFor();
+    expect(await page.content()).not.toContain(KEYS.openai);
+  });
+
+  it('lets you choose who answers, and holds that provider to the same rules', async () => {
+    await goTo('Chat');
+    await page.getByRole('button', { name: 'New chat' }).click();
+    await page.getByTestId('chat-provider').selectOption('openai');
+    const hello = await ask('good morning to you');
+    expect(hello.text).toBe('[openai/gpt-5.5-mini] good morning to you');
+    expect(hello.route).toContain('OpenAI · gpt-5.5-mini · medium · standard');
+
+    const added = await ask('add todo from another provider');
+    expect(added.route).toContain('OpenAI · gpt-5.5-nano · low · quick');
+    await goTo('Todos');
+    await page.getByTestId('todo-list').getByRole('listitem').filter({ hasText: 'from another provider' }).waitFor();
+    await goTo('Activity');
+    const logged = page.getByTestId('activity-list').getByRole('listitem').filter({ hasText: 'from another provider' }).first();
+    await logged.waitFor();
+    expect(await logged.innerText()).toContain('OpenAI gpt-5.5-nano');
+  });
+
+  it('keeps file content from a provider until you allow it', async () => {
+    writeFileSync(join(home, 'workspace', 'door.md'), 'PRIVATE-NOTE-5521: the code is 4417');
+    // Asked for by name, OpenAI is not even offered the file tools, and is told why.
+    // The scripted model asks for one anyway; the request is refused and logged.
+    providers.reset();
+    const refused = await ask('read file door.md');
+    expect(refused.route).toContain('OpenAI');
+    expect(refused.text).not.toContain('PRIVATE-NOTE-5521');
+    const bodies = providers.requests.map((request) => request.body as { tools?: Array<{ name: string }> } | null);
+    const offered = bodies.find((body) => (body?.tools?.length ?? 0) > 0)?.tools?.map((tool) => tool.name) ?? [];
+    expect(offered).toContain('todo_add');
+    expect(offered).not.toContain('file_read');
+    expect(JSON.stringify(bodies)).toContain('OpenAI is not allowed to see calendar or file content');
+    expect(JSON.stringify(bodies)).not.toContain('PRIVATE-NOTE-5521');
+    await goTo('Activity');
+    const rejected = page.getByTestId('activity-list').getByRole('listitem').filter({ hasText: 'Tried to use "file_read"' }).first();
+    await rejected.waitFor();
+    expect(await rejected.innerText()).toContain('This provider may not see calendar or file content');
+
+    // Left on "any provider", the request is passed to one that may read it.
+    await goTo('Chat');
+    await page.getByTestId('chat-provider').selectOption('auto');
+    await goTo('Permissions');
+    // Up the order until it is tried first, at which point the button goes grey.
+    const earlier = providerRow().getByRole('button', { name: 'Try OpenAI earlier' });
+    for (let step = 0; step < 3 && (await earlier.isEnabled()); step++) {
+      const position = await page.getByTestId('provider-list').getByRole('listitem').allInnerTexts();
+      await earlier.click();
+      await expect
+        .poll(() => page.getByTestId('provider-list').getByRole('listitem').allInnerTexts())
+        .not.toEqual(position);
+    }
+    expect(await page.getByTestId('provider-list').getByRole('listitem').first().innerText()).toContain('OpenAI');
+    await goTo('Chat');
+    await page.getByRole('button', { name: 'New chat' }).click();
+    const passedOn = await ask('read file door.md');
+    expect(passedOn.text).toContain('PRIVATE-NOTE-5521');
+    expect(passedOn.route).toContain('Test engine');
+    expect(passedOn.route).toContain('handed over');
+    expect(JSON.stringify(providers.requests.map((request) => request.body))).not.toContain('PRIVATE-NOTE-5521');
+
+    // Allowed, it reads the file itself.
+    await goTo('Permissions');
+    await setSwitch('OpenAI: calendar and file content', 'Yes');
+    await page.screenshot({ path: join(shots, 'm4-permissions.png'), fullPage: true });
+    await goTo('Chat');
+    await page.getByRole('button', { name: 'New chat' }).click();
+    const allowed = await ask('read file door.md');
+    expect(allowed.route).toContain('OpenAI');
+    expect(allowed.text).toContain('PRIVATE-NOTE-5521');
+  });
+
+  it('goes back to the built-in provider when the key is removed', async () => {
+    await goTo('Settings');
+    await keyRow().getByRole('button', { name: 'Remove key' }).click();
+    await expect.poll(() => keyRow().getByTestId('provider-status').innerText()).toBe('Not connected.');
+    expect(JSON.parse(secretsFile())).not.toHaveProperty(['provider.openai.key']);
+
+    await goTo('Chat');
+    await page.getByRole('button', { name: 'New chat' }).click();
+    expect(await page.getByTestId('chat-provider').count()).toBe(0);
+    const reply = await ask('add todo back at home');
+    expect(reply.text).toBe('Added "back at home" to your list.');
+    expect(reply.route).toContain('Test engine');
   });
 });
 

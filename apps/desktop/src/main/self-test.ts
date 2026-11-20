@@ -100,6 +100,19 @@ export async function runSelfTest(options: SelfTestOptions): Promise<number> {
     };
   });
 
+  await check('other model providers are off and sent nothing private until a key is saved', async () => {
+    const { providers } = await core.call('providers.list', {});
+    const keyed = providers.filter((provider) => provider.kind === 'api-key');
+    const scripted = providers.filter((provider) => provider.kind === 'test');
+    return {
+      ok:
+        keyed.length === 3 &&
+        keyed.every((provider) => !provider.enabled && !provider.privateContent && !provider.hasKey) &&
+        (!app.isPackaged || scripted.length === 0),
+      detail: providers.map((provider) => `${provider.id}: ${provider.enabled ? 'on' : 'off'}`).join(', '),
+    };
+  });
+
   await check('database reads and writes', async () => {
     const added = await core.call('memory.add', { content: 'Self-test note', category: 'other' });
     const listed = (await core.call('memory.list', {})).items.some((item) => item.id === added.id);

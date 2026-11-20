@@ -4,7 +4,7 @@ import type { AclStore } from '../security/acl';
 import type { ApprovalBroker } from '../security/approvals';
 import type { AuditLog } from '../security/audit';
 import { MAX_PENDING_PER_RUN, type InboxStore, type StoredAction } from '../security/inbox';
-import { capabilityInfo } from '../security/capabilities';
+import { capabilityInfo, holdsPrivateContent } from '../security/capabilities';
 import type { RiskJudge } from '../security/judge';
 import { decide, type PolicyDecision } from '../security/policy';
 import type { RuleStore } from '../security/rules';
@@ -19,12 +19,19 @@ export interface TurnContext {
   /** What the user asked for in this turn, for the independent check. */
   userRequest: string;
   mode: 'interactive' | 'unattended';
+  /** The provider whose model is making the requests, and what it is called on screen. */
   engine: string;
+  engineLabel: string;
   model: string;
   effort: Effort;
+  /** Whether that provider may be sent calendar and file content. */
+  privateContent: boolean;
   signal: AbortSignal;
-  /** Mutable facts about the turn so far; the gateway is the only writer. */
-  state: { tainted: boolean; writes: number };
+  /**
+   * Mutable facts about the turn so far; the gateway is the only writer.
+   * `private` is set once calendar or file content has been asked for.
+   */
+  state: { tainted: boolean; writes: number; private: boolean };
   /**
    * Set when the turn is a scheduled task: the only capabilities it may use,
    * and where actions that need approval are left for the user.
@@ -74,15 +81,24 @@ export class ToolGateway {
 
   /**
    * Tools the model is told about: those whose capability is not switched off
-   * and, for a scheduled task, that the task is allowed to use.
+   * and, for a scheduled task, that the task is allowed to use. With
+   * `withoutPrivate`, calendar and file tools are left out, for a provider
+   * that may not see what they return.
    */
-  available(turn?: Pick<TurnContext, 'task'>): AnyTool[] {
+  available(turn?: Pick<TurnContext, 'task'>, options: { withoutPrivate?: boolean } = {}): AnyTool[] {
     return [...this.#tools.values()].filter(
       (tool) =>
         this.#deps.acl.state(tool.capability) !== 'off' &&
         tool.available?.() !== false &&
-        (turn?.task === undefined || turn.task.capabilities.has(tool.capability)),
+        (turn?.task === undefined || turn.task.capabilities.has(tool.capability)) &&
+        !(options.withoutPrivate === true && holdsPrivateContent(tool.capability)),
     );
+  }
+
+  /** Whether a tool reads or changes the calendar or files. False for a tool that does not exist. */
+  touchesPrivateContent(name: string): boolean {
+    const tool = this.#tools.get(name);
+    return tool !== undefined && holdsPrivateContent(tool.capability);
   }
 
   async execute(name: string, rawInput: unknown, turn: TurnContext): Promise<ToolResult> {
@@ -118,6 +134,27 @@ export class ToolGateway {
       return { ok: false, content: `Invalid input for ${name}: ${problems}` };
     }
     const input: unknown = parsed.data;
+
+    // Calendar and file content goes only to a provider the user has allowed
+    // to see it. This is checked before anything is looked up, so nothing
+    // private is fetched on behalf of a provider that may not have it.
+    if (holdsPrivateContent(tool.capability)) {
+      if (!turn.privateContent) {
+        audit.append({
+          kind: 'tool.rejected',
+          actor: 'agent',
+          ...ref,
+          data: { tool: name, reason: 'This provider may not see calendar or file content', ...context },
+        });
+        return {
+          ok: false,
+          content:
+            `Not available. ${turn.engineLabel} is not allowed to see calendar or file content. ` +
+            'The user can change this under Permissions, Model providers. Do not look for another way; tell the user.',
+        };
+      }
+      turn.state.private = true;
+    }
 
     const blocked = await this.#prepare(tool, input, turn.task?.capabilities);
     if (blocked !== null) {
@@ -168,6 +205,9 @@ export class ToolGateway {
         tool: name,
         description,
         tainted: turn.state.tainted,
+        provider: turn.engine,
+        // What the check is shown may itself come from the calendar or a file.
+        private: turn.state.private,
         signal: turn.signal,
       });
       if (opinion.verdict !== 'ok') {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ApprovalRequest } from '@assistant/protocol';
 import { core } from '../lib/core';
-import { riskLabel, riskTone } from '../lib/format';
+import { engineLabel, riskLabel, riskTone } from '../lib/format';
 
 /** What a separate model, shown only the request and the action, made of it. */
 export function SecondOpinionLine({ opinion }: { opinion: NonNullable<ApprovalRequest['secondOpinion']> }) {
@@ -15,6 +15,7 @@ export function SecondOpinionLine({ opinion }: { opinion: NonNullable<ApprovalRe
     <p className="mt-2" data-testid="second-opinion" data-verdict={opinion.verdict}>
       <span className={`font-medium ${view.tone}`}>{view.lead}</span>{' '}
       <span className="selectable text-muted">{opinion.reason}</span>
+      {opinion.provider && <span className="text-muted"> · checked by {engineLabel(opinion.provider)}</span>}
     </p>
   );
 }

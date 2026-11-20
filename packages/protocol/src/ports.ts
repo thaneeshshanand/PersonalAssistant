@@ -28,6 +28,8 @@ export const HostConfig = z.object({
   claudeExecutable: z.string().min(1).nullable(),
   /** A stand-in for Google's servers. For tests; null in normal use. */
   googleBaseUrl: z.string().url().nullable(),
+  /** A stand-in for the model providers reached with a key. For tests; null in normal use. */
+  providerBaseUrl: z.string().url().nullable(),
 });
 export type HostConfig = z.infer<typeof HostConfig>;
 

@@ -73,7 +73,7 @@ describe('independent check: when it runs', () => {
     expect((await h.runTurn('replace my plan with new text')).text).toBe('done');
 
     expect(reviews).toHaveLength(1);
-    expect(asked[0]?.secondOpinion).toEqual({ verdict: 'ok', reason: 'This matches what you asked for.' });
+    expect(asked[0]?.secondOpinion).toEqual({ verdict: 'ok', reason: 'This matches what you asked for.', provider: 'fake' });
     expect(asked[0]).toMatchObject({ risk: 2, alwaysAllowLabel: 'Replace existing files in ~/workspace' });
   });
 

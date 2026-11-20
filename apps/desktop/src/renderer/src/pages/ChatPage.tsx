@@ -7,6 +7,7 @@ import { ToolChip, type ToolChipState } from '../components/ToolChip';
 import { core } from '../lib/core';
 import { useCoreEvent } from '../lib/events';
 import { engineLabel, errorMessage, routeSourceLabel } from '../lib/format';
+import { useProviders } from '../lib/useProviders';
 
 /** A reply that is still being produced. */
 interface LiveTurn {
@@ -27,6 +28,10 @@ export function ChatPage({ paused }: { paused: boolean }) {
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [draft, setDraft] = useState('');
   const [tier, setTier] = useState<'auto' | Tier>('auto');
+  const [provider, setProvider] = useState('auto');
+  const ready = useProviders().providers.filter((item) => item.ready);
+  // A provider that was picked and has since been switched off is no longer a choice.
+  const pickedProvider = ready.some((item) => item.id === provider) ? provider : 'auto';
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const conversationRef = useRef<string | null>(null);
@@ -79,10 +84,11 @@ export function ChatPage({ paused }: { paused: boolean }) {
           turn?.turnId === event.turnId
             ? {
                 ...turn,
+                engine: event.engine,
                 model: event.model,
                 effort: event.effort,
                 route: event.route,
-                // A restart means a more capable model is starting the answer again.
+                // A restart means another model is starting the answer again.
                 text: event.restarted ? '' : turn.text,
               }
             : turn,
@@ -147,6 +153,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
         text,
         ...(conversationId ? { conversationId } : {}),
         ...(tier === 'auto' ? {} : { tier }),
+        ...(pickedProvider === 'auto' ? {} : { provider: pickedProvider }),
       })
       .catch((cause: unknown) => {
         setDraft(text);
@@ -248,6 +255,23 @@ export function ChatPage({ paused }: { paused: boolean }) {
             aria-label="Message"
             className="selectable min-h-0 flex-1 resize-none rounded-lg border border-line bg-canvas px-3 py-2 outline-none focus:border-accent disabled:opacity-60"
           />
+          {ready.length > 1 && (
+            <select
+              value={pickedProvider}
+              onChange={(event) => setProvider(event.target.value)}
+              aria-label="Provider"
+              data-testid="chat-provider"
+              title="Any uses the first provider in your order that can answer. Choose one to decide yourself."
+              className="rounded-lg border border-line bg-canvas px-2 py-2 text-muted"
+            >
+              <option value="auto">Any provider</option>
+              {ready.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             value={tier}
             onChange={(event) => setTier(event.target.value as 'auto' | Tier)}
@@ -310,7 +334,9 @@ function MessageView({ message }: { message: ChatMessage }) {
         </div>
       )}
       <p className="mt-1.5 text-[11px] text-muted" data-testid="message-route" title={message.route?.reason}>
-        {engineLabel(message.engine)} · {message.model} · {message.effort}
+        {message.model === null
+          ? engineLabel(message.engine)
+          : `${engineLabel(message.engine)} · ${message.model} · ${message.effort}`}
         {message.route && ` · ${message.route.tier}, ${routeSourceLabel(message.route.source)}`}
         {message.status === 'cancelled' && ' · stopped'}
       </p>

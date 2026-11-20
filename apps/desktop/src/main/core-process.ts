@@ -27,6 +27,8 @@ export interface CoreProcessOptions {
   claudeExecutable: string | null;
   /** A stand-in for Google's servers, for tests; null in normal use. */
   googleBaseUrl: string | null;
+  /** A stand-in for the model providers reached with a key, for tests; null in normal use. */
+  providerBaseUrl: string | null;
   /** Opens Google's sign-in page in the user's browser, after checking the address. */
   openSignInPage(url: string): Promise<void>;
   secrets: SecretStore;
@@ -79,6 +81,7 @@ export function startCore(options: CoreProcessOptions): CoreProcess {
         schedulerIntervalMs: options.schedulerIntervalMs,
         claudeExecutable: options.claudeExecutable,
         googleBaseUrl: options.googleBaseUrl,
+        providerBaseUrl: options.providerBaseUrl,
       }),
       'browser.open': async ({ url }) => {
         await options.openSignInPage(url);

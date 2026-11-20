@@ -12,10 +12,25 @@ export function riskTone(risk: number): string {
   return 'text-muted';
 }
 
+/** A short name for a model provider, for the line under a reply. */
 export function engineLabel(engine: string | null): string {
-  if (engine === 'claude-subscription') return 'Claude';
-  if (engine === 'fake') return 'Test engine';
-  return engine ?? 'Unknown';
+  switch (engine) {
+    case 'claude-subscription':
+      return 'Claude';
+    case 'anthropic':
+      return 'Claude (API)';
+    case 'openai':
+      return 'OpenAI';
+    case 'google':
+      return 'Gemini';
+    case 'fake':
+      return 'Test engine';
+    case null:
+    case '':
+      return 'No provider';
+    default:
+      return engine;
+  }
 }
 
 /** How a reply's model was chosen, in a few words. */
@@ -28,6 +43,10 @@ export function routeSourceLabel(source: string): string {
       return 'chosen automatically';
     case 'escalation':
       return 'moved up';
+    case 'handover':
+      return 'handed over';
+    case 'failover':
+      return 'took over';
     default:
       return 'default';
   }

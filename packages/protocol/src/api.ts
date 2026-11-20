@@ -22,8 +22,10 @@ import {
   MemoryCategory,
   MemoryItem,
   PendingAction,
+  ProviderId,
+  ProviderInfo,
   Reminder,
-  RoutingTable,
+  RoutingEntries,
   ScheduledTask,
   TaskRun,
   TaskSchedule,
@@ -63,9 +65,8 @@ export const SystemStatus = z.object({
     platform: z.string(),
   }),
   agent: z.object({
+    /** The provider that needs no key: the Claude subscription, or the scripted engine in tests. */
     engine: z.string(),
-    defaultModel: z.string(),
-    defaultEffort: Effort,
     paused: z.boolean(),
   }),
 });
@@ -81,6 +82,8 @@ export const api = {
         text: z.string().trim().min(1).max(8000),
         /** Pick the tier yourself instead of letting the router decide. */
         tier: Tier.optional(),
+        /** Have this provider answer, instead of the first one that can. */
+        provider: ProviderId.optional(),
         /** Override the model or effort outright, whatever the tier. */
         model: z.string().min(1).max(100).optional(),
         effort: Effort.optional(),
@@ -259,18 +262,70 @@ export const api = {
     result: z.object({ paused: z.boolean() }),
   },
 
-  'routing.get': { params: NoParams, result: z.object({ table: RoutingTable, engine: z.string() }) },
-  'routing.set': {
-    params: z.object({ tier: Tier, model: z.string().trim().min(1).max(100), effort: Effort }).strict(),
-    result: z.object({ table: RoutingTable }),
+  // Model providers are connected, switched and ordered only here. A key is
+  // write-only: it can be saved or removed but never read back, and the agent
+  // has no tool that reaches any of this.
+  'providers.list': {
+    params: NoParams,
+    result: z.object({
+      /** In the order they are tried. */
+      providers: z.array(ProviderInfo),
+      /** Whether the independent check on risky actions goes to a different provider when one is available. */
+      checkElsewhere: z.boolean(),
+    }),
   },
-  'routing.reset': { params: NoParams, result: z.object({ table: RoutingTable }) },
+  'providers.update': {
+    params: z.object({ id: ProviderId, enabled: z.boolean().optional(), privateContent: z.boolean().optional() }).strict(),
+    result: ProviderInfo,
+  },
+  /** Moves a provider one place earlier or later in the order they are tried. */
+  'providers.move': {
+    params: z.object({ id: ProviderId, direction: z.enum(['up', 'down']) }).strict(),
+    result: z.object({ providers: z.array(ProviderInfo) }),
+  },
+  /** Checks the key with the provider, stores it, and suggests a model for each level. */
+  'providers.setKey': {
+    params: z.object({ id: ProviderId, key: z.string().trim().min(8).max(400).regex(/^\S+$/) }).strict(),
+    result: ProviderInfo,
+  },
+  'providers.clearKey': { params: z.object({ id: ProviderId }).strict(), result: ProviderInfo },
+  /** The models the provider says this key can use, for choosing one by hand. */
+  'providers.models': {
+    params: z.object({ id: ProviderId }).strict(),
+    result: z.object({ models: z.array(z.string()) }),
+  },
+  'providers.setCheckElsewhere': {
+    params: z.object({ enabled: z.boolean() }).strict(),
+    result: z.object({ checkElsewhere: z.boolean() }),
+  },
+
+  'routing.get': {
+    params: z.object({ provider: ProviderId }).strict(),
+    result: z.object({ provider: ProviderId, table: RoutingEntries }),
+  },
+  'routing.set': {
+    params: z
+      .object({ provider: ProviderId, tier: Tier, model: z.string().trim().min(1).max(100), effort: Effort })
+      .strict(),
+    result: z.object({ table: RoutingEntries }),
+  },
+  /** Back to the provider's own defaults, or to a fresh suggestion from its model list. */
+  'routing.reset': {
+    params: z.object({ provider: ProviderId }).strict(),
+    result: z.object({ table: RoutingEntries }),
+  },
   'usage.summary': {
     params: z.object({ days: z.number().int().min(1).max(365).optional() }).strict(),
     result: z.object({
       days: z.number().int(),
       rows: z.array(
-        z.object({ tier: Tier.nullable(), model: z.string(), effort: Effort.nullable(), replies: z.number().int() }),
+        z.object({
+          engine: z.string().nullable(),
+          tier: Tier.nullable(),
+          model: z.string(),
+          effort: Effort.nullable(),
+          replies: z.number().int(),
+        }),
       ),
     }),
   },
@@ -330,6 +385,7 @@ export const events = {
       'memory',
       'google',
       'calendar',
+      'providers',
     ]),
   }),
   'agent.paused': z.object({ paused: z.boolean() }),

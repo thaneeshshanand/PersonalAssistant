@@ -42,21 +42,22 @@ export const agreeableCompletion: FakeCompletion = (input) =>
   isRiskCheck(input) ? '{"verdict":"ok","reason":"This matches what you asked for."}' : 'standard';
 
 export class FakeEngine implements AgentEngine {
-  readonly id = 'fake';
-  readonly defaultModel = 'fake-standard';
-  readonly defaultEffort: Effort = 'medium';
-  readonly defaultRouting: RoutingTable = {
-    quick: { model: 'fake-quick', effort: 'low' },
-    standard: { model: 'fake-standard', effort: 'medium' },
-    complex: { model: 'fake-complex', effort: 'high' },
-    deep: { model: 'fake-deep', effort: 'xhigh' },
-  };
+  readonly id: string;
+  readonly defaultRouting: RoutingTable;
   readonly #script: FakeScript;
   readonly #completion: FakeCompletion;
 
-  constructor(script: FakeScript = demoScript, completion: FakeCompletion = agreeableCompletion) {
+  /** A second scripted engine in one test is given its own id, which also prefixes its model names. */
+  constructor(script: FakeScript = demoScript, completion: FakeCompletion = agreeableCompletion, id = 'fake') {
     this.#script = script;
     this.#completion = completion;
+    this.id = id;
+    this.defaultRouting = {
+      quick: { model: `${id}-quick`, effort: 'low' },
+      standard: { model: `${id}-standard`, effort: 'medium' },
+      complex: { model: `${id}-complex`, effort: 'high' },
+      deep: { model: `${id}-deep`, effort: 'xhigh' },
+    };
   }
 
   async complete(input: CompletionInput): Promise<string> {

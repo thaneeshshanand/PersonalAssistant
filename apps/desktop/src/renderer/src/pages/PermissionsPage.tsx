@@ -1,9 +1,17 @@
 import { useState } from 'react';
-import type { ApprovalRule, Capability, CapabilityState, FolderAccess, FolderMode } from '@assistant/protocol';
+import type {
+  ApprovalRule,
+  Capability,
+  CapabilityState,
+  FolderAccess,
+  FolderMode,
+  ProviderInfo,
+} from '@assistant/protocol';
 import { core } from '../lib/core';
 import { errorMessage } from '../lib/format';
 import { useGoogle } from '../lib/useGoogle';
 import { useList } from '../lib/useList';
+import { useProviders } from '../lib/useProviders';
 
 const STATES: Array<{ value: CapabilityState; label: string; hint: string }> = [
   { value: 'off', label: 'Off', hint: 'Never allowed. The assistant is not even told this exists.' },
@@ -95,8 +103,154 @@ export function PermissionsPage({ paused }: { paused: boolean }) {
       ))}
 
       <FoldersSection onError={fail} clearError={() => setError(null)} />
+      <ModelProvidersSection onError={fail} clearError={() => setError(null)} />
       <ConnectedAccountsSection onError={fail} />
       <SavedApprovalsSection onError={fail} />
+    </div>
+  );
+}
+
+/**
+ * Which companies' models may answer, in what order, and what each may be
+ * sent. Everything typed into a chat goes to the provider that answers it, so
+ * each one is a switch here.
+ */
+function ModelProvidersSection(props: { onError: (cause: unknown) => void; clearError: () => void }) {
+  const { providers, checkElsewhere, error } = useProviders();
+  const run = (action: () => Promise<unknown>): void => {
+    props.clearError();
+    action().catch(props.onError);
+  };
+  const describe = (provider: ProviderInfo): string => {
+    if (provider.kind === 'subscription') return 'Your Claude subscription, signed in on this Mac.';
+    if (provider.kind === 'test') return 'A scripted stand-in for a model, used for testing.';
+    if (!provider.hasKey) return 'No key saved. Add one in Settings to use it.';
+    return provider.problem ?? 'Reached with the API key saved in Settings.';
+  };
+
+  return (
+    <section className="mt-6" aria-label="Model providers">
+      <h2 className="text-xs font-medium uppercase tracking-wide text-muted">Model providers</h2>
+      {error && (
+        <p className="mt-2 text-bad" role="alert">
+          {error}
+        </p>
+      )}
+      <ul className="mt-2 rounded-lg border border-line" data-testid="provider-list">
+        {providers.map((provider, index) => {
+          const usable = provider.kind !== 'api-key' || provider.hasKey;
+          return (
+            <li
+              key={provider.id}
+              className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0"
+              data-testid={`provider-${provider.id}`}
+            >
+              <div className="flex shrink-0 flex-col">
+                <button
+                  type="button"
+                  aria-label={`Try ${provider.label} earlier`}
+                  disabled={index === 0}
+                  onClick={() => run(() => core.call('providers.move', { id: provider.id, direction: 'up' }))}
+                  className="rounded px-1 leading-4 text-muted hover:bg-line/60 hover:text-ink disabled:opacity-30"
+                >
+                  ▲
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Try ${provider.label} later`}
+                  disabled={index === providers.length - 1}
+                  onClick={() => run(() => core.call('providers.move', { id: provider.id, direction: 'down' }))}
+                  className="rounded px-1 leading-4 text-muted hover:bg-line/60 hover:text-ink disabled:opacity-30"
+                >
+                  ▼
+                </button>
+              </div>
+              <div className="min-w-0 flex-1">
+                <p>{provider.label}</p>
+                <p className="mt-0.5 text-[11px] text-muted">{describe(provider)}</p>
+              </div>
+              <div className="flex shrink-0 flex-col items-end gap-1.5">
+                <TwoWaySwitch
+                  label={`${provider.label}: in use`}
+                  options={['Off', 'On']}
+                  value={provider.enabled}
+                  disabled={!usable}
+                  onChange={(enabled) => run(() => core.call('providers.update', { id: provider.id, enabled }))}
+                />
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-muted">Calendar and files</span>
+                  <TwoWaySwitch
+                    label={`${provider.label}: calendar and file content`}
+                    options={['No', 'Yes']}
+                    value={provider.privateContent}
+                    disabled={!usable}
+                    onChange={(privateContent) =>
+                      run(() => core.call('providers.update', { id: provider.id, privateContent }))
+                    }
+                  />
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <label className="mt-3 flex items-start gap-2.5">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={checkElsewhere}
+          onChange={(event) =>
+            run(() => core.call('providers.setCheckElsewhere', { enabled: event.target.checked }))
+          }
+        />
+        <span>
+          Have a different provider double-check risky actions
+          <span className="block text-[11px] text-muted">
+            When more than one provider is in use, the independent check on a risky action is made by a model from
+            a different company than the one proposing it. It is sent your request and a description of the action.
+          </span>
+        </span>
+      </label>
+      <p className="mt-2 text-[11px] text-muted">
+        Providers are tried from the top; the next one takes over if one cannot answer. Whatever you type goes to
+        the provider that answers. A provider set to No is never sent what the assistant reads from your calendar
+        or files: such a request is passed to the next provider that is allowed, or declined.
+      </p>
+    </section>
+  );
+}
+
+function TwoWaySwitch(props: {
+  label: string;
+  options: [off: string, on: string];
+  value: boolean;
+  disabled?: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={props.label}
+      className={`flex shrink-0 overflow-hidden rounded-md border border-line ${props.disabled ? 'opacity-40' : ''}`}
+    >
+      {[false, true].map((value) => {
+        const selected = props.value === value;
+        return (
+          <button
+            key={String(value)}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            disabled={props.disabled}
+            onClick={() => !selected && props.onChange(value)}
+            className={`px-2.5 py-0.5 text-[12px] ${
+              selected ? 'bg-accent font-medium text-white' : 'text-muted hover:bg-line/60 hover:text-ink'
+            }`}
+          >
+            {props.options[value ? 1 : 0]}
+          </button>
+        );
+      })}
     </div>
   );
 }

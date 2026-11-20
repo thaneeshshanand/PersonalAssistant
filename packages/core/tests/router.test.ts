@@ -110,12 +110,12 @@ describe('router: choosing a route', () => {
 describe('router: the routing table', () => {
   it('can be changed per tier, takes effect at once and can be reset', async () => {
     const h = await start();
-    await h.client.call('routing.set', { tier: 'quick', model: 'tiny', effort: 'medium' });
-    expect((await h.client.call('routing.get', {})).table.quick).toEqual({ model: 'tiny', effort: 'medium' });
+    await h.client.call('routing.set', { provider: 'fake', tier: 'quick', model: 'tiny', effort: 'medium' });
+    expect((await h.client.call('routing.get', { provider: 'fake' })).table.quick).toEqual({ model: 'tiny', effort: 'medium' });
     expect(routeOf(await h.runTurn('add milk to my list'))).toBe('quick:heuristic:tiny:medium');
 
-    await h.client.call('routing.reset', {});
-    expect((await h.client.call('routing.get', {})).table.quick).toEqual({ model: 'fake-quick', effort: 'low' });
+    await h.client.call('routing.reset', { provider: 'fake' });
+    expect((await h.client.call('routing.get', { provider: 'fake' })).table.quick).toEqual({ model: 'fake-quick', effort: 'low' });
   });
 
   it('reports how many replies each model produced', async () => {
@@ -125,8 +125,8 @@ describe('router: the routing table', () => {
     await h.runTurn('plan my week around my deadlines');
     const { rows } = await h.client.call('usage.summary', {});
     expect(rows).toEqual([
-      { tier: 'quick', model: 'fake-quick', effort: 'low', replies: 2 },
-      { tier: 'complex', model: 'fake-complex', effort: 'high', replies: 1 },
+      { engine: 'fake', tier: 'quick', model: 'fake-quick', effort: 'low', replies: 2 },
+      { engine: 'fake', tier: 'complex', model: 'fake-complex', effort: 'high', replies: 1 },
     ]);
   });
 });

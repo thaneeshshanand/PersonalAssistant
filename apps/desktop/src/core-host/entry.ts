@@ -51,6 +51,17 @@ async function main(): Promise<void> {
     ...(config.schedulerIntervalMs === null ? {} : { schedulerIntervalMs: config.schedulerIntervalMs }),
     ...(config.claudeExecutable === null ? {} : { claudeExecutable: config.claudeExecutable }),
     ...(config.googleBaseUrl === null ? {} : { googleEndpoints: endpointsAt(config.googleBaseUrl) }),
+    ...(config.providerBaseUrl === null
+      ? {}
+      : {
+          providerEndpoints: {
+            anthropic: `${config.providerBaseUrl}/anthropic/v1`,
+            openai: `${config.providerBaseUrl}/openai/v1`,
+            google: `${config.providerBaseUrl}/google/v1beta`,
+          },
+          // A stand-in answers at once or not at all; waiting to retry only slows the tests.
+          providerRetries: 0,
+        }),
     browser: {
       open: async (url) => {
         await host.call('browser.open', { url });

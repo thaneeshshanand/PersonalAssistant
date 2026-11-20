@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Effort, SecondOpinion } from '@assistant/protocol';
+import type { SecondOpinion } from '@assistant/protocol';
 import type { AgentEngine } from '../engines/engine';
 import type { ToolDescription } from '../gateway/tool';
 
@@ -18,8 +18,25 @@ export interface JudgeInput {
   description: ToolDescription;
   /** Whether content from outside sources has been read. */
   tainted: boolean;
+  /** The provider whose model wants to take the action. */
+  provider: string;
+  /** Whether calendar or file content is in play, which limits who may be asked. */
+  private: boolean;
   signal: AbortSignal;
 }
+
+/** A model that can be asked for an opinion. */
+export interface JudgeModel {
+  provider: string;
+  engine: AgentEngine;
+  model: string;
+}
+
+/**
+ * Who to ask, in order of preference. The first that gives a usable answer
+ * decides; the rest are there in case it cannot be reached.
+ */
+export type JudgePicker = (request: { actingProvider: string; needPrivate: boolean }) => JudgeModel[];
 
 /**
  * An independent second opinion on a risky action: does it plausibly follow
@@ -30,19 +47,17 @@ export interface JudgeInput {
  * content the assistant read, so that content cannot argue its case here. Its
  * answer can only make a decision stricter; if it fails or answers anything
  * unexpected, that counts as doubt.
+ *
+ * When more than one provider is connected, the opinion can come from a
+ * different company's model than the one that proposed the action, so that
+ * one model's blind spot is less likely to be shared by its reviewer.
  */
 export class RiskJudge {
-  readonly #engine: AgentEngine;
-  readonly #model: () => { model: string; effort: Effort };
+  readonly #pick: JudgePicker;
   readonly #onInternalError: (error: unknown, context: string) => void;
 
-  constructor(
-    engine: AgentEngine,
-    model: () => { model: string; effort: Effort },
-    onInternalError: (error: unknown, context: string) => void,
-  ) {
-    this.#engine = engine;
-    this.#model = model;
+  constructor(pick: JudgePicker, onInternalError: (error: unknown, context: string) => void) {
+    this.#pick = pick;
     this.#onInternalError = onInternalError;
   }
 
@@ -60,19 +75,25 @@ export class RiskJudge {
       `<outside_content_read>${input.tainted ? 'yes' : 'no'}</outside_content_read>`,
     ].join('\n');
 
-    try {
-      const answer = await this.#engine.complete({
-        systemPrompt: JUDGE_PROMPT,
-        prompt,
-        model: this.#model().model,
-        effort: 'low',
-        signal: AbortSignal.any([input.signal, AbortSignal.timeout(JUDGE_TIMEOUT_MS)]),
-      });
-      const json = answer.match(/\{[\s\S]*\}/)?.[0];
-      const parsed = json ? Verdict.safeParse(JSON.parse(json)) : null;
-      if (parsed?.success) return { verdict: parsed.data.verdict, reason: clip(parsed.data.reason, 200) };
-    } catch (error) {
-      if (!input.signal.aborted) this.#onInternalError(error, 'Risk judge failed');
+    const judges = this.#pick({ actingProvider: input.provider, needPrivate: input.private });
+    for (const judge of judges) {
+      if (input.signal.aborted) break;
+      try {
+        const answer = await judge.engine.complete({
+          systemPrompt: JUDGE_PROMPT,
+          prompt,
+          model: judge.model,
+          effort: 'low',
+          signal: AbortSignal.any([input.signal, AbortSignal.timeout(JUDGE_TIMEOUT_MS)]),
+        });
+        const json = answer.match(/\{[\s\S]*\}/)?.[0];
+        const parsed = json ? Verdict.safeParse(JSON.parse(json)) : null;
+        if (parsed?.success) {
+          return { verdict: parsed.data.verdict, reason: clip(parsed.data.reason, 200), provider: judge.provider };
+        }
+      } catch (error) {
+        if (!input.signal.aborted) this.#onInternalError(error, 'Risk judge failed');
+      }
     }
     return { verdict: 'suspicious', reason: 'The independent check could not be completed.' };
   }

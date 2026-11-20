@@ -11,17 +11,18 @@ import {
   type ToolCallRecord,
 } from '@assistant/protocol';
 import { schema, type Db } from '../db/drizzle';
-import type { AgentEngine, EngineTool } from '../engines/engine';
+import type { EngineTool } from '../engines/engine';
 import type { ToolGateway, TurnContext } from '../gateway/gateway';
 import type { Clock, Notifier } from '../ports';
 import { localDate, nextRun } from '../scheduler/schedule';
 import type { AclStore } from '../security/acl';
 import type { AuditLog } from '../security/audit';
+import { holdsPrivateContent } from '../security/capabilities';
 import type { InboxStore } from '../security/inbox';
 import type { MemoryStore } from '../stores/memory';
 import { promptContext } from './context';
 import { buildSystemPrompt, unattendedNote } from './prompts';
-import type { ModelRouter } from './router';
+import type { ProviderRegistry } from './providers';
 
 /** A scheduled run is stopped if it takes longer than this. */
 export const TASK_RUN_TIMEOUT_MS = 3 * 60_000;
@@ -49,9 +50,8 @@ export interface TaskInput {
 export interface TaskDeps {
   db: Db;
   clock: Clock;
-  engine: AgentEngine;
+  providers: ProviderRegistry;
   gateway: ToolGateway;
-  router: ModelRouter;
   acl: AclStore;
   audit: AuditLog;
   inbox: InboxStore;
@@ -228,9 +228,8 @@ export class TaskService {
 
   async #execute(row: TaskRow, runId: string): Promise<void> {
     if (this.#closed) return;
-    const { db, clock, engine, gateway, router, acl, audit, inbox, notifier } = this.#deps;
+    const { db, clock, providers, gateway, acl, audit, inbox, notifier } = this.#deps;
     const task = toTask(row);
-    const route = router.table()[task.tier];
     const controller = new AbortController();
     this.#controllers.add(controller);
     const signal = AbortSignal.any([
@@ -238,61 +237,96 @@ export class TaskService {
       AbortSignal.timeout(this.#deps.runTimeoutMs ?? TASK_RUN_TIMEOUT_MS),
     ]);
 
-    const toolCalls: ToolCallRecord[] = [];
-    const context: TurnContext = {
-      conversationId: `task:${task.id}`,
-      turnId: runId,
-      userRequest: task.prompt,
-      mode: 'unattended',
-      engine: engine.id,
-      model: route.model,
-      effort: route.effort,
-      signal,
-      state: { tainted: false, writes: 0 },
-      task: { id: task.id, runId, name: task.name, capabilities: new Set(task.capabilities) },
-      onToolStarted: () => {},
-      onToolFinished: (call) => toolCalls.push(call),
-    };
-    const tools: EngineTool[] = gateway.available(context).map((tool) => ({
-      name: tool.name,
-      description: tool.description,
-      input: tool.input,
-      readOnly: tool.effect === 'read',
-    }));
+    // A task that may read the calendar or files runs only on a provider that
+    // may see what it reads. With nobody watching there is no handing over
+    // part-way, so this is settled before the run starts.
+    const needPrivate = task.capabilities.some(holdsPrivateContent);
+    const candidates = providers.candidates({ needPrivate });
 
+    const toolCalls: ToolCallRecord[] = [];
+    const state = { tainted: false, writes: 0, private: false };
     let output = '';
     let status: TaskRun['status'] = 'complete';
     let answeredBy: string | null = null;
+    let route: { model: string; effort: Effort } | null = null;
+    let contextRef = `task:${task.id}`;
+
+    if (candidates.length === 0) {
+      status = 'error';
+      output = providers.whyNone({ needPrivate });
+    }
+
     try {
-      const events = engine.runTurn({
-        systemPrompt:
-          buildSystemPrompt(
-            promptContext(
-              { clock, acl, memory: this.#deps.memory, promptNotes: this.#deps.promptNotes },
-              context.task?.capabilities,
-            ),
-          ) +
-          unattendedNote(task.name),
-        history: [],
-        userMessage: task.prompt,
-        model: route.model,
-        effort: route.effort,
-        tools,
-        executeTool: (name, input) => gateway.execute(name, input, context),
-        signal,
-      });
-      for await (const event of events) {
-        if (event.type === 'text_delta') output += event.text;
-        else if (event.type === 'model_resolved') answeredBy = event.model;
-        else if (event.reason === 'error') {
-          status = 'error';
-          output = output || (event.error ?? 'The task could not be completed.');
-        } else if (event.reason === 'cancelled') {
-          status = 'error';
-          output = output || (controller.signal.aborted ? 'Stopped because the assistant was paused.' : 'Stopped: the task took too long.');
-        } else if (event.reason === 'turn_limit') {
-          output = `${output}\n\nStopped: the task needed too many steps.`.trim();
+      for (const [index, candidate] of candidates.entries()) {
+        route = candidate.table[task.tier];
+        const context: TurnContext = {
+          conversationId: `task:${task.id}`,
+          turnId: runId,
+          userRequest: task.prompt,
+          mode: 'unattended',
+          engine: candidate.id,
+          engineLabel: candidate.label,
+          model: route.model,
+          effort: route.effort,
+          privateContent: candidate.privateContent,
+          signal,
+          state,
+          task: { id: task.id, runId, name: task.name, capabilities: new Set(task.capabilities) },
+          onToolStarted: () => {},
+          onToolFinished: (call) => toolCalls.push(call),
+        };
+        contextRef = context.conversationId;
+        const tools: EngineTool[] = gateway.available(context).map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          input: tool.input,
+          readOnly: tool.effect === 'read',
+        }));
+
+        output = '';
+        status = 'complete';
+        answeredBy = null;
+        let failed = false;
+        const events = candidate.engine.runTurn({
+          systemPrompt:
+            buildSystemPrompt(
+              promptContext(
+                { clock, acl, memory: this.#deps.memory, promptNotes: this.#deps.promptNotes },
+                context.task?.capabilities,
+              ),
+            ) +
+            unattendedNote(task.name),
+          history: [],
+          userMessage: task.prompt,
+          model: route.model,
+          effort: route.effort,
+          tools,
+          executeTool: (name, input) => gateway.execute(name, input, context),
+          signal,
+        });
+        for await (const event of events) {
+          if (event.type === 'text_delta') output += event.text;
+          else if (event.type === 'model_resolved') answeredBy = event.model;
+          else if (event.reason === 'error') {
+            status = 'error';
+            failed = output === '' && toolCalls.length === 0;
+            output = output || (event.error ?? 'The task could not be completed.');
+          } else if (event.reason === 'cancelled') {
+            status = 'error';
+            output = output || (controller.signal.aborted ? 'Stopped because the assistant was paused.' : 'Stopped: the task took too long.');
+          } else if (event.reason === 'turn_limit') {
+            output = `${output}\n\nStopped: the task needed too many steps.`.trim();
+          }
         }
+        // A provider that failed before saying or doing anything is replaced by the next in line.
+        if (!failed || signal.aborted || index === candidates.length - 1) break;
+        audit.append({
+          kind: 'route.failover',
+          actor: 'system',
+          conversationId: context.conversationId,
+          turnId: runId,
+          data: { from: candidate.label, to: candidates[index + 1]!.label, reason: output },
+        });
       }
     } catch (error) {
       this.#deps.onInternalError(error, `Scheduled task "${task.name}" failed`);
@@ -311,8 +345,8 @@ export class TaskService {
         status,
         output,
         toolCalls: JSON.stringify(toolCalls),
-        model: answeredBy ?? route.model,
-        effort: route.effort,
+        model: answeredBy ?? route?.model ?? null,
+        effort: route?.effort ?? null,
       })
       .where(eq(schema.taskRuns.id, runId))
       .run();
@@ -322,7 +356,7 @@ export class TaskService {
     audit.append({
       kind: 'task.run',
       actor: 'system',
-      conversationId: context.conversationId,
+      conversationId: contextRef,
       turnId: runId,
       data: { task: task.name, status, queued },
     });
