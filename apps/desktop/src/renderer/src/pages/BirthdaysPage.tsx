@@ -36,7 +36,7 @@ export function BirthdaysPage() {
       empty={list.items.length === 0 && note === null ? 'No birthdays saved. Tell the assistant whose to remember.' : null}
       actions={
         google.status?.connected ? (
-          <button type="button" onClick={importFromGoogle} className="rounded-md border border-line px-2.5 py-1 hover:bg-line/50">
+          <button type="button" onClick={importFromGoogle} className="btn">
             Import from Google Calendar
           </button>
         ) : undefined
@@ -47,16 +47,16 @@ export function BirthdaysPage() {
           {note}
         </p>
       )}
-      <ul className={list.items.length === 0 ? 'hidden' : 'rounded-lg border border-line'} data-testid="birthday-list">
+      <ul className={list.items.length === 0 ? 'hidden' : 'sheet'} data-tone="rose" data-testid="birthday-list">
         {list.items.map((birthday) => (
-          <li key={birthday.id} className="flex items-baseline gap-4 border-b border-line px-4 py-2.5 last:border-b-0">
+          <li key={birthday.id} className="row flex items-baseline gap-4">
             <div className="min-w-0 flex-1">
               <p className="selectable">{birthday.name}</p>
               {birthday.notes && <p className="selectable mt-0.5 text-muted">{birthday.notes}</p>}
             </div>
             <div className="shrink-0 text-right">
               <p>{formatDay(birthday.nextOccurrence)}</p>
-              <p className="text-[11px] text-muted">
+              <p className="meta">
                 {describeDistance(birthday.daysUntil)}
                 {birthday.turning !== null && ` · turning ${birthday.turning}`}
               </p>

@@ -34,6 +34,12 @@ extraResources:
     to: claude-engine/claude
   - from: ../../node_modules/@anthropic-ai/claude-agent-sdk/LICENSE.md
     to: claude-engine/LICENSE.md
+  # The two typefaces are inside the code archive; their licences ask to be
+  # readable beside every copy.
+  - from: src/renderer/src/assets/fonts/Excalifont-OFL.txt
+    to: font-licenses/Excalifont-OFL.txt
+  - from: src/renderer/src/assets/fonts/ComicShanns-LICENSE.txt
+    to: font-licenses/ComicShanns-LICENSE.txt
 
 mac:
   target:

@@ -21,10 +21,10 @@ export function ProviderSettings() {
 
   return (
     <section className="mt-8" aria-labelledby="providers-heading">
-      <h2 id="providers-heading" className="text-xs font-medium uppercase tracking-wide text-muted">
+      <h2 id="providers-heading" className="section-title">
         Other model providers
       </h2>
-      <p className="mt-1 text-[11px] text-muted">
+      <p className="meta mt-1">
         The assistant can also use these with an API key, which each provider bills for separately. A key is
         checked with the provider, stored encrypted and never shown again. A new provider is not sent anything
         from your calendar or files until you allow it under Permissions, where you also set the order they are
@@ -35,7 +35,7 @@ export function ProviderSettings() {
           {error}
         </p>
       )}
-      <ul className="mt-2 rounded-lg border border-line" data-testid="provider-keys">
+      <ul className="sheet mt-2" data-testid="provider-keys">
         {keyed.map((provider) => (
           <ProviderKeyRow key={provider.id} provider={provider} />
         ))}
@@ -72,14 +72,14 @@ function ProviderKeyRow({ provider }: { provider: ProviderInfo }) {
         : 'Key saved. Switched off under Permissions.';
 
   return (
-    <li className="border-b border-line px-4 py-3 last:border-b-0" data-testid={`provider-key-${provider.id}`}>
+    <li className="row" data-testid={`provider-key-${provider.id}`}>
       <div className="flex items-baseline justify-between gap-4">
         <p>{provider.label}</p>
-        <p className={`text-[11px] ${provider.ready ? 'text-ok' : 'text-muted'}`} data-testid="provider-status">
+        <p className={`text-xs ${provider.ready ? 'text-ok' : 'text-muted'}`} data-testid="provider-status">
           {status}
         </p>
       </div>
-      <form onSubmit={save} className="mt-2 flex items-center gap-2" aria-label={`${provider.label} key`}>
+      <form onSubmit={save} className="mt-2 flex items-center gap-2.5" aria-label={`${provider.label} key`}>
         <input
           type="password"
           value={key}
@@ -88,12 +88,12 @@ function ProviderKeyRow({ provider }: { provider: ProviderInfo }) {
           spellCheck={false}
           placeholder={provider.hasKey ? 'Paste a new key to replace the saved one…' : 'Paste an API key…'}
           aria-label={`${provider.label} API key`}
-          className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-2.5 py-1.5 outline-none focus:border-accent"
+          className="field min-w-0 flex-1"
         />
         <button
           type="submit"
           disabled={busy || key.trim().length === 0}
-          className="rounded-md bg-accent px-3 py-1.5 font-medium text-white disabled:opacity-40"
+          className="btn btn-primary"
         >
           {busy ? 'Checking…' : 'Save'}
         </button>
@@ -102,13 +102,13 @@ function ProviderKeyRow({ provider }: { provider: ProviderInfo }) {
             type="button"
             disabled={busy}
             onClick={() => run(() => core.call('providers.clearKey', { id: provider.id }))}
-            className="rounded-md border border-line px-3 py-1.5 hover:bg-line/50 disabled:opacity-50"
+            className="btn"
           >
             Remove key
           </button>
         )}
       </form>
-      {!provider.hasKey && <p className="mt-1.5 text-[11px] text-muted">{WHERE[provider.id]}</p>}
+      {!provider.hasKey && <p className="meta mt-1.5">{WHERE[provider.id]}</p>}
       {error && (
         <p className="mt-2 text-bad" role="alert">
           {error}

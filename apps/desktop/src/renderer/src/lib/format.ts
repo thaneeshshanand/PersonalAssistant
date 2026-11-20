@@ -6,10 +6,11 @@ export function riskLabel(risk: number): 'Low risk' | 'Medium risk' | 'High risk
   return 'Low risk';
 }
 
-export function riskTone(risk: number): string {
-  if (risk >= 3) return 'text-bad';
-  if (risk === 2) return 'text-warn';
-  return 'text-muted';
+/** The same three levels as a word, which the stylesheet colours tags and approval cards by. */
+export function riskLevel(risk: number): 'low' | 'medium' | 'high' {
+  if (risk >= 3) return 'high';
+  if (risk === 2) return 'medium';
+  return 'low';
 }
 
 /** A short name for a model provider, for the line under a reply. */

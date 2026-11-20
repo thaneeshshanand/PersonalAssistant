@@ -1,6 +1,17 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { app, BrowserWindow, dialog, Menu, nativeImage, powerMonitor, shell, Tray, type Session } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  powerMonitor,
+  shell,
+  Tray,
+  type Session,
+} from 'electron';
 import { createHostHandler, openedAtLogin } from './host-settings';
 import { EVENT_CHANNEL, forwardEvent, registerIpc } from './ipc';
 import { installApplicationMenu } from './menu';
@@ -244,6 +255,15 @@ function showWindow(): void {
   if (uiSession) openWindow(true);
 }
 
+/**
+ * The colour of the page itself, so that nothing else shows through while the
+ * window is being resized: the whiteboard in light mode, the chalkboard in dark.
+ * These match --color-canvas in the renderer's stylesheet.
+ */
+function windowBackground(): string {
+  return nativeTheme.shouldUseDarkColors ? '#20302b' : '#fcfcfa';
+}
+
 /** Creates the app window. `visible` is false only for the self-test. */
 function openWindow(visible: boolean): BrowserWindow {
   const window = new BrowserWindow({
@@ -254,6 +274,7 @@ function openWindow(visible: boolean): BrowserWindow {
     show: false,
     title: 'Assistant',
     titleBarStyle: 'hiddenInset',
+    backgroundColor: windowBackground(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       session: uiSession!,
@@ -271,6 +292,10 @@ function openWindow(visible: boolean): BrowserWindow {
   mainWindow = window;
 
   if (visible) window.once('ready-to-show', () => window.show());
+  // Keep the colour behind the page in step when macOS switches between light and dark.
+  const followTheme = (): void => window.setBackgroundColor(windowBackground());
+  nativeTheme.on('updated', followTheme);
+  window.once('closed', () => nativeTheme.off('updated', followTheme));
   window.on('close', (event) => {
     // Closing the window hides it; Quit from the menu bar ends the app.
     if (!quitting) {

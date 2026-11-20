@@ -7,6 +7,7 @@ import type {
   FolderMode,
   ProviderInfo,
 } from '@assistant/protocol';
+import { Icon } from '../components/Sketch';
 import { core } from '../lib/core';
 import { errorMessage } from '../lib/format';
 import { useGoogle } from '../lib/useGoogle';
@@ -18,12 +19,6 @@ const STATES: Array<{ value: CapabilityState; label: string; hint: string }> = [
   { value: 'ask', label: 'Ask', hint: 'Asks you every time.' },
   { value: 'auto', label: 'Auto', hint: 'Low-risk actions run; riskier ones still ask.' },
 ];
-
-const RISK_TONE: Record<Capability['risk'], string> = {
-  low: 'text-muted',
-  medium: 'text-warn',
-  high: 'text-bad',
-};
 
 // A long wait: these calls return only when you close the system folder dialog.
 const DIALOG_TIMEOUT = { timeoutMs: 10 * 60_000 };
@@ -51,24 +46,22 @@ export function PermissionsPage({ paused }: { paused: boolean }) {
   };
 
   return (
-    <div className="mx-auto max-w-2xl px-10 py-8">
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="text-lg font-semibold">Permissions</h1>
+    <div className="page">
+      <div className="flex items-start justify-between gap-4">
+        <h1 className="page-title">Permissions</h1>
         <button
           type="button"
           onClick={() => void core.call('agent.setPaused', { paused: !paused }).catch(fail)}
-          className={`rounded-md border px-3 py-1.5 font-medium ${
-            paused ? 'border-warn text-warn' : 'border-line hover:bg-line/50'
-          }`}
+          className={`btn ${paused ? 'btn-primary' : ''}`}
         >
           {paused ? 'Resume assistant' : 'Pause assistant'}
         </button>
       </div>
-      <p className="mt-2 text-muted">
+      <p className="mt-3 text-muted">
         The assistant can do only what is switched on here. It cannot change these settings itself.
       </p>
       {paused && (
-        <p className="mt-3 rounded-md border border-warn/50 bg-warn/5 px-3 py-2 text-warn" role="status">
+        <p className="callout mt-4" role="status">
           The assistant is paused. Nothing below takes effect until you resume it.
         </p>
       )}
@@ -79,20 +72,20 @@ export function PermissionsPage({ paused }: { paused: boolean }) {
       )}
 
       {[...groups].map(([group, items]) => (
-        <section key={group} className="mt-6" aria-label={group}>
-          <h2 className="text-xs font-medium uppercase tracking-wide text-muted">{group}</h2>
-          <ul className="mt-2 rounded-lg border border-line">
+        <section key={group} className="mt-7" aria-label={group}>
+          <h2 className="section-title">{group}</h2>
+          <ul className="sheet mt-2">
             {items.map((capability) => (
               <li
                 key={capability.id}
-                className="flex items-center gap-4 border-b border-line px-4 py-3 last:border-b-0"
+                className="row flex items-center gap-4"
                 data-testid={`capability-${capability.id}`}
               >
                 <div className="min-w-0 flex-1">
                   <p>{capability.label}</p>
-                  <p className="mt-0.5 text-[11px] text-muted">{capability.description}</p>
+                  <p className="meta">{capability.description}</p>
                 </div>
-                <span className={`w-14 shrink-0 text-[11px] ${RISK_TONE[capability.risk]}`}>
+                <span className="tag shrink-0" data-tone={capability.risk}>
                   {capability.risk} risk
                 </span>
                 <StateSwitch capability={capability} onChange={(state) => setState(capability, state)} />
@@ -129,20 +122,20 @@ function ModelProvidersSection(props: { onError: (cause: unknown) => void; clear
   };
 
   return (
-    <section className="mt-6" aria-label="Model providers">
-      <h2 className="text-xs font-medium uppercase tracking-wide text-muted">Model providers</h2>
+    <section className="mt-7" aria-label="Model providers">
+      <h2 className="section-title">Model providers</h2>
       {error && (
         <p className="mt-2 text-bad" role="alert">
           {error}
         </p>
       )}
-      <ul className="mt-2 rounded-lg border border-line" data-testid="provider-list">
+      <ul className="sheet mt-2" data-testid="provider-list">
         {providers.map((provider, index) => {
           const usable = provider.kind !== 'api-key' || provider.hasKey;
           return (
             <li
               key={provider.id}
-              className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0"
+              className="row flex items-center gap-3"
               data-testid={`provider-${provider.id}`}
             >
               <div className="flex shrink-0 flex-col">
@@ -151,23 +144,23 @@ function ModelProvidersSection(props: { onError: (cause: unknown) => void; clear
                   aria-label={`Try ${provider.label} earlier`}
                   disabled={index === 0}
                   onClick={() => run(() => core.call('providers.move', { id: provider.id, direction: 'up' }))}
-                  className="rounded px-1 leading-4 text-muted hover:bg-line/60 hover:text-ink disabled:opacity-30"
+                  className="btn-icon"
                 >
-                  ▲
+                  <Icon name="up" className="icon-sm icon-bold" />
                 </button>
                 <button
                   type="button"
                   aria-label={`Try ${provider.label} later`}
                   disabled={index === providers.length - 1}
                   onClick={() => run(() => core.call('providers.move', { id: provider.id, direction: 'down' }))}
-                  className="rounded px-1 leading-4 text-muted hover:bg-line/60 hover:text-ink disabled:opacity-30"
+                  className="btn-icon"
                 >
-                  ▼
+                  <Icon name="down" className="icon-sm icon-bold" />
                 </button>
               </div>
               <div className="min-w-0 flex-1">
                 <p>{provider.label}</p>
-                <p className="mt-0.5 text-[11px] text-muted">{describe(provider)}</p>
+                <p className="meta">{describe(provider)}</p>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1.5">
                 <TwoWaySwitch
@@ -178,7 +171,7 @@ function ModelProvidersSection(props: { onError: (cause: unknown) => void; clear
                   onChange={(enabled) => run(() => core.call('providers.update', { id: provider.id, enabled }))}
                 />
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-muted">Calendar and files</span>
+                  <span className="meta">Calendar and files</span>
                   <TwoWaySwitch
                     label={`${provider.label}: calendar and file content`}
                     options={['No', 'Yes']}
@@ -194,10 +187,10 @@ function ModelProvidersSection(props: { onError: (cause: unknown) => void; clear
           );
         })}
       </ul>
-      <label className="mt-3 flex items-start gap-2.5">
+      <label className="mt-4 flex items-start gap-3">
         <input
           type="checkbox"
-          className="mt-0.5"
+          className="mt-px"
           checked={checkElsewhere}
           onChange={(event) =>
             run(() => core.call('providers.setCheckElsewhere', { enabled: event.target.checked }))
@@ -205,13 +198,13 @@ function ModelProvidersSection(props: { onError: (cause: unknown) => void; clear
         />
         <span>
           Have a different provider double-check risky actions
-          <span className="block text-[11px] text-muted">
+          <span className="meta block">
             When more than one provider is in use, the independent check on a risky action is made by a model from
             a different company than the one proposing it. It is sent your request and a description of the action.
           </span>
         </span>
       </label>
-      <p className="mt-2 text-[11px] text-muted">
+      <p className="meta mt-3">
         Providers are tried from the top; the next one takes over if one cannot answer. Whatever you type goes to
         the provider that answers. A provider set to No is never sent what the assistant reads from your calendar
         or files: such a request is passed to the next provider that is allowed, or declined.
@@ -231,7 +224,7 @@ function TwoWaySwitch(props: {
     <div
       role="radiogroup"
       aria-label={props.label}
-      className={`flex shrink-0 overflow-hidden rounded-md border border-line ${props.disabled ? 'opacity-40' : ''}`}
+      className={`seg ${props.disabled ? 'opacity-40' : ''}`}
     >
       {[false, true].map((value) => {
         const selected = props.value === value;
@@ -242,10 +235,8 @@ function TwoWaySwitch(props: {
             role="radio"
             aria-checked={selected}
             disabled={props.disabled}
+            data-off={value ? undefined : ''}
             onClick={() => !selected && props.onChange(value)}
-            className={`px-2.5 py-0.5 text-[12px] ${
-              selected ? 'bg-accent font-medium text-white' : 'text-muted hover:bg-line/60 hover:text-ink'
-            }`}
           >
             {props.options[value ? 1 : 0]}
           </button>
@@ -260,12 +251,12 @@ function ConnectedAccountsSection({ onError }: { onError: (cause: unknown) => vo
   const google = useGoogle();
   const status = google.status;
   return (
-    <section className="mt-6" aria-label="Connected accounts">
-      <h2 className="text-xs font-medium uppercase tracking-wide text-muted">Connected accounts</h2>
-      <div className="mt-2 flex items-center gap-4 rounded-lg border border-line px-4 py-3" data-testid="connected-google">
+    <section className="mt-7" aria-label="Connected accounts">
+      <h2 className="section-title">Connected accounts</h2>
+      <div className="sheet mt-2 flex items-center gap-4" data-testid="connected-google">
         <div className="min-w-0 flex-1">
           <p>Google Calendar</p>
-          <p className="selectable mt-0.5 text-[11px] text-muted">
+          <p className="meta selectable">
             {status === null
               ? 'Checking…'
               : status.connected
@@ -277,7 +268,7 @@ function ConnectedAccountsSection({ onError }: { onError: (cause: unknown) => vo
           <button
             type="button"
             onClick={() => void core.call('google.disconnect', {}).catch(onError)}
-            className="rounded-md border border-line px-2.5 py-1 hover:bg-line/50"
+            className="btn btn-sm"
           >
             Disconnect
           </button>
@@ -292,7 +283,7 @@ function StateSwitch(props: { capability: Capability; onChange: (state: Capabili
     <div
       role="radiogroup"
       aria-label={`${props.capability.label}: permission`}
-      className="flex shrink-0 overflow-hidden rounded-md border border-line"
+      className="seg"
     >
       {STATES.map((option) => {
         const selected = props.capability.state === option.value;
@@ -303,10 +294,8 @@ function StateSwitch(props: { capability: Capability; onChange: (state: Capabili
             role="radio"
             aria-checked={selected}
             title={option.hint}
+            data-off={option.value === 'off' ? '' : undefined}
             onClick={() => !selected && props.onChange(option.value)}
-            className={`px-2.5 py-1 text-[12px] ${
-              selected ? 'bg-accent font-medium text-white' : 'text-muted hover:bg-line/60 hover:text-ink'
-            }`}
           >
             {option.label}
           </button>
@@ -336,13 +325,13 @@ function FoldersSection(props: { onError: (cause: unknown) => void; clearError: 
   };
 
   return (
-    <section className="mt-6" aria-label="Folders">
-      <h2 className="text-xs font-medium uppercase tracking-wide text-muted">Folders</h2>
-      <ul className="mt-2 rounded-lg border border-line" data-testid="folder-list">
-        <li className="flex items-center gap-4 border-b border-line px-4 py-3">
+    <section className="mt-7" aria-label="Folders">
+      <h2 className="section-title">Folders</h2>
+      <ul className="sheet mt-2" data-testid="folder-list">
+        <li className="row flex items-center gap-4">
           <div className="min-w-0 flex-1">
             <p>Workspace</p>
-            <p className="selectable mt-0.5 break-all text-[11px] text-muted">
+            <p className="meta selectable break-all">
               {state.workspace ? `${state.workspace.path} · read and change` : 'No workspace folder chosen yet.'}
             </p>
           </div>
@@ -350,16 +339,16 @@ function FoldersSection(props: { onError: (cause: unknown) => void; clearError: 
             type="button"
             disabled={busy}
             onClick={() => run(() => core.call('folders.chooseWorkspace', {}, DIALOG_TIMEOUT))}
-            className="shrink-0 rounded-md border border-line px-2.5 py-1 hover:bg-line/50 disabled:opacity-50"
+            className="btn btn-sm"
           >
             {state.workspace ? 'Change…' : 'Choose folder…'}
           </button>
         </li>
         {state.grants.map((grant) => (
-          <li key={grant.id} className="flex items-center gap-4 border-b border-line px-4 py-3">
+          <li key={grant.id} className="row flex items-center gap-4">
             <div className="min-w-0 flex-1">
               <p className="selectable break-all">{grant.path}</p>
-              <p className="mt-0.5 text-[11px] text-muted">
+              <p className="meta">
                 {grant.mode === 'read' ? 'read only' : 'read and change'} ·{' '}
                 {grant.expiresAt ? `until ${new Date(grant.expiresAt).toLocaleDateString()}` : 'until revoked'}
               </p>
@@ -367,19 +356,19 @@ function FoldersSection(props: { onError: (cause: unknown) => void; clearError: 
             <button
               type="button"
               onClick={() => run(() => core.call('folders.revoke', { id: grant.id }))}
-              className="shrink-0 rounded-md border border-line px-2.5 py-1 hover:bg-line/50"
+              className="btn btn-sm"
             >
               Revoke
             </button>
           </li>
         ))}
-        <li className="flex flex-wrap items-center gap-2 px-4 py-3">
+        <li className="row flex flex-wrap items-center gap-2.5">
           <span className="text-muted">Share another folder:</span>
           <select
             value={mode}
             onChange={(event) => setMode(event.target.value as FolderMode)}
             aria-label="Access"
-            className="rounded-md border border-line bg-canvas px-2 py-1"
+            className="field field-sm"
           >
             <option value="read">Read only</option>
             <option value="read-write">Read and change</option>
@@ -388,7 +377,7 @@ function FoldersSection(props: { onError: (cause: unknown) => void; clearError: 
             value={days}
             onChange={(event) => setDays(event.target.value as typeof days)}
             aria-label="Duration"
-            className="rounded-md border border-line bg-canvas px-2 py-1"
+            className="field field-sm"
           >
             <option value="7">for 7 days</option>
             <option value="30">for 30 days</option>
@@ -406,13 +395,13 @@ function FoldersSection(props: { onError: (cause: unknown) => void; clearError: 
                 ),
               )
             }
-            className="rounded-md border border-line px-2.5 py-1 hover:bg-line/50 disabled:opacity-50"
+            className="btn btn-sm"
           >
             Choose folder…
           </button>
         </li>
       </ul>
-      <p className="mt-2 text-[11px] text-muted">
+      <p className="meta mt-3">
         Hidden files, key and password files, your Library and this app's own data stay off limits inside any
         shared folder.
       </p>
@@ -423,19 +412,19 @@ function FoldersSection(props: { onError: (cause: unknown) => void; clearError: 
 function SavedApprovalsSection(props: { onError: (cause: unknown) => void }) {
   const rules = useList<ApprovalRule>('rules', async () => (await core.call('rules.list', {})).rules);
   return (
-    <section className="mt-6" aria-label="Saved approvals">
-      <h2 className="text-xs font-medium uppercase tracking-wide text-muted">Saved approvals</h2>
+    <section className="mt-7" aria-label="Saved approvals">
+      <h2 className="section-title">Saved approvals</h2>
       {rules.items.length === 0 ? (
         <p className="mt-2 text-muted">
           None. When an approval card offers "Always allow", choosing it adds an entry here.
         </p>
       ) : (
-        <ul className="mt-2 rounded-lg border border-line" data-testid="rule-list">
+        <ul className="sheet mt-2" data-testid="rule-list">
           {rules.items.map((rule) => (
-            <li key={rule.id} className="flex items-center gap-4 border-b border-line px-4 py-3 last:border-b-0">
+            <li key={rule.id} className="row flex items-center gap-4">
               <div className="min-w-0 flex-1">
                 <p className="selectable">{rule.label}</p>
-                <p className="mt-0.5 text-[11px] text-muted">
+                <p className="meta">
                   used {rule.useCount} {rule.useCount === 1 ? 'time' : 'times'} · does not apply after outside
                   content has been read
                 </p>
@@ -443,7 +432,7 @@ function SavedApprovalsSection(props: { onError: (cause: unknown) => void }) {
               <button
                 type="button"
                 onClick={() => void core.call('rules.revoke', { id: rule.id }).catch(props.onError)}
-                className="shrink-0 rounded-md border border-line px-2.5 py-1 hover:bg-line/50"
+                className="btn btn-sm"
               >
                 Revoke
               </button>

@@ -127,7 +127,7 @@ await check('nothing unexpected in the bundle', async () => {
     }
   };
   walk(join(resourcesOf(app), 'app.asar.unpacked'));
-  const expected = ['app.asar', 'app.asar.unpacked', 'claude-engine', 'icon.icns'];
+  const expected = ['app.asar', 'app.asar.unpacked', 'claude-engine', 'font-licenses', 'icon.icns'];
   const plist = tool('plutil', ['-p', join(app, 'Contents', 'Info.plist')]).stdout;
   return {
     ok:

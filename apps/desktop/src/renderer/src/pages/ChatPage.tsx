@@ -182,23 +182,18 @@ export function ChatPage({ paused }: { paused: boolean }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center justify-between border-b border-line px-6 pb-2">
-        <h1 className="text-sm font-semibold">Chat</h1>
-        <button
-          type="button"
-          onClick={startNew}
-          disabled={live !== null || empty}
-          className="rounded-md px-2 py-1 text-muted hover:bg-line/60 hover:text-ink disabled:opacity-40"
-        >
+      <div className="flex shrink-0 items-start justify-between gap-4 px-11 pb-2 pt-0.5">
+        <h1 className="page-title">Chat</h1>
+        <button type="button" onClick={startNew} disabled={live !== null || empty} className="btn">
           New chat
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4" data-testid="chat-log">
+      <div className="min-h-0 flex-1 overflow-y-auto px-11 py-4" data-testid="chat-log">
         {empty && (
           <div className="flex h-full flex-col items-center justify-center text-center text-muted">
-            <p className="text-base text-ink">What can I help with?</p>
-            <p className="mt-1 max-w-sm">
+            <p className="text-2xl text-ink">What can I help with?</p>
+            <p className="mt-2 max-w-md">
               Ask me to add a todo, set a reminder or save a birthday. Anything that changes more than a little
               asks for your approval first.
             </p>
@@ -211,18 +206,18 @@ export function ChatPage({ paused }: { paused: boolean }) {
 
         {live && (
           <div className="mb-4" data-testid="live-turn">
-            <div className="space-y-1">
+            <div className="flex flex-col gap-1.5">
               {live.tools.map((tool) => (
                 <ToolChip key={tool.phase === 'running' ? tool.callId : tool.call.callId} state={tool} />
               ))}
             </div>
             {live.text && (
-              <div className="mt-2">
+              <div className="mt-2 max-w-[680px]">
                 <Markdown text={live.text} />
               </div>
             )}
             {!live.text && live.tools.length === 0 && <p className="text-muted">Thinking…</p>}
-            <p className="mt-1.5 text-[11px] text-muted" data-testid="live-route" title={live.route.reason}>
+            <p className="meta mt-1.5" data-testid="live-route" title={live.route.reason}>
               {live.model === ''
                 ? 'Choosing a model…'
                 : `${engineLabel(live.engine)} · ${live.model} · ${live.effort} · ${live.route.tier}, ${routeSourceLabel(live.route.source)}`}
@@ -237,13 +232,13 @@ export function ChatPage({ paused }: { paused: boolean }) {
       </div>
 
       {error && (
-        <p className="shrink-0 px-6 pb-2 text-bad" role="alert">
+        <p className="shrink-0 px-11 pb-2 text-bad" role="alert">
           {error}
         </p>
       )}
 
-      <form onSubmit={onSubmit} className="shrink-0 border-t border-line p-4">
-        <div className="flex items-end gap-2">
+      <form onSubmit={onSubmit} className="shrink-0 px-11 pb-5 pt-1">
+        <div className="flex items-end gap-3">
           <textarea
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -253,7 +248,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
             disabled={paused}
             placeholder={paused ? 'The assistant is paused.' : 'Message the assistant…'}
             aria-label="Message"
-            className="selectable min-h-0 flex-1 resize-none rounded-lg border border-line bg-canvas px-3 py-2 outline-none focus:border-accent disabled:opacity-60"
+            className="field selectable min-h-0 min-w-0 flex-1 resize-none"
           />
           {ready.length > 1 && (
             <select
@@ -262,7 +257,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
               aria-label="Provider"
               data-testid="chat-provider"
               title="Any uses the first provider in your order that can answer. Choose one to decide yourself."
-              className="rounded-lg border border-line bg-canvas px-2 py-2 text-muted"
+              className="field h-11.5"
             >
               <option value="auto">Any provider</option>
               {ready.map((option) => (
@@ -277,7 +272,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
             onChange={(event) => setTier(event.target.value as 'auto' | Tier)}
             aria-label="Model level"
             title="Auto grades each request and picks the model. Choose a level to decide yourself."
-            className="rounded-lg border border-line bg-canvas px-2 py-2 text-muted"
+            className="field h-11.5"
           >
             <option value="auto">Auto</option>
             {TIERS.map((option) => (
@@ -290,16 +285,12 @@ export function ChatPage({ paused }: { paused: boolean }) {
             <button
               type="button"
               onClick={() => void core.call('chat.cancel', { turnId: live.turnId })}
-              className="rounded-lg border border-line px-4 py-2 font-medium hover:bg-line/50"
+              className="btn h-11.5 px-5"
             >
               Stop
             </button>
           ) : (
-            <button
-              type="submit"
-              disabled={paused || draft.trim().length === 0}
-              className="rounded-lg bg-accent px-4 py-2 font-medium text-white disabled:opacity-40"
-            >
+            <button type="submit" disabled={paused || draft.trim().length === 0} className="btn btn-primary h-11.5 px-5">
               Send
             </button>
           )}
@@ -313,27 +304,25 @@ function MessageView({ message }: { message: ChatMessage }) {
   if (message.role === 'user') {
     return (
       <div className="mb-4 flex justify-end" data-testid="message" data-role="user">
-        <p className="selectable max-w-[80%] whitespace-pre-wrap rounded-2xl bg-accent/15 px-3.5 py-2 leading-relaxed">
-          {message.text}
-        </p>
+        <p className="bubble selectable">{message.text}</p>
       </div>
     );
   }
   return (
     <div className="mb-5" data-testid="message" data-role="assistant" data-status={message.status}>
       {message.toolCalls.length > 0 && (
-        <div className="mb-2 space-y-1">
+        <div className="mb-2 flex flex-col gap-1.5">
           {message.toolCalls.map((call) => (
             <ToolChip key={call.callId} state={{ phase: 'finished', call }} />
           ))}
         </div>
       )}
       {message.text && (
-        <div className={message.status === 'error' ? 'text-bad' : ''} data-testid="message-text">
+        <div className={`max-w-[680px] ${message.status === 'error' ? 'text-bad' : ''}`} data-testid="message-text">
           <Markdown text={message.text} />
         </div>
       )}
-      <p className="mt-1.5 text-[11px] text-muted" data-testid="message-route" title={message.route?.reason}>
+      <p className="meta mt-1.5" data-testid="message-route" title={message.route?.reason}>
         {message.model === null
           ? engineLabel(message.engine)
           : `${engineLabel(message.engine)} · ${message.model} · ${message.effort}`}

@@ -9,11 +9,11 @@ import type {
   TaskSchedule,
   Tier,
 } from '@assistant/protocol';
-import { SecondOpinionLine } from '../components/ApprovalCard';
+import { ActionFields, SecondOpinionLine } from '../components/ApprovalCard';
 import { Markdown } from '../components/Markdown';
 import { TIERS } from '../components/RoutingSettings';
 import { core } from '../lib/core';
-import { errorMessage, formatWhen, riskLabel, riskTone, scheduleText } from '../lib/format';
+import { errorMessage, formatWhen, riskLabel, riskLevel, scheduleText } from '../lib/format';
 import { useList } from '../lib/useList';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -39,14 +39,14 @@ export function AutomationsPage({ paused }: { paused: boolean }) {
   const notices = settings.items[0]?.birthdayNotices ?? true;
 
   return (
-    <div className="mx-auto max-w-2xl px-10 py-8">
-      <h1 className="text-lg font-semibold">Automations</h1>
-      <p className="mt-2 text-muted">
+    <div className="page">
+      <h1 className="page-title">Automations</h1>
+      <p className="mt-3 text-muted">
         Scheduled tasks run with nobody watching. They can read what you allow, but anything they want to change
         waits below for your approval.
       </p>
       {paused && (
-        <p className="mt-3 rounded-md border border-warn/50 bg-warn/5 px-3 py-2 text-warn" role="status">
+        <p className="callout mt-4" role="status">
           The assistant is paused. Scheduled tasks do not run until you resume it. Reminders still notify you.
         </p>
       )}
@@ -56,10 +56,8 @@ export function AutomationsPage({ paused }: { paused: boolean }) {
         </p>
       )}
 
-      <section className="mt-6" aria-label="Waiting for your approval">
-        <h2 className="text-xs font-medium uppercase tracking-wide text-muted">
-          Waiting for your approval ({inbox.items.length})
-        </h2>
+      <section className="mt-7" aria-label="Waiting for your approval">
+        <h2 className="section-title">Waiting for your approval ({inbox.items.length})</h2>
         {inbox.items.length === 0 ? (
           <p className="mt-2 text-muted">Nothing is waiting.</p>
         ) : (
@@ -68,14 +66,10 @@ export function AutomationsPage({ paused }: { paused: boolean }) {
       </section>
 
       <section className="mt-8" aria-label="Scheduled tasks">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-xs font-medium uppercase tracking-wide text-muted">Scheduled tasks</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="section-title">Scheduled tasks</h2>
           {editing === null && (
-            <button
-              type="button"
-              onClick={() => setEditing('new')}
-              className="rounded-md border border-line px-2.5 py-1 hover:bg-line/50"
-            >
+            <button type="button" onClick={() => setEditing('new')} className="btn btn-sm">
               New task
             </button>
           )}
@@ -90,7 +84,7 @@ export function AutomationsPage({ paused }: { paused: boolean }) {
           />
         )}
 
-        <ul className="mt-2 space-y-3" data-testid="task-list">
+        <ul className="mt-3 space-y-4" data-testid="task-list">
           {tasks.items.map((task) => (
             <TaskCard
               key={task.id}
@@ -106,8 +100,8 @@ export function AutomationsPage({ paused }: { paused: boolean }) {
       </section>
 
       <section className="mt-8" aria-label="Notices">
-        <h2 className="text-xs font-medium uppercase tracking-wide text-muted">Notices</h2>
-        <label className="mt-2 flex items-center gap-3 rounded-lg border border-line px-4 py-3">
+        <h2 className="section-title">Notices</h2>
+        <label className="sheet mt-2 flex items-center gap-3">
           <input
             type="checkbox"
             checked={notices}
@@ -117,11 +111,10 @@ export function AutomationsPage({ paused }: { paused: boolean }) {
                 .then(settings.reload)
                 .catch(fail)
             }
-            className="h-4 w-4 accent-accent"
           />
           <span>
             Birthday notices
-            <span className="block text-[11px] text-muted">A week before and on the day, after 8 in the morning.</span>
+            <span className="meta block">A week before and on the day, after 8 in the morning.</span>
           </span>
         </label>
       </section>
@@ -147,53 +140,37 @@ function InboxCard({ action }: { action: PendingAction }) {
   };
 
   return (
-    <div className="mt-2 rounded-lg border border-warn/50 bg-warn/5 p-4" data-testid="inbox-card">
-      <div className="flex items-baseline justify-between gap-4">
-        <p className="text-[11px] text-muted">
-          From "{action.taskName}" · {formatWhen(action.createdAt)}
-        </p>
-        <span className={`text-xs font-medium ${riskTone(action.risk)}`}>{riskLabel(action.risk)}</span>
-      </div>
-      <p className="selectable mt-1.5 font-medium">{action.title}</p>
-      {action.fields.length > 0 && (
-        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-          {action.fields.map((field) => (
-            <div key={field.label} className="contents">
-              <dt className="text-muted">{field.label}</dt>
-              <dd className="selectable min-w-0 break-words">{field.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {action.reasons.length > 0 && (
-        <p className="mt-2 text-muted">
-          <span className="font-medium text-ink">Why it is waiting: </span>
-          {action.reasons.join(' ')}
-        </p>
-      )}
-      {action.secondOpinion && <SecondOpinionLine opinion={action.secondOpinion} />}
-      {problem && (
-        <p className="mt-2 text-bad" role="alert">
-          Not done: {problem} It is still here, so you can try again or decline it.
-        </p>
-      )}
-      <div className="mt-3 flex gap-2">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => answer('approve')}
-          className="rounded-md bg-accent px-3 py-1.5 font-medium text-white disabled:opacity-50"
-        >
-          Approve
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => answer('deny')}
-          className="rounded-md border border-line px-3 py-1.5 font-medium hover:bg-line/50 disabled:opacity-50"
-        >
-          Decline
-        </button>
+    <div className="hachure mt-4">
+      <div className="ask flex flex-col gap-2.5" data-risk={riskLevel(action.risk)} data-testid="inbox-card">
+        <div className="flex items-center justify-between gap-4">
+          <p className="ask-kicker">
+            From "{action.taskName}" · {formatWhen(action.createdAt)}
+          </p>
+          <span className="tag tag-tilt" data-tone={riskLevel(action.risk)}>
+            {riskLabel(action.risk)}
+          </span>
+        </div>
+        <p className="ask-title selectable">{action.title}</p>
+        <ActionFields fields={action.fields} />
+        {action.reasons.length > 0 && (
+          <p>
+            Why it is waiting: <span className="text-muted">{action.reasons.join(' ')}</span>
+          </p>
+        )}
+        {action.secondOpinion && <SecondOpinionLine opinion={action.secondOpinion} />}
+        {problem && (
+          <p className="text-bad" role="alert">
+            Not done: {problem} It is still here, so you can try again or decline it.
+          </p>
+        )}
+        <div className="mt-1 flex flex-wrap gap-3">
+          <button type="button" disabled={busy} onClick={() => answer('approve')} className="btn btn-primary">
+            Approve
+          </button>
+          <button type="button" disabled={busy} onClick={() => answer('deny')} className="btn btn-danger">
+            Decline
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -226,35 +203,34 @@ function TaskCard(props: {
   };
 
   return (
-    <li className="rounded-lg border border-line p-4" data-testid="task-card" data-task={task.name}>
+    <li className="sheet px-5 py-4" data-testid="task-card" data-task={task.name}>
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <p className="font-medium">{task.name}</p>
-          <p className="mt-0.5 text-[11px] text-muted">
+          <p className="text-lg">{task.name}</p>
+          <p className="meta">
             {scheduleText(task.schedule)} · {task.tier} level
             {task.enabled && task.nextRunAt ? ` · next ${formatWhen(task.nextRunAt)}` : ' · switched off'}
           </p>
         </div>
-        <label className="flex shrink-0 items-center gap-1.5 text-[12px] text-muted">
+        <label className="flex shrink-0 items-center gap-2 text-sm text-muted">
           <input
             type="checkbox"
             checked={task.enabled}
             onChange={(event) => toggle(event.target.checked)}
             aria-label={`${task.name}: enabled`}
-            className="h-4 w-4 accent-accent"
           />
           On
         </label>
       </div>
 
       <p className="selectable mt-2 text-muted">{task.prompt}</p>
-      <p className="mt-2 text-[11px] text-muted">
+      <p className="meta mt-2">
         May use: {task.capabilities.length === 0 ? 'nothing' : task.capabilities.map(labelOf).join(', ')}
       </p>
 
       {run && (
-        <div className="mt-3 rounded-md bg-line/30 px-3 py-2" data-testid="task-run" data-status={run.status}>
-          <p className="text-[11px] text-muted">
+        <div className="mt-3 border-l-2 border-dashed border-line py-1 pl-4" data-testid="task-run" data-status={run.status}>
+          <p className="meta">
             {run.status === 'running'
               ? 'Running now…'
               : `Last run ${formatWhen(run.startedAt)} · ${run.status === 'complete' ? 'finished' : run.status === 'skipped' ? 'skipped' : 'did not finish'}`}
@@ -273,18 +249,18 @@ function TaskCard(props: {
           type="button"
           disabled={props.paused || run?.status === 'running'}
           onClick={() => void core.call('tasks.runNow', { id: task.id }).catch(props.onError)}
-          className="rounded-md border border-line px-2.5 py-1 hover:bg-line/50 disabled:opacity-50"
+          className="btn btn-sm"
         >
           Run now
         </button>
-        <button type="button" onClick={props.onEdit} className="rounded-md border border-line px-2.5 py-1 hover:bg-line/50">
+        <button type="button" onClick={props.onEdit} className="btn btn-sm">
           Edit
         </button>
         {task.kind === 'custom' && (
           <button
             type="button"
             onClick={() => void core.call('tasks.delete', { id: task.id }).catch(props.onError)}
-            className="rounded-md border border-line px-2.5 py-1 hover:bg-line/50"
+            className="btn btn-sm"
           >
             Delete
           </button>
@@ -336,13 +312,13 @@ function TaskForm(props: {
       .finally(() => setSaving(false));
   };
 
-  const input = 'rounded-md border border-line bg-canvas px-2 py-1 outline-none focus:border-accent';
+  const input = 'field';
 
   return (
-    <form onSubmit={submit} className="mt-2 rounded-lg border border-accent/40 p-4" data-testid="task-form">
-      <p className="font-medium">{task ? `Edit "${task.name}"` : 'New scheduled task'}</p>
+    <form onSubmit={submit} className="sheet mt-3 px-5 py-4" data-tone="sky" data-testid="task-form">
+      <p className="text-lg">{task ? `Edit "${task.name}"` : 'New scheduled task'}</p>
       <label className="mt-3 block">
-        <span className="text-[11px] text-muted">Name</span>
+        <span className="meta">Name</span>
         <input
           value={name}
           onChange={(event) => setName(event.target.value)}
@@ -352,7 +328,7 @@ function TaskForm(props: {
         />
       </label>
       <label className="mt-3 block">
-        <span className="text-[11px] text-muted">What should the assistant do?</span>
+        <span className="meta">What should the assistant do?</span>
         <textarea
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
@@ -365,7 +341,7 @@ function TaskForm(props: {
 
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <label>
-          <span className="block text-[11px] text-muted">Repeats</span>
+          <span className="meta block">Repeats</span>
           <select value={kind} onChange={(event) => setKind(event.target.value as TaskSchedule['kind'])} className={input}>
             <option value="daily">Every day</option>
             <option value="weekly">Every week</option>
@@ -373,7 +349,7 @@ function TaskForm(props: {
         </label>
         {kind === 'weekly' && (
           <label>
-            <span className="block text-[11px] text-muted">On</span>
+            <span className="meta block">On</span>
             <select value={weekday} onChange={(event) => setWeekday(Number(event.target.value))} className={input}>
               {WEEKDAYS.map((day, index) => (
                 <option key={day} value={index}>
@@ -384,11 +360,11 @@ function TaskForm(props: {
           </label>
         )}
         <label>
-          <span className="block text-[11px] text-muted">At</span>
+          <span className="meta block">At</span>
           <input type="time" value={time} onChange={(event) => setTime(event.target.value)} required className={input} />
         </label>
         <label>
-          <span className="block text-[11px] text-muted">Model level</span>
+          <span className="meta block">Model level</span>
           <select value={tier} onChange={(event) => setTier(event.target.value as Tier)} className={input}>
             {TIERS.map((option) => (
               <option key={option.id} value={option.id}>
@@ -400,18 +376,13 @@ function TaskForm(props: {
       </div>
 
       <fieldset className="mt-3">
-        <legend className="text-[11px] text-muted">
+        <legend className="meta">
           What this task may use. Anything it wants to change still waits for your approval.
         </legend>
-        <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1">
+        <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
           {props.capabilities.map((capability) => (
-            <label key={capability.id} className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={allowed.has(capability.id)}
-                onChange={() => toggle(capability.id)}
-                className="h-4 w-4 accent-accent"
-              />
+            <label key={capability.id} className="flex items-center gap-2.5">
+              <input type="checkbox" checked={allowed.has(capability.id)} onChange={() => toggle(capability.id)} />
               <span>
                 {capability.label}
                 {capability.state === 'off' && <span className="text-muted"> (off in Permissions)</span>}
@@ -421,11 +392,11 @@ function TaskForm(props: {
         </div>
       </fieldset>
 
-      <div className="mt-4 flex gap-2">
-        <button type="submit" disabled={saving} className="rounded-md bg-accent px-3 py-1.5 font-medium text-white disabled:opacity-50">
+      <div className="mt-4 flex gap-3">
+        <button type="submit" disabled={saving} className="btn btn-primary">
           Save
         </button>
-        <button type="button" onClick={props.onDone} className="rounded-md border border-line px-3 py-1.5 font-medium hover:bg-line/50">
+        <button type="button" onClick={props.onDone} className="btn">
           Cancel
         </button>
       </div>

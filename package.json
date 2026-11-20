@@ -17,6 +17,7 @@
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json",
     "test": "vitest run --project unit",
     "test:e2e": "npm run build && vitest run --project e2e",
+    "screens": "npm run build && tsx apps/desktop/tests/screens.ts",
     "core:smoke": "tsx packages/core/scripts/smoke.ts",
     "db:generate": "npm run db:generate -w @assistant/core",
     "core:live": "tsx packages/core/scripts/live-check.ts",

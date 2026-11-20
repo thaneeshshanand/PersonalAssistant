@@ -6,13 +6,13 @@ import type { CoreState } from '../lib/useCoreStatus';
 
 export function SettingsPage({ core }: { core: CoreState }) {
   return (
-    <div className="mx-auto max-w-2xl px-10 py-8">
-      <h1 className="text-lg font-semibold">Settings</h1>
-      <section className="mt-6" aria-labelledby="system-heading">
-        <h2 id="system-heading" className="text-xs font-medium uppercase tracking-wide text-muted">
+    <div className="page">
+      <h1 className="page-title">Settings</h1>
+      <section className="mt-7" aria-labelledby="system-heading">
+        <h2 id="system-heading" className="section-title">
           System
         </h2>
-        <div className="mt-2 rounded-lg border border-line" data-testid="system-card">
+        <div className="sheet mt-2 py-0.5" data-testid="system-card">
           {core.phase === 'starting' && <Row label="Core">Starting…</Row>}
           {core.phase === 'failed' && (
             <Row label="Core">
@@ -46,8 +46,8 @@ export function SettingsPage({ core }: { core: CoreState }) {
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-baseline gap-4 border-b border-line px-4 py-2.5 last:border-b-0">
-      <div className="w-28 shrink-0 text-muted">{label}</div>
+    <div className="row flex items-baseline gap-4">
+      <div className="w-32 shrink-0 text-muted">{label}</div>
       <div className="selectable min-w-0 flex-1">{children}</div>
     </div>
   );

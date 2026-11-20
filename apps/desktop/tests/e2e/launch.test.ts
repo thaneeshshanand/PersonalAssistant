@@ -191,6 +191,24 @@ describe('desktop shell', () => {
     expect(result.display).not.toBe('none');
   });
 
+  it('draws its lettering in the typefaces bundled with the app', async () => {
+    // The policy above lets fonts come only from the app's own files, so a
+    // typeface that failed to load here would mean the app fell back to
+    // another one, or tried to fetch it from somewhere it may not.
+    const fonts = (await page.evaluate(`Promise.all([
+      document.fonts.load('17px Excalifont'),
+      document.fonts.load('15px "Comic Shanns"'),
+    ]).then(([lettering, figures]) => ({
+      lettering: lettering.map((face) => face.status),
+      figures: figures.map((face) => face.status),
+      body: getComputedStyle(document.body).fontFamily,
+    }))`)) as { lettering: string[]; figures: string[]; body: string };
+
+    expect(fonts.lettering).toEqual(['loaded']);
+    expect(fonts.figures).toEqual(['loaded']);
+    expect(fonts.body).toMatch(/^"?Excalifont"?,/);
+  });
+
   it('keeps every host port closed to the page', async () => {
     for (const method of ['host.config', 'secrets.set', 'secrets.delete', 'folders.pick', 'files.trash', 'notifications.show']) {
       const reply = await page.evaluate(

@@ -77,8 +77,8 @@ export function RoutingSettings() {
   return (
     <>
       <section className="mt-8" aria-labelledby="routing-heading">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 id="routing-heading" className="text-xs font-medium uppercase tracking-wide text-muted">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="routing-heading" className="section-title">
             Model routing
           </h2>
           <div className="flex items-center gap-2">
@@ -88,7 +88,7 @@ export function RoutingSettings() {
                 onChange={(event) => setChosen(event.target.value)}
                 aria-label="Provider"
                 data-testid="routing-provider"
-                className="rounded-md border border-line bg-canvas px-2 py-0.5 text-[12px]"
+                className="field field-sm"
               >
                 {usable.map((provider) => (
                   <option key={provider.id} value={provider.id}>
@@ -101,13 +101,13 @@ export function RoutingSettings() {
               type="button"
               disabled={busy}
               onClick={reset}
-              className="rounded px-1.5 py-0.5 text-[11px] text-muted hover:bg-line/60 hover:text-ink disabled:opacity-50"
+              className="btn btn-sm"
             >
               Reset to defaults
             </button>
           </div>
         </div>
-        <p className="mt-1 text-[11px] text-muted">
+        <p className="meta mt-1">
           Each request is graded and sent to the matching level. Obvious cases are graded instantly; unclear ones
           are graded by the Quick model. You can also pick a level yourself in the chat box.
           {selected && usable.length <= 1 && ` These are the models for ${selected.label}.`}
@@ -118,7 +118,7 @@ export function RoutingSettings() {
           </p>
         )}
         {current && (
-          <ul className="mt-2 rounded-lg border border-line" data-testid="routing-table" data-provider={current.provider}>
+          <ul className="sheet mt-2" data-testid="routing-table" data-provider={current.provider}>
             {TIERS.map((tier) => (
               <RoutingRow
                 key={`${current.provider}-${tier.id}`}
@@ -138,23 +138,23 @@ export function RoutingSettings() {
       </section>
 
       <section className="mt-8" aria-labelledby="usage-heading">
-        <h2 id="usage-heading" className="text-xs font-medium uppercase tracking-wide text-muted">
+        <h2 id="usage-heading" className="section-title">
           Replies by model · last 30 days
         </h2>
         {usage.items.length === 0 ? (
           <p className="mt-2 text-muted">No replies yet.</p>
         ) : (
-          <ul className="mt-2 rounded-lg border border-line" data-testid="usage-table">
+          <ul className="sheet mt-2" data-testid="usage-table">
             {usage.items.map((row) => (
               <li
                 key={`${row.engine}-${row.tier}-${row.model}-${row.effort}`}
-                className="flex items-baseline gap-4 border-b border-line px-4 py-2 last:border-b-0"
+                className="row flex items-baseline gap-4"
               >
-                <span className="w-20 shrink-0 text-muted">{row.tier ?? '—'}</span>
+                <span className="w-24 shrink-0 text-muted">{row.tier ?? '—'}</span>
                 <span className="selectable min-w-0 flex-1">
                   {engineLabel(row.engine)} · {row.model} · {row.effort ?? '—'}
                 </span>
-                <span className="shrink-0 tabular-nums">{row.replies}</span>
+                <span className="mono shrink-0">{row.replies}</span>
               </li>
             ))}
           </ul>
@@ -192,10 +192,10 @@ function RoutingRow(props: {
   };
 
   return (
-    <li className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
+    <li className="row flex items-center gap-3">
       <div className="min-w-0 flex-1">
         <p>{tier.label}</p>
-        <p className="text-[11px] text-muted">{tier.example}</p>
+        <p className="meta">{tier.example}</p>
       </div>
       <input
         value={model}
@@ -208,7 +208,7 @@ function RoutingRow(props: {
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur();
         }}
-        className="selectable w-44 rounded-md border border-line bg-canvas px-2 py-1 outline-none focus:border-accent"
+        className="field field-sm mono selectable w-52"
       />
       <select
         value={effort}
@@ -219,7 +219,7 @@ function RoutingRow(props: {
           const name = model.trim() || savedModel;
           if (name) onSave(tier.id, name, next);
         }}
-        className="rounded-md border border-line bg-canvas px-2 py-1"
+        className="field field-sm"
       >
         {EFFORTS.map((option) => (
           <option key={option} value={option}>

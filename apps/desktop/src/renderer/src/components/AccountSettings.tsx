@@ -37,10 +37,10 @@ export function ClaudeAccountSettings() {
 
   return (
     <section className="mt-8" aria-labelledby="claude-heading">
-      <h2 id="claude-heading" className="text-xs font-medium uppercase tracking-wide text-muted">
+      <h2 id="claude-heading" className="section-title">
         Claude account
       </h2>
-      <div className="mt-2 rounded-lg border border-line px-4 py-3" data-testid="claude-account">
+      <div className="sheet mt-2" data-testid="claude-account">
         <p data-testid="claude-auth-mode">
           {auth === null
             ? 'Checking…'
@@ -48,11 +48,11 @@ export function ClaudeAccountSettings() {
               ? 'Using a sign-in of its own, kept by this app.'
               : 'Using the Claude Code sign-in already on this Mac.'}
         </p>
-        <p className="mt-1 text-[11px] text-muted">
+        <p className="meta mt-1">
           To give the assistant a sign-in of its own, run <code>claude setup-token</code> in Terminal and paste the
           result here. It is stored encrypted and never shown again.
         </p>
-        <form onSubmit={save} className="mt-3 flex items-center gap-2" aria-label="Claude sign-in">
+        <form onSubmit={save} className="mt-3 flex items-center gap-2.5" aria-label="Claude sign-in">
           <input
             type="password"
             value={token}
@@ -61,17 +61,17 @@ export function ClaudeAccountSettings() {
             spellCheck={false}
             placeholder="Paste a token…"
             aria-label="Claude token"
-            className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-2.5 py-1.5 outline-none focus:border-accent"
+            className="field min-w-0 flex-1"
           />
           <button
             type="submit"
             disabled={token.trim().length === 0}
-            className="rounded-md bg-accent px-3 py-1.5 font-medium text-white disabled:opacity-40"
+            className="btn btn-primary"
           >
             Save
           </button>
           {auth?.mode === 'token' && (
-            <button type="button" onClick={remove} className="rounded-md border border-line px-3 py-1.5 hover:bg-line/50">
+            <button type="button" onClick={remove} className="btn">
               Remove token
             </button>
           )}
@@ -104,11 +104,11 @@ export function AppSettings() {
 
   return (
     <section className="mt-8" aria-labelledby="app-heading">
-      <h2 id="app-heading" className="text-xs font-medium uppercase tracking-wide text-muted">
+      <h2 id="app-heading" className="section-title">
         App
       </h2>
-      <div className="mt-2 rounded-lg border border-line px-4 py-3" data-testid="app-settings">
-        <label className="flex items-center gap-2.5">
+      <div className="sheet mt-2" data-testid="app-settings">
+        <label className="flex items-center gap-3">
           <input
             type="checkbox"
             checked={settings?.startAtLogin ?? false}
@@ -117,7 +117,7 @@ export function AppSettings() {
           />
           <span>Start at login</span>
         </label>
-        <p className="mt-1 text-[11px] text-muted">
+        <p className="meta mt-1">
           {settings !== null && !settings.packaged
             ? 'Available once the app is installed. This copy is running from source.'
             : 'Opens quietly in the menu bar when you log in, so reminders and scheduled tasks are not missed.'}

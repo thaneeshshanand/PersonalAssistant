@@ -13,9 +13,9 @@ interface PageFrameProps {
 /** Shared layout for the list screens: heading, then loading, error, empty or content. */
 export function PageFrame({ title, loading, error, empty, actions, children }: PageFrameProps) {
   return (
-    <div className="mx-auto max-w-2xl px-10 py-8">
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="text-lg font-semibold">{title}</h1>
+    <div className="page">
+      <div className="flex items-start justify-between gap-4">
+        <h1 className="page-title">{title}</h1>
         {actions}
       </div>
       <div className="mt-6">

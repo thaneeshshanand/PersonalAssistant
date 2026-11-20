@@ -30,22 +30,22 @@ export function TodosPage() {
 function TodoGroup(props: { heading: string; todos: Todo[]; onToggle: (todo: Todo) => void }) {
   if (props.todos.length === 0) return null;
   return (
-    <section className="mb-6">
-      <h2 className="text-xs font-medium uppercase tracking-wide text-muted">{props.heading}</h2>
-      <ul className="mt-2 rounded-lg border border-line" data-testid="todo-list">
+    <section className="mb-7">
+      <h2 className="section-title">{props.heading}</h2>
+      <ul className="sheet mt-2" data-testid="todo-list">
         {props.todos.map((todo) => (
-          <li key={todo.id} className="flex items-start gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
+          <li key={todo.id} className="row flex items-start gap-3">
             <input
               type="checkbox"
               checked={todo.status === 'done'}
               onChange={() => props.onToggle(todo)}
               aria-label={`Mark "${todo.title}" as ${todo.status === 'done' ? 'open' : 'done'}`}
-              className="mt-0.5 h-4 w-4 accent-accent"
+              className="mt-px"
             />
             <div className="min-w-0 flex-1">
               <p className={`selectable ${todo.status === 'done' ? 'text-muted line-through' : ''}`}>{todo.title}</p>
               {todo.notes && <p className="selectable mt-0.5 text-muted">{todo.notes}</p>}
-              <p className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-muted">
+              <p className="meta flex flex-wrap gap-x-3">
                 {todo.dueAt && <span>Due {formatDue(todo.dueAt)}</span>}
                 {todo.priority !== 'normal' && (
                   <span className={todo.priority === 'high' ? 'text-warn' : ''}>{todo.priority} priority</span>

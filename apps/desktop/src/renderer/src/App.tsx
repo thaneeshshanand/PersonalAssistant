@@ -85,7 +85,7 @@ function useInboxCount(ready: boolean): number {
 
 function ComingUp({ core }: { core: 'starting' | 'failed' | 'running' }) {
   return (
-    <p className="p-10 text-muted">
+    <p className="px-11 py-6 text-muted">
       {core === 'failed' ? 'The assistant core is not running. See Settings for details.' : 'Starting…'}
     </p>
   );

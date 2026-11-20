@@ -32,12 +32,12 @@ export function MemoryPage() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl px-10 py-8">
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="text-lg font-semibold">Memory</h1>
+    <div className="page">
+      <div className="flex items-start justify-between gap-4">
+        <h1 className="page-title">Memory</h1>
         {total > 0 &&
           (confirmingClear ? (
-            <span className="flex items-center gap-2">
+            <span className="flex flex-wrap items-center justify-end gap-2.5">
               <span className="text-bad">Erase all {total} for good?</span>
               <button
                 type="button"
@@ -45,14 +45,14 @@ export function MemoryPage() {
                   setConfirmingClear(false);
                   act(core.call('memory.clear', {}));
                 }}
-                className="rounded-md border border-bad px-2.5 py-1 font-medium text-bad"
+                className="btn btn-danger"
               >
                 Yes, erase
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmingClear(false)}
-                className="rounded-md border border-line px-2.5 py-1 hover:bg-line/50"
+                className="btn"
               >
                 Keep
               </button>
@@ -61,13 +61,13 @@ export function MemoryPage() {
             <button
               type="button"
               onClick={() => setConfirmingClear(true)}
-              className="rounded-md border border-line px-2.5 py-1 hover:bg-line/50"
+              className="btn"
             >
               Erase everything
             </button>
           ))}
       </div>
-      <p className="mt-2 text-muted">
+      <p className="mt-3 text-muted">
         What the assistant keeps in mind about you between conversations. It sees these notes at the start of
         every conversation. Correct or erase anything here; to stop it remembering at all, switch Memory off under
         Permissions.
@@ -80,14 +80,14 @@ export function MemoryPage() {
 
       <AddForm onError={(cause) => setError(errorMessage(cause))} />
 
-      <section className="mt-6" aria-label="Remembered">
-        <h2 className="text-xs font-medium uppercase tracking-wide text-muted">Remembered ({state.items.length})</h2>
+      <section className="mt-7" aria-label="Remembered">
+        <h2 className="section-title">Remembered ({state.items.length})</h2>
         {state.items.length === 0 ? (
           <p className="mt-2 text-muted">
             Nothing yet. Tell the assistant something about yourself, or ask it to remember something.
           </p>
         ) : (
-          <ul className="mt-2 rounded-lg border border-line" data-testid="memory-list">
+          <ul className="sheet mt-2" data-testid="memory-list">
             {state.items.map((item) => (
               <MemoryRow key={item.id} item={item} onAct={act} />
             ))}
@@ -96,16 +96,14 @@ export function MemoryPage() {
       </section>
 
       {state.removed.length > 0 && (
-        <section className="mt-6" aria-label="Taken out by the assistant">
-          <h2 className="text-xs font-medium uppercase tracking-wide text-muted">
-            Taken out by the assistant ({state.removed.length})
-          </h2>
-          <p className="mt-1 text-[11px] text-muted">
+        <section className="mt-7" aria-label="Taken out by the assistant">
+          <h2 className="section-title">Taken out by the assistant ({state.removed.length})</h2>
+          <p className="meta mt-1">
             The assistant no longer sees these. They stay here until you restore or erase them.
           </p>
-          <ul className="mt-2 rounded-lg border border-line" data-testid="memory-removed">
+          <ul className="sheet mt-2" data-testid="memory-removed">
             {state.removed.map((item) => (
-              <li key={item.id} className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
+              <li key={item.id} className="row flex items-center gap-3">
                 <p className="selectable min-w-0 flex-1 text-muted line-through">{item.content}</p>
                 <SmallButton onClick={() => act(core.call('memory.restore', { id: item.id }))}>Restore</SmallButton>
                 <SmallButton onClick={() => act(core.call('memory.delete', { id: item.id }))}>Erase</SmallButton>
@@ -133,20 +131,20 @@ function AddForm({ onError }: { onError: (cause: unknown) => void }) {
   };
 
   return (
-    <form onSubmit={submit} className="mt-5 flex items-center gap-2" aria-label="Add to memory">
+    <form onSubmit={submit} className="mt-5 flex items-center gap-2.5" aria-label="Add to memory">
       <input
         value={content}
         onChange={(event) => setContent(event.target.value)}
         maxLength={500}
         placeholder="Add something for it to remember…"
         aria-label="Something to remember"
-        className="selectable min-w-0 flex-1 rounded-md border border-line bg-canvas px-2.5 py-1.5 outline-none focus:border-accent"
+        className="field selectable min-w-0 flex-1"
       />
       <select
         value={category}
         onChange={(event) => setCategory(event.target.value as MemoryCategory)}
         aria-label="Kind"
-        className="rounded-md border border-line bg-canvas px-2 py-1.5"
+        className="field"
       >
         {MemoryCategory.options.map((option) => (
           <option key={option} value={option}>
@@ -157,7 +155,7 @@ function AddForm({ onError }: { onError: (cause: unknown) => void }) {
       <button
         type="submit"
         disabled={content.trim().length === 0}
-        className="rounded-md bg-accent px-3 py-1.5 font-medium text-white disabled:opacity-40"
+        className="btn btn-primary"
       >
         Add
       </button>
@@ -175,7 +173,7 @@ function MemoryRow({ item, onAct }: { item: MemoryItem; onAct: (action: Promise<
   };
 
   return (
-    <li className="border-b border-line px-4 py-2.5 last:border-b-0" data-testid="memory-item">
+    <li className="row" data-testid="memory-item">
       <div className="flex items-start gap-3">
         {draft === null ? (
           <p className="selectable min-w-0 flex-1">{item.content}</p>
@@ -190,10 +188,10 @@ function MemoryRow({ item, onAct }: { item: MemoryItem; onAct: (action: Promise<
             maxLength={500}
             autoFocus
             aria-label="Edit memory item"
-            className="selectable min-w-0 flex-1 rounded-md border border-accent bg-canvas px-2 py-1 outline-none"
+            className="field field-sm selectable min-w-0 flex-1"
           />
         )}
-        <div className="flex shrink-0 gap-1.5">
+        <div className="flex shrink-0 gap-2">
           {draft === null ? (
             <SmallButton onClick={() => setDraft(item.content)}>Edit</SmallButton>
           ) : (
@@ -202,7 +200,7 @@ function MemoryRow({ item, onAct }: { item: MemoryItem; onAct: (action: Promise<
           <SmallButton onClick={() => onAct(core.call('memory.delete', { id: item.id }))}>Erase</SmallButton>
         </div>
       </div>
-      <p className="mt-1 text-[11px] text-muted">
+      <p className="meta mt-0.5">
         {CATEGORY_LABELS[item.category]} · {item.source === 'assistant' ? 'saved by the assistant' : 'added by you'} ·{' '}
         {new Date(item.updatedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
         {item.afterOutsideContent && (
@@ -215,7 +213,7 @@ function MemoryRow({ item, onAct }: { item: MemoryItem; onAct: (action: Promise<
 
 function SmallButton({ onClick, children }: { onClick: () => void; children: string }) {
   return (
-    <button type="button" onClick={onClick} className="rounded-md border border-line px-2 py-1 text-[12px] hover:bg-line/50">
+    <button type="button" onClick={onClick} className="btn btn-sm">
       {children}
     </button>
   );

@@ -1,4 +1,5 @@
 import type { ToolCallRecord } from '@assistant/protocol';
+import { Icon, type IconName } from './Sketch';
 
 export type ToolChipState =
   | { phase: 'running'; callId: string; title: string }
@@ -8,29 +9,27 @@ export type ToolChipState =
 export function ToolChip({ state }: { state: ToolChipState }) {
   if (state.phase === 'running') {
     return (
-      <div className="flex items-baseline gap-2 text-muted" data-testid="tool-chip" data-outcome="running">
-        <span aria-hidden="true">…</span>
+      <div className="chip" data-testid="tool-chip" data-outcome="running">
+        <Icon name="dots" className="icon-sm icon-bold text-warn" />
         <span>{state.title}</span>
       </div>
     );
   }
 
   const { call } = state;
-  const view =
+  const view: { mark: IconName; tone: string; suffix: string } =
     call.outcome === 'executed'
-      ? { mark: '✓', tone: 'text-ok', suffix: '' }
+      ? { mark: 'check', tone: 'text-ok', suffix: '' }
       : call.outcome === 'denied'
-        ? { mark: '✕', tone: 'text-bad', suffix: 'not done' }
+        ? { mark: 'cross', tone: 'text-bad', suffix: 'not done' }
         : call.outcome === 'queued'
-          ? { mark: '◷', tone: 'text-warn', suffix: 'waiting for your approval' }
-          : { mark: '!', tone: 'text-warn', suffix: 'failed' };
+          ? { mark: 'clock', tone: 'text-warn', suffix: 'waiting for your approval' }
+          : { mark: 'bang', tone: 'text-warn', suffix: 'failed' };
 
   return (
-    <div className="flex items-baseline gap-2 text-muted" data-testid="tool-chip" data-outcome={call.outcome}>
-      <span className={view.tone} aria-hidden="true">
-        {view.mark}
-      </span>
-      <span className="selectable">
+    <div className="chip" data-testid="tool-chip" data-outcome={call.outcome}>
+      <Icon name={view.mark} className={`icon-sm icon-bold ${view.tone}`} />
+      <span className="selectable min-w-0">
         {call.title}
         {view.suffix && <span className={view.tone}> · {view.suffix}</span>}
         {call.detail && <span> — {call.detail}</span>}

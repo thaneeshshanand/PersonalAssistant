@@ -1,6 +1,7 @@
 import { core as coreClient } from '../lib/core';
 import type { CoreState } from '../lib/useCoreStatus';
 import { sections, type SectionId } from '../sections';
+import { Blob, Icon, VerticalRule } from './Sketch';
 
 interface SidebarProps {
   active: SectionId;
@@ -12,10 +13,12 @@ interface SidebarProps {
 
 export function Sidebar({ active, onSelect, core, inboxCount }: SidebarProps) {
   return (
-    <aside className="flex w-52 shrink-0 flex-col border-r border-line bg-panel">
+    <aside className="relative flex w-57 shrink-0 flex-col">
+      <VerticalRule />
       {/* Room for the window's traffic-light buttons. */}
       <div className="drag-region h-11 shrink-0" />
-      <nav className="flex-1 overflow-y-auto px-2" aria-label="Sections">
+      <p className="shrink-0 px-6 pb-3 text-2xl">Assistant</p>
+      <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3" aria-label="Sections">
         {sections.map((section) => {
           const selected = section.id === active;
           return (
@@ -25,22 +28,15 @@ export function Sidebar({ active, onSelect, core, inboxCount }: SidebarProps) {
               onClick={() => onSelect(section.id)}
               data-section={section.id}
               aria-current={selected ? 'page' : undefined}
-              className={`mb-0.5 block w-full rounded-md px-2.5 py-1.5 text-left ${
-                selected ? 'bg-accent/15 font-medium text-ink' : 'text-muted hover:bg-line/60 hover:text-ink'
-              }`}
+              className="nav-item shrink-0"
             >
-              <span className="flex items-center justify-between gap-2">
-                {section.label}
-                {section.id === 'automations' && inboxCount > 0 && (
-                  <span
-                    className="rounded-full bg-warn px-1.5 text-[10px] font-semibold text-white"
-                    aria-label={`${inboxCount} waiting for approval`}
-                    data-testid="inbox-badge"
-                  >
-                    {inboxCount}
-                  </span>
-                )}
-              </span>
+              <Icon name={section.id} />
+              <span className="min-w-0 flex-1 truncate">{section.label}</span>
+              {section.id === 'automations' && inboxCount > 0 && (
+                <span className="count" aria-label={`${inboxCount} waiting for approval`} data-testid="inbox-badge">
+                  {inboxCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -53,26 +49,27 @@ export function Sidebar({ active, onSelect, core, inboxCount }: SidebarProps) {
 function CoreStatusLine({ core }: { core: CoreState }) {
   const paused = core.phase === 'running' && core.status.agent.paused;
   const view = paused
-    ? { dot: 'bg-warn', text: 'Paused' }
+    ? ({ state: 'warn', text: 'Paused' } as const)
     : core.phase === 'running'
-      ? { dot: 'bg-ok', text: 'Running · encrypted' }
+      ? ({ state: 'ok', text: 'Running · encrypted' } as const)
       : core.phase === 'failed'
-        ? { dot: 'bg-bad', text: 'Core unavailable' }
-        : { dot: 'bg-warn', text: 'Core starting…' };
+        ? ({ state: 'bad', text: 'Core unavailable' } as const)
+        : ({ state: 'warn', text: 'Core starting…' } as const);
   return (
     <div
-      className="flex items-center gap-2 border-t border-line px-3 py-2.5 text-[11px] text-muted"
+      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 py-3 pl-6 pr-4 text-xs text-soft"
       data-testid="core-status"
       data-phase={core.phase}
       data-paused={paused}
     >
-      <span className={`h-2 w-2 rounded-full ${view.dot}`} aria-hidden="true" />
-      <span className="flex-1">{view.text}</span>
+      <Blob state={view.state} />
+      <span className="whitespace-nowrap">{view.text}</span>
+      {/* The lettering is too wide for both on one line, so the button sits under the status. */}
       {core.phase === 'running' && (
         <button
           type="button"
           onClick={() => void coreClient.call('agent.setPaused', { paused: !paused })}
-          className="rounded px-1.5 py-0.5 hover:bg-line/60 hover:text-ink"
+          className="btn btn-sm ml-4.5"
         >
           {paused ? 'Resume' : 'Pause'}
         </button>

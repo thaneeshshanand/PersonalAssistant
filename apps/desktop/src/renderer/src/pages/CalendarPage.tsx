@@ -5,7 +5,7 @@ import { errorMessage, formatClock, formatDay } from '../lib/format';
 import { useGoogle } from '../lib/useGoogle';
 import { useList } from '../lib/useList';
 
-const button = 'rounded-md border border-line px-2.5 py-1 hover:bg-line/50';
+const button = 'btn btn-sm';
 
 /**
  * Your Google Calendar: connecting it, and what is coming up. Event text is
@@ -30,8 +30,8 @@ export function CalendarPage() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl px-10 py-8">
-      <h1 className="text-lg font-semibold">Calendar</h1>
+    <div className="page">
+      <h1 className="page-title">Calendar</h1>
       {(error ?? google.error) && (
         <p className="mt-3 text-bad" role="alert">
           {error ?? google.error}
@@ -45,7 +45,7 @@ export function CalendarPage() {
       {status === null ? (
         !google.error && <p className="mt-6 text-muted">Loading…</p>
       ) : waiting || status.connecting ? (
-        <div className="mt-6 rounded-lg border border-line px-4 py-3" data-testid="google-waiting">
+        <div className="sheet mt-6" data-testid="google-waiting">
           <p>Waiting for you to finish signing in to Google in your browser…</p>
           <button type="button" onClick={() => void core.call('google.cancelConnect', {})} className={`mt-3 ${button}`}>
             Cancel
@@ -90,7 +90,7 @@ function Setup({
         <code>docs/GOOGLE_SETUP.md</code> in this project.
       </p>
 
-      <div className="mt-4 rounded-lg border border-line px-4 py-3">
+      <div className="sheet mt-4 px-5 py-4">
         {needsClient ? (
           <div className="flex flex-col gap-2">
             <label className="flex items-center gap-3">
@@ -101,7 +101,7 @@ function Setup({
                 spellCheck={false}
                 autoComplete="off"
                 placeholder="…apps.googleusercontent.com"
-                className="selectable min-w-0 flex-1 rounded-md border border-line bg-canvas px-2.5 py-1.5 outline-none focus:border-accent"
+                className="field selectable min-w-0 flex-1"
               />
             </label>
             <label className="flex items-center gap-3">
@@ -112,7 +112,7 @@ function Setup({
                 onChange={(event) => setClientSecret(event.target.value)}
                 spellCheck={false}
                 autoComplete="off"
-                className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-2.5 py-1.5 outline-none focus:border-accent"
+                className="field min-w-0 flex-1"
               />
             </label>
           </div>
@@ -135,7 +135,7 @@ function Setup({
             <input type="radio" name="access" checked={access === 'read-write'} onChange={() => setAccess('read-write')} />
             <span>Read and change my calendar</span>
           </label>
-          <p className="mt-1.5 text-[11px] text-muted">
+          <p className="meta mt-1.5">
             Either way, Permissions decides what it does by itself: adding or changing an event asks you first, and
             deleting one always does.
           </p>
@@ -144,11 +144,11 @@ function Setup({
         <button
           type="submit"
           disabled={needsClient && clientId.trim() === ''}
-          className="mt-4 rounded-md bg-accent px-3 py-1.5 font-medium text-white disabled:opacity-40"
+          className="btn btn-primary mt-4"
         >
           Connect
         </button>
-        <p className="mt-2 text-[11px] text-muted">
+        <p className="meta mt-2">
           Your browser opens on Google's own sign-in page. The assistant never sees your Google password.
         </p>
       </div>
@@ -176,10 +176,10 @@ function Connected({
 
   return (
     <>
-      <div className="mt-4 flex items-center gap-3 rounded-lg border border-line px-4 py-3" data-testid="google-connected">
+      <div className="sheet mt-5 flex flex-wrap items-center gap-3" data-testid="google-connected">
         <div className="min-w-0 flex-1">
           <p className="selectable">Connected{status.account ? ` as ${status.account}` : ''}</p>
-          <p className="mt-0.5 text-[11px] text-muted">
+          <p className="meta">
             {status.access === 'read'
               ? 'The assistant can read this calendar but not change it.'
               : 'The assistant can read this calendar and, with your approval, change it.'}
@@ -195,8 +195,8 @@ function Connected({
         </button>
       </div>
 
-      <div className="mt-6 flex items-center justify-between">
-        <h2 className="text-xs font-medium uppercase tracking-wide text-muted">Next two weeks</h2>
+      <div className="mt-7 flex items-center justify-between">
+        <h2 className="section-title">Next two weeks</h2>
         <button type="button" onClick={agenda.reload} className={button}>
           Refresh
         </button>
@@ -213,9 +213,9 @@ function Connected({
       ) : (
         <div data-testid="agenda">
           {days.map(([day, events]) => (
-            <section key={day} className="mt-3" aria-label={day}>
-              <h3 className="text-[12px] font-medium">{day === today ? 'Today' : formatDay(day)}</h3>
-              <ul className="mt-1 rounded-lg border border-line">
+            <section key={day} className="mt-4" aria-label={day} data-tone={day === today ? 'sky' : undefined}>
+              <h3 className="text-lg text-soft">{day === today ? 'Today' : formatDay(day)}</h3>
+              <ul className="sheet timed mt-1.5">
                 {events.map((event) => (
                   <EventRow key={`${event.calendarId}/${event.id}`} event={event} />
                 ))}
@@ -237,13 +237,11 @@ export function EventRow({ event }: { event: CalendarEvent }) {
     event.repeating ? 'repeats' : null,
   ].filter(Boolean);
   return (
-    <li className="flex items-baseline gap-3 border-b border-line px-4 py-2.5 last:border-b-0" data-testid="calendar-event">
-      <span className="w-24 shrink-0 tabular-nums text-muted">
-        {event.allDay ? 'All day' : `${formatClock(event.start)} – ${formatClock(event.end)}`}
-      </span>
-      <div className="min-w-0 flex-1">
+    <li className="row" data-testid="calendar-event">
+      <span className="time">{event.allDay ? 'All day' : `${formatClock(event.start)} – ${formatClock(event.end)}`}</span>
+      <div className="min-w-0">
         <p className="selectable">{event.title}</p>
-        {details.length > 0 && <p className="selectable mt-0.5 text-[11px] text-muted">{details.join(' · ')}</p>}
+        {details.length > 0 && <p className="meta selectable">{details.join(' · ')}</p>}
       </div>
     </li>
   );

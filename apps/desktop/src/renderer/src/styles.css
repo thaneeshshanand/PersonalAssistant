@@ -1,47 +1,945 @@
 @import 'tailwindcss';
 
+/*
+ * The look: "Whiteboard" in light mode (ink outlines, pastel fills, a dotted
+ * canvas) and "Chalkboard" in dark mode (chalk lines on a green board). Both
+ * are hand-lettered in Excalidraw's typefaces. The app's content policy
+ * allows no inline styles and no remote files, so everything visual lives in
+ * this stylesheet and the fonts are served from the app's own files.
+ */
+
+@font-face {
+  font-family: 'Excalifont';
+  src: url('./assets/fonts/Excalifont-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Comic Shanns';
+  src: url('./assets/fonts/ComicShanns-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
-  --color-canvas: #ffffff;
-  --color-panel: #f5f5f4;
-  --color-line: #e7e5e4;
-  --color-ink: #1c1917;
-  --color-muted: #78716c;
-  --color-accent: #4f46e5;
-  --color-ok: #15803d;
-  --color-warn: #b45309;
-  --color-bad: #b91c1c;
+  --font-sans: 'Excalifont', 'Chalkboard SE', 'Comic Sans MS', cursive;
+  --font-mono: 'Comic Shanns', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* Hand lettering needs more room than a system font: nothing below 14px. */
+  --text-xs: 14px;
+  --text-xs--line-height: 1.3;
+  --text-sm: 15px;
+  --text-sm--line-height: 1.3;
+  --text-base: 17px;
+  --text-base--line-height: 1.35;
+  --text-lg: 20px;
+  --text-lg--line-height: 1.25;
+  --text-xl: 23px;
+  --text-xl--line-height: 1.15;
+  --text-2xl: 27px;
+  --text-2xl--line-height: 1.1;
+  --text-3xl: 36px;
+  --text-3xl--line-height: 1;
+
+  --color-canvas: #fcfcfa;
+  --color-paper: #ffffff;
+  --color-ink: #1e1e1e;
+  --color-soft: #4b4b45;
+  --color-muted: #63635d;
+  --color-line: #bdbdb6;
+  --color-edge: #1e1e1e;
+  --color-accent: #5b4fd1;
+  --color-accent-ink: #4338b8;
+  --color-on-accent: #ffffff;
+  --color-accent-fill: #e4e0ff;
+  --color-ok: #2b8a3e;
+  --color-warn: #ad4e00;
+  --color-bad: #c92a2a;
+}
+
+:root {
+  color-scheme: light;
+
+  /* Uneven corners are what make a box look drawn by hand. Two of each, so neighbours differ. */
+  --wob-a: 255px 15px 225px 15px / 15px 225px 15px 255px;
+  --wob-b: 15px 225px 15px 255px / 255px 15px 225px 15px;
+  --pill-a: 40px 12px 36px 14px / 14px 34px 12px 38px;
+  --pill-b: 14px 36px 12px 40px / 38px 12px 34px 14px;
+  --box-a: 7px 3px 8px 3px / 3px 8px 3px 7px;
+  --box-b: 3px 8px 3px 7px / 7px 3px 8px 3px;
+
+  --ground: radial-gradient(#d4d4ce 1.2px, transparent 1.5px);
+  --ground-size: 22px 22px;
+  --divider: #1e1e1e;
+  --divider-dash: none;
+
+  --sheet-edge: #1e1e1e;
+  --sheet-style: solid;
+  --strong-edge: #1e1e1e;
+
+  --btn-bg: #fcfcfa;
+  --btn-edge: #1e1e1e;
+  --btn-style: solid;
+  --primary-bg: #5b4fd1;
+  --primary-bg-hover: #4a3fbd;
+  --primary-ink: #ffffff;
+  --primary-edge: #1e1e1e;
+  --danger-bg: #ffd6d6;
+  --danger-bg-hover: #ffbdbd;
+  --danger-ink: #1e1e1e;
+  --danger-edge: #1e1e1e;
+  --field-bg: #ffffff;
+
+  --seg-on-bg: #5b4fd1;
+  --seg-on-ink: #ffffff;
+  --seg-off-bg: #deded8;
+  --seg-off-ink: #1e1e1e;
+
+  --nav-on-bg: #e4e0ff;
+  --nav-on-edge: #1e1e1e;
+  --nav-on-ink: #1e1e1e;
+  --nav-hover: rgb(30 30 30 / 0.06);
+
+  --bubble-bg: #d9ecff;
+  --bubble-edge: #1e1e1e;
+  --bubble-ink: #1e1e1e;
+  --chip-edge: #7d7d76;
+
+  --marker: #ffe95c;
+  --strong-ink: inherit;
+  --selection: #ffe95c;
+  --sun-fill: #ffe066;
+  --sun-edge: #1e1e1e;
+
+  /* A cross-hatched "shadow" drawn behind the cards that matter most. */
+  --hachure: repeating-linear-gradient(-55deg, #1e1e1e 0 1.4px, transparent 1.4px 6px);
+  --hachure-shift: 8px;
+
+  /* Tones: fill, outline, heading colour and row lines for a tinted block. */
+  --fill-note: #fff3bf;
+  --edge-note: #1e1e1e;
+  --ink-note: #1e1e1e;
+  --line-note: #cdbf7c;
+  --fill-sky: #edf5ff;
+  --edge-sky: #1e1e1e;
+  --ink-sky: #1e1e1e;
+  --line-sky: #a9b9cc;
+  --fill-rose: #ffe3e3;
+  --edge-rose: #1e1e1e;
+  --ink-rose: #1e1e1e;
+  --line-rose: #cfa5a5;
+  --fill-peach: #ffe8cc;
+  --edge-peach: #1e1e1e;
+  --ink-peach: #1e1e1e;
+  --line-peach: #d1b28a;
+  --fill-mint: #dcf5e3;
+  --edge-mint: #1e1e1e;
+  --ink-mint: #1e1e1e;
+  --line-mint: #9fc3aa;
+
+  --tag-ink: #1e1e1e;
+  --tag-edge: #1e1e1e;
+  --tag-low-edge: #9a9a93;
+  --tag-medium-bg: #ffc078;
+  --tag-high-bg: #ffa8a8;
+  --tag-ok-bg: #b2f2bb;
+  --tag-info-bg: #d9ecff;
+
+  /* What an approval card looks like at each level of risk. */
+  --ask-width: 2px;
+  --ask-echo: -4px -3px -3px -4px;
+  --ask-fill-low: #ffffff;
+  --ask-edge-low: #1e1e1e;
+  --ask-fill-medium: #fff3bf;
+  --ask-edge-medium: #1e1e1e;
+  --ask-fill-high: #ffd6d6;
+  --ask-edge-high: #1e1e1e;
+
+  --squiggle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 12' preserveAspectRatio='none'%3E%3Cpath d='M3 7C22 2 38 10 58 5S96 3 117 7' fill='none' stroke='%235b4fd1' stroke-width='3' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4.5 12.5L9.5 18L19.5 6' fill='none' stroke='%235b4fd1' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --dot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 5.6C15.6 5.4 18.5 8.4 18.3 12C18.4 15.7 15.5 18.5 12 18.3C8.3 18.4 5.5 15.6 5.7 12C5.5 8.4 8.4 5.5 12 5.6Z' fill='%235b4fd1'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 9L12 16.2L19 8.8' fill='none' stroke='%231e1e1e' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-canvas: #1c1917;
-    --color-panel: #171412;
-    --color-line: #2e2a27;
-    --color-ink: #f5f5f4;
-    --color-muted: #a8a29e;
-    --color-accent: #818cf8;
-    --color-ok: #4ade80;
-    --color-warn: #fbbf24;
-    --color-bad: #f87171;
+    color-scheme: dark;
+
+    --color-canvas: #20302b;
+    --color-paper: rgb(0 0 0 / 0.14);
+    --color-ink: #f3f0e6;
+    --color-soft: #c9d5ce;
+    --color-muted: #aebdb5;
+    --color-line: rgb(243 240 230 / 0.28);
+    --color-edge: #f3f0e6;
+    --color-accent: #ffd866;
+    --color-accent-ink: #ffd866;
+    --color-on-accent: #1c2824;
+    --color-accent-fill: rgb(255 216 102 / 0.16);
+    --color-ok: #8fe3b4;
+    --color-warn: #ffd866;
+    --color-bad: #ff9d8a;
+
+    /* Where the board was wiped: two faint smudges. */
+    --ground:
+      radial-gradient(ellipse at 18% 8%, rgb(255 255 255 / 0.055), transparent 42%),
+      radial-gradient(ellipse at 88% 78%, rgb(255 255 255 / 0.04), transparent 46%);
+    --ground-size: 100% 100%;
+    --divider: rgb(243 240 230 / 0.4);
+    --divider-dash: 7 6;
+
+    --sheet-edge: rgb(243 240 230 / 0.5);
+    --sheet-style: dashed;
+    --strong-edge: #f3f0e6;
+
+    --btn-bg: transparent;
+    --btn-edge: rgb(243 240 230 / 0.6);
+    --btn-style: dashed;
+    --primary-bg: #f3f0e6;
+    --primary-bg-hover: #ffffff;
+    --primary-ink: #1c2824;
+    --primary-edge: #f3f0e6;
+    --danger-bg: transparent;
+    --danger-bg-hover: rgb(255 157 138 / 0.14);
+    --danger-ink: #ffb3a3;
+    --danger-edge: #ff9d8a;
+    --field-bg: rgb(0 0 0 / 0.16);
+
+    --seg-on-bg: #ffd866;
+    --seg-on-ink: #1c2824;
+    --seg-off-bg: rgb(243 240 230 / 0.2);
+    --seg-off-ink: #f3f0e6;
+
+    --nav-on-bg: #ffd866;
+    --nav-on-edge: #ffd866;
+    --nav-on-ink: #1c2824;
+    --nav-hover: rgb(243 240 230 / 0.08);
+
+    --bubble-bg: rgb(147 205 255 / 0.06);
+    --bubble-edge: #93cdff;
+    --bubble-ink: #d9edff;
+    --chip-edge: rgb(174 189 181 / 0.6);
+
+    --marker: transparent;
+    --strong-ink: #ffd866;
+    --selection: rgb(255 216 102 / 0.35);
+    --sun-fill: none;
+    --sun-edge: #ffd866;
+
+    --hachure: none;
+    --hachure-shift: 0px;
+
+    --fill-note: rgb(255 216 102 / 0.07);
+    --edge-note: rgb(255 216 102 / 0.65);
+    --ink-note: #ffd866;
+    --line-note: rgb(255 216 102 / 0.3);
+    --fill-sky: rgb(147 205 255 / 0.05);
+    --edge-sky: rgb(147 205 255 / 0.6);
+    --ink-sky: #93cdff;
+    --line-sky: rgb(147 205 255 / 0.3);
+    --fill-rose: rgb(255 157 138 / 0.06);
+    --edge-rose: rgb(255 157 138 / 0.65);
+    --ink-rose: #ff9d8a;
+    --line-rose: rgb(255 157 138 / 0.3);
+    --fill-peach: rgb(255 216 102 / 0.09);
+    --edge-peach: #ffd866;
+    --ink-peach: #ffd866;
+    --line-peach: rgb(255 216 102 / 0.3);
+    --fill-mint: rgb(143 227 180 / 0.05);
+    --edge-mint: rgb(143 227 180 / 0.6);
+    --ink-mint: #8fe3b4;
+    --line-mint: rgb(143 227 180 / 0.3);
+
+    --tag-ink: #1c2824;
+    --tag-edge: transparent;
+    --tag-low-edge: rgb(243 240 230 / 0.5);
+    --tag-medium-bg: #ffd866;
+    --tag-high-bg: #ff9d8a;
+    --tag-ok-bg: #8fe3b4;
+    --tag-info-bg: #93cdff;
+
+    --ask-width: 3px;
+    --ask-echo: -7px;
+    --ask-fill-low: rgb(243 240 230 / 0.05);
+    --ask-edge-low: #f3f0e6;
+    --ask-fill-medium: rgb(255 216 102 / 0.07);
+    --ask-edge-medium: #ffd866;
+    --ask-fill-high: rgb(255 157 138 / 0.08);
+    --ask-edge-high: #ff9d8a;
+
+    --squiggle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 12' preserveAspectRatio='none'%3E%3Cpath d='M3 7C22 2 38 10 58 5S96 3 117 7' fill='none' stroke='%23ffd866' stroke-width='3' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4.5 12.5L9.5 18L19.5 6' fill='none' stroke='%23ffd866' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --dot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 5.6C15.6 5.4 18.5 8.4 18.3 12C18.4 15.7 15.5 18.5 12 18.3C8.3 18.4 5.5 15.6 5.7 12C5.5 8.4 8.4 5.5 12 5.6Z' fill='%23ffd866'/%3E%3C/svg%3E");
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 9L12 16.2L19 8.8' fill='none' stroke='%23f3f0e6' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   }
 }
 
-html,
-body,
-#root {
-  height: 100%;
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--color-canvas);
+    background-image: var(--ground);
+    background-size: var(--ground-size);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 17px;
+    line-height: 1.35;
+    font-weight: 400;
+    /* Excalifont has one weight; a faked bold smears it. */
+    font-synthesis-weight: none;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    cursor: default;
+  }
+
+  ::selection {
+    background: var(--selection);
+  }
+
+  :focus-visible {
+    outline: 2px dashed var(--color-accent);
+    outline-offset: 3px;
+  }
+
+  ::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
+  }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+  }
+
+  /* Tick boxes and option buttons are drawn, not the system's. */
+  input[type='checkbox'],
+  input[type='radio'] {
+    appearance: none;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    vertical-align: middle;
+    background: var(--field-bg) center / 17px 17px no-repeat;
+    border: 2px solid var(--strong-edge);
+    border-radius: var(--box-a);
+    cursor: pointer;
+  }
+
+  li:nth-child(even) > input[type='checkbox'],
+  label:nth-child(even) > input[type='checkbox'] {
+    border-radius: var(--box-b);
+  }
+
+  input[type='radio'] {
+    border-radius: 52% 48% 55% 45% / 46% 54% 47% 53%;
+  }
+
+  input[type='checkbox']:checked {
+    background-image: var(--tick);
+  }
+
+  input[type='radio']:checked {
+    background-image: var(--dot);
+  }
+
+  input[type='checkbox']:hover:not(:disabled),
+  input[type='radio']:hover:not(:disabled) {
+    background-color: var(--color-accent-fill);
+  }
+
+  input[type='checkbox']:disabled,
+  input[type='radio']:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-line);
+    background-clip: padding-box;
+    border: 3px solid transparent;
+    border-radius: 8px 4px 9px 4px / 4px 9px 4px 8px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-muted);
+  }
 }
 
-body {
-  margin: 0;
-  background: var(--color-canvas);
-  color: var(--color-ink);
-  font-family: var(--font-sans);
-  font-size: 13px;
-  -webkit-font-smoothing: antialiased;
-  user-select: none;
-  cursor: default;
+@layer components {
+  /* ---------- Page furniture ---------- */
+
+  .page {
+    margin-inline: auto;
+    max-width: 880px;
+    padding: 2px 44px 48px;
+  }
+
+  .page-title {
+    width: fit-content;
+    padding-bottom: 12px;
+    font-size: 36px;
+    line-height: 1;
+    background: var(--squiggle) left bottom / 100% 10px no-repeat;
+  }
+
+  .section-title {
+    font-size: 23px;
+    line-height: 1.15;
+    color: var(--tone-ink, var(--color-ink));
+  }
+
+  .meta {
+    font-size: 14px;
+    line-height: 1.3;
+    color: var(--color-muted);
+  }
+
+  /* Clock times, model names and anything else that reads better in even widths. */
+  .mono {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+  }
+
+  .marker {
+    color: var(--strong-ink);
+    background: linear-gradient(180deg, transparent 52%, var(--marker) 52%, var(--marker) 92%, transparent 92%);
+  }
+
+  /* ---------- Icons and doodles ---------- */
+
+  .icon {
+    flex: none;
+    width: 21px;
+    height: 21px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .icon-bold {
+    stroke-width: 2.7;
+  }
+
+  .icon-sm {
+    width: 17px;
+    height: 17px;
+  }
+
+  .sun {
+    flex: none;
+    width: 54px;
+    height: 54px;
+    fill: var(--sun-fill);
+    stroke: var(--sun-edge);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .sun .rays {
+    fill: none;
+  }
+
+  /* The hand-drawn line between the sidebar and the page. */
+  .rule-v {
+    position: absolute;
+    top: 0;
+    right: -5px;
+    width: 10px;
+    height: 100%;
+    fill: none;
+    stroke: var(--divider);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-dasharray: var(--divider-dash);
+    pointer-events: none;
+  }
+
+  .blob {
+    flex: none;
+    width: 11px;
+    height: 11px;
+    stroke: var(--strong-edge);
+    stroke-width: 1.2;
+  }
+
+  .blob[data-state='ok'] {
+    fill: var(--color-ok);
+  }
+
+  .blob[data-state='warn'] {
+    fill: var(--tag-medium-bg);
+  }
+
+  .blob[data-state='bad'] {
+    fill: var(--color-bad);
+  }
+
+  /* ---------- Sidebar ---------- */
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    /* Ten of these, the name above and the status below fit the smallest window without scrolling. */
+    min-height: 36px;
+    padding: 0 10px;
+    border: 2px solid transparent;
+    border-radius: var(--wob-a);
+    color: var(--color-soft);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .nav-item:hover {
+    color: var(--color-ink);
+    background: var(--nav-hover);
+  }
+
+  .nav-item[aria-current='page'] {
+    color: var(--nav-on-ink);
+    background: var(--nav-on-bg);
+    border-color: var(--nav-on-edge);
+    transform: rotate(-1deg);
+  }
+
+  .count {
+    padding: 4px 8px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1;
+    color: var(--tag-ink);
+    background: var(--tag-medium-bg);
+    border: 1.5px solid var(--tag-edge);
+    border-radius: var(--pill-a);
+  }
+
+  /* ---------- Boxes ---------- */
+
+  [data-tone='note'] {
+    --tone-fill: var(--fill-note);
+    --tone-edge: var(--edge-note);
+    --tone-ink: var(--ink-note);
+    --tone-line: var(--line-note);
+  }
+
+  [data-tone='sky'] {
+    --tone-fill: var(--fill-sky);
+    --tone-edge: var(--edge-sky);
+    --tone-ink: var(--ink-sky);
+    --tone-line: var(--line-sky);
+  }
+
+  [data-tone='rose'] {
+    --tone-fill: var(--fill-rose);
+    --tone-edge: var(--edge-rose);
+    --tone-ink: var(--ink-rose);
+    --tone-line: var(--line-rose);
+  }
+
+  [data-tone='peach'] {
+    --tone-fill: var(--fill-peach);
+    --tone-edge: var(--edge-peach);
+    --tone-ink: var(--ink-peach);
+    --tone-line: var(--line-peach);
+  }
+
+  [data-tone='mint'] {
+    --tone-fill: var(--fill-mint);
+    --tone-edge: var(--edge-mint);
+    --tone-ink: var(--ink-mint);
+    --tone-line: var(--line-mint);
+  }
+
+  /* An outlined panel. As a list it holds rows; otherwise it is a card. */
+  .sheet {
+    padding: 12px 18px;
+    background: var(--tone-fill, var(--color-paper));
+    border: 2px var(--sheet-style) var(--tone-edge, var(--sheet-edge));
+    border-radius: var(--wob-a);
+  }
+
+  ul.sheet {
+    padding-block: 2px;
+  }
+
+  section:nth-of-type(even) > .sheet,
+  li:nth-child(even) > .sheet,
+  li.sheet:nth-child(even) {
+    border-radius: var(--wob-b);
+  }
+
+  .row {
+    padding: 10px 0;
+    border-bottom: 1.5px dashed var(--tone-line, var(--color-line));
+  }
+
+  .row:last-child {
+    border-bottom: 0;
+  }
+
+  /* Rows that start with a time: the first column is as wide as the widest time. */
+  .timed {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 14px;
+  }
+
+  .timed > .row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+  }
+
+  .time {
+    font-family: var(--font-mono);
+    font-size: 15px;
+    white-space: nowrap;
+    color: var(--tone-ink, var(--color-ink));
+  }
+
+  /* A notice inside a page: something is paused, waiting or wrong. */
+  .callout {
+    padding: 8px 16px;
+    color: var(--color-ink);
+    background: var(--fill-peach);
+    border: 2px solid var(--edge-peach);
+    border-radius: var(--wob-b);
+  }
+
+  .hachure {
+    margin: var(--hachure-shift) 0 0 var(--hachure-shift);
+    background-image: var(--hachure);
+    border-radius: var(--wob-a);
+  }
+
+  .hachure > * {
+    transform: translate(calc(-1 * var(--hachure-shift)), calc(-1 * var(--hachure-shift)));
+  }
+
+  /* ---------- Approval cards ---------- */
+
+  .ask {
+    --ask-fill: var(--ask-fill-medium);
+    --ask-edge: var(--ask-edge-medium);
+    position: relative;
+    padding: 16px 24px 18px;
+    background: var(--ask-fill);
+    border: var(--ask-width) solid var(--ask-edge);
+    border-radius: var(--wob-a);
+  }
+
+  .ask[data-risk='low'] {
+    --ask-fill: var(--ask-fill-low);
+    --ask-edge: var(--ask-edge-low);
+  }
+
+  .ask[data-risk='high'] {
+    --ask-fill: var(--ask-fill-high);
+    --ask-edge: var(--ask-edge-high);
+  }
+
+  /* A second, lighter stroke around the card, as if the box was drawn twice. */
+  .ask::after {
+    content: '';
+    position: absolute;
+    inset: var(--ask-echo);
+    border: 1.5px solid var(--ask-edge);
+    border-radius: var(--wob-b);
+    opacity: 0.4;
+    pointer-events: none;
+    transform: rotate(-0.35deg);
+  }
+
+  .ask-kicker {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    letter-spacing: 0.04em;
+    color: var(--ask-edge);
+  }
+
+  .ask-title {
+    font-size: 23px;
+    line-height: 1.2;
+  }
+
+  /* ---------- Tags ---------- */
+
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: fit-content;
+    padding: 1px 12px;
+    font-size: 15px;
+    line-height: 1.35;
+    white-space: nowrap;
+    color: var(--tag-ink);
+    background: var(--tag-info-bg);
+    border: 1.5px solid var(--tag-edge);
+    border-radius: var(--pill-a);
+  }
+
+  .tag[data-tone='low'] {
+    color: var(--color-muted);
+    background: none;
+    border: 1.5px dashed var(--tag-low-edge);
+  }
+
+  .tag[data-tone='medium'] {
+    background: var(--tag-medium-bg);
+  }
+
+  .tag[data-tone='high'] {
+    background: var(--tag-high-bg);
+  }
+
+  .tag[data-tone='ok'] {
+    background: var(--tag-ok-bg);
+  }
+
+  .tag-tilt {
+    transform: rotate(-2deg);
+  }
+
+  /* ---------- Buttons ---------- */
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex: none;
+    min-height: 38px;
+    padding: 2px 16px;
+    color: var(--color-ink);
+    text-align: center;
+    background: var(--btn-bg);
+    border: 2px var(--btn-style) var(--btn-edge);
+    border-radius: var(--pill-a);
+    cursor: pointer;
+    transition:
+      transform 0.12s ease,
+      background-color 0.12s ease;
+  }
+
+  .btn:nth-of-type(even) {
+    border-radius: var(--pill-b);
+  }
+
+  .btn:hover:not(:disabled) {
+    background: var(--color-accent-fill);
+    transform: rotate(-1.2deg);
+  }
+
+  .btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .btn-sm {
+    min-height: 30px;
+    padding: 0 12px;
+    font-size: 15px;
+    border-width: 1.5px;
+  }
+
+  .btn-primary {
+    color: var(--primary-ink);
+    background: var(--primary-bg);
+    border-style: solid;
+    border-color: var(--primary-edge);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--primary-bg-hover);
+  }
+
+  .btn-danger {
+    color: var(--danger-ink);
+    background: var(--danger-bg);
+    border-style: solid;
+    border-color: var(--danger-edge);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: var(--danger-bg-hover);
+  }
+
+  /* A button that is only words until the pointer is over it. */
+  .btn-quiet {
+    color: var(--color-muted);
+    background: none;
+    border-color: transparent;
+  }
+
+  .btn-quiet:hover:not(:disabled) {
+    color: var(--color-ink);
+  }
+
+  /* A small square button holding one icon. */
+  .btn-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 20px;
+    color: var(--color-muted);
+    border-radius: var(--box-a);
+    cursor: pointer;
+  }
+
+  .btn-icon:hover:not(:disabled) {
+    color: var(--color-ink);
+    background: var(--color-accent-fill);
+  }
+
+  .btn-icon:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+
+  /* Off / Ask / Auto and the like: one choice out of a few, side by side. */
+  .seg {
+    display: inline-flex;
+    flex: none;
+    gap: 2px;
+    padding: 2px;
+    background: var(--btn-bg);
+    border: 2px var(--btn-style) var(--btn-edge);
+    border-radius: var(--pill-a);
+  }
+
+  .seg > button {
+    min-width: 44px;
+    min-height: 26px;
+    padding: 0 10px;
+    font-size: 15px;
+    color: var(--color-muted);
+    border-radius: var(--pill-b);
+    cursor: pointer;
+  }
+
+  .seg > button:hover:not(:disabled):not([aria-checked='true']) {
+    color: var(--color-ink);
+    background: var(--color-accent-fill);
+  }
+
+  .seg > button[aria-checked='true'] {
+    color: var(--seg-on-ink);
+    background: var(--seg-on-bg);
+    cursor: default;
+  }
+
+  /* "Off" and "No" are choices too, but they should not look switched on. */
+  .seg > button[aria-checked='true'][data-off] {
+    color: var(--seg-off-ink);
+    background: var(--seg-off-bg);
+  }
+
+  /* ---------- Fields ---------- */
+
+  .field {
+    min-height: 38px;
+    padding: 4px 14px;
+    color: var(--color-ink);
+    background-color: var(--field-bg);
+    border: 2px solid var(--strong-edge);
+    border-radius: var(--pill-b);
+    outline: none;
+  }
+
+  .field:focus {
+    border-color: var(--color-accent);
+  }
+
+  .field:disabled {
+    opacity: 0.6;
+  }
+
+  textarea.field {
+    padding: 10px 16px;
+    border-radius: var(--wob-a);
+  }
+
+  select.field {
+    appearance: none;
+    padding-right: 36px;
+    background-image: var(--chevron);
+    background-repeat: no-repeat;
+    background-position: right 11px center;
+    background-size: 15px 15px;
+    cursor: pointer;
+  }
+
+  .field-sm {
+    min-height: 30px;
+    padding-block: 0;
+    font-size: 15px;
+    border-width: 1.5px;
+  }
+
+  /* ---------- Chat ---------- */
+
+  .bubble {
+    max-width: 72%;
+    padding: 8px 18px;
+    white-space: pre-wrap;
+    color: var(--bubble-ink);
+    background: var(--bubble-bg);
+    border: 2px solid var(--bubble-edge);
+    border-radius: var(--wob-a);
+    transform: rotate(0.5deg);
+  }
+
+  [data-role='user']:nth-of-type(even) > .bubble {
+    border-radius: var(--wob-b);
+    transform: rotate(-0.4deg);
+  }
+
+  /* One line per action the assistant took: a dashed label with a mark. */
+  .chip {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 3px 14px 3px 10px;
+    font-size: 15px;
+    line-height: 1.35;
+    color: var(--color-soft);
+    border: 1.5px dashed var(--chip-edge);
+    border-radius: var(--pill-a);
+  }
+
+  .chip > .icon {
+    margin-top: 1.5px;
+  }
 }
 
 /* Lets the window be dragged by its top strip, as with a native title bar. */
@@ -52,4 +950,14 @@ body {
 .selectable {
   user-select: text;
   cursor: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn {
+    transition: none;
+  }
+
+  .btn:hover:not(:disabled) {
+    transform: none;
+  }
 }
