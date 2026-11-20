@@ -6,13 +6,14 @@ What is open. Move an item out of this file when it is done, in the same commit 
 
 These are built and tested, but against stand-ins or by tests only. Each is a place where the first real use is the first real test. Working through this list comes before adding features.
 
-1. **A real request to each keyed provider.** Anthropic, OpenAI and Gemini by API key have only run against a local server that speaks their wire formats. Nothing has run with a real key. The thing most likely to differ is how each provider accepts the tool descriptions.
+1. **A real request to each keyed provider.** Anthropic, OpenAI and Gemini by API key have only run against a local server that speaks their wire formats. Text, tool requests, tool answers, refusals, a rejected key, rate limits and outages were exercised through it. Nothing has run with a real key. The thing most likely to differ is how each provider accepts the tool descriptions.
 2. **Reading and changing real Google events.** Signing in worked against Google itself on 20 November 2026, with an External client in Testing. Listing, adding, changing, deleting and inviting have otherwise only run against a stand-in.
 3. **The first real launch of the installed app.** `npm run package:verify` checks the packaged app from the outside, always with a throwaway data folder and a stand-in keychain. The real Keychain, the menu bar icon and notifications in the installed app are not covered.
 4. **Start at login.** The switch calls the macOS login-item service, which has never been exercised, because doing so changes a system setting. It may behave differently for a build signed for this Mac only.
 5. **The snooze button on a reminder notification.** It needs a properly signed build. Whether it appears in the present build has not been checked.
 6. **A conversation on a dedicated Claude token.** Saving and removing a token are tested. A conversation that uses one is not, because that needs your token.
 7. **Regions that use a 12-hour clock.** The screens have only been looked at with 24-hour times.
+8. **The checks on GitHub.** Set up on 20 November 2026. Until then the unit tests had only ever run on macOS, and the checks run them on Linux. Remove this item once a run has been seen to pass.
 
 ## Known issues
 
