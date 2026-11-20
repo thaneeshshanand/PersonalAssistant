@@ -151,7 +151,8 @@ While the assistant is paused everything is denied, reads included.
 
 ### D-027 · The assistant cannot reach its own controls
 18 Nov 2026 · M1 · In force
-Changing permissions, answering an approval, pausing and resuming, sharing folders, creating scheduled tasks, changing settings and reading secrets are requests only a client can make. None of them is a tool, so nothing the assistant reads can make it do any of them.
+Changing permissions, answering an approval, pausing and resuming, granting or revoking a folder, creating scheduled tasks, changing settings, erasing memory and reading secrets are requests only a client can make. None of them is a tool, so nothing the assistant reads can make it do any of them.
+The one thing it can do in this area is ask: a tool, `request_folder_access`, puts a request to share a folder in front of you. If you approve, the macOS folder dialog opens and you pick the folder (D-034).
 
 ### D-028 · Approvals are drawn from the validated request, not from what the model wrote
 18 Nov 2026 · M1 · In force
@@ -183,7 +184,7 @@ The assistant works in one workspace folder. Any other folder needs a grant, whi
 
 ### D-034 · A folder path only ever comes from the macOS folder dialog
 18 Nov 2026 · M2 · In force
-Neither the window nor the model can supply one. The tool the assistant has for this can only ask you to share a folder; you pick it in the system dialog. The home folder itself, anything above it, hidden folders and protected folders are refused even when picked.
+Neither the window nor the model can supply one. The tool the assistant has for this can only ask you to share a folder; you pick it in the system dialog. It may name the folder it thinks is needed, which is shown to you on the approval and only sets where the dialog opens: what is shared is whichever folder you select. The home folder itself, anything above it, hidden folders and protected folders are refused even when picked. A folder shared this way is shared for a week.
 
 ### D-035 · Paths are judged by where they really point
 18 Nov 2026 · M2 · In force
@@ -263,7 +264,7 @@ Why: moving up re-runs the request from the start, so it must not happen once so
 ### D-052 · The keyed providers share one loop, on the AI SDK, fixed to exact versions
 20 Nov 2026 · M4 · In force
 Anthropic, OpenAI and Gemini by key all run through the Vercel AI SDK. Claude by key goes through the same library, not Anthropic's own SDK, so that all three share one loop.
-Why a library here but not for Google Calendar (D-058): three streaming formats with tool calls are not easy to speak directly, and they change.
+Why a library here but not for Google Calendar (D-062): three streaming formats with tool calls are not easy to speak directly, and they change.
 Safeguards: the libraries read addresses and keys from environment variables when given none, so both are always given outright; every request goes through a check that it is bound for the provider's own address; a redirect is an error; their telemetry and default error logging are off.
 
 ### D-053 · No provider's built-in tools are ever switched on
@@ -435,7 +436,7 @@ Runs from source use `PersonalAssistant-dev`; the installed app uses `PersonalAs
 ### D-087 · Whiteboard in light mode, Chalkboard in dark
 20 Nov 2026 · In force
 You asked for the app to be "interesting and captivating" with "fonts like in excalidraw". Four directions were drawn: A Whiteboard, B Chalkboard, C Notebook, D Poster. You chose "A, with B for dark": ink outlines and pastel fills on a dotted canvas in light mode, chalk lines on a green board in dark mode, both with A's sidebar on the left. C and D were not chosen.
-The four drawings are on a private design canvas: https://claude.ai/artifact/FBbNTb5qshCQuZDt2mTYmT
+The four drawings are on a design canvas that only your own Claude account can open: https://claude.ai/artifact/FBbNTb5qshCQuZDt2mTYmT
 The wireframes in [PLAN.md](PLAN.md) still show how each screen is arranged, not how it looks.
 
 ### D-088 · Lettering is Excalifont, with Comic Shanns for times, model names and code
@@ -479,3 +480,5 @@ Instead of: Claude's private memory folder, which lives on one Mac, outside the 
 ### D-096 · The order the milestones were built in
 18 to 20 Nov 2026 · For the record
 M0, M1, M2, then M5 to M9, then M3, which needed a Google sign-in client, and last M4, which was built against stand-ins because no provider API keys were at hand. M10 is on hold (D-010).
+What the names stand for: M0 repository and shell · M1 agent core (gateway, rules, log, first tools, chat) · M2 permissions and files · M3 Google Calendar · M4 other model providers by key · M5 model and effort routing · M6 independent check and outside content · M7 background work · M8 memory · M9 hardening and packaging · M10 cloud host.
+A few things the plan described within those milestones were not built; they are listed in [ROADMAP.md](ROADMAP.md).

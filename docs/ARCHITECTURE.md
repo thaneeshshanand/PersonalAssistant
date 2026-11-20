@@ -32,7 +32,7 @@ The core also runs with no app at all: `npm run core:smoke` starts it in plain N
 
 ## How one chat message travels
 
-1. A screen calls `core.call('chat.send', …)` (`apps/desktop/src/renderer/src/lib/core.ts`). The request crosses the bridge to the main process, which checks where it came from and that `chat.send` is on the public list, then hands it to the core.
+1. The Chat screen (`apps/desktop/src/renderer/src/pages/ChatPage.tsx`) calls `core.call('chat.send', …)` on the typed client defined in `lib/core.ts`. The request crosses the bridge to the main process, which checks where it came from and that `chat.send` is on the public list, then hands it to the core.
 2. The core checks the parameters against the contract (`packages/core/src/core.ts`) and starts a turn in `agent/chat.ts`. The last 20 messages of the conversation are replayed to the model.
 3. The router grades the request quick, standard, complex or deep (`agent/router.ts`). The provider registry lists who may answer, in your order, leaving out any provider that may not see what the conversation already holds (`agent/providers.ts`).
 4. The chosen engine is given the system prompt (`agent/prompts.ts`, with memory notes), the conversation, and the tools whose capability is switched on. It streams text back, which the core sends to the window as `chat.event`.
@@ -63,27 +63,29 @@ packages/protocol/src/
 
 packages/core/src/
   core.ts         createCore(): builds everything and answers the public API
+  index.ts        what the package exports; version.ts holds its version
   agent/          chat.ts (a turn), router.ts (levels), providers.ts (who answers),
-                  tasks.ts (scheduled tasks), prompts.ts
+                  tasks.ts (scheduled tasks), prompts.ts and context.ts (the system prompt)
   engines/        engine.ts (the interface), claude-subscription.ts, native.ts and
                   vendors.ts (providers by key), fake.ts (scripted, for tests)
   gateway/        gateway.ts (the one place tools run), tool.ts (what a tool declares)
   security/       policy.ts (the rules), capabilities.ts (the fixed list), acl.ts,
                   approvals.ts, rules.ts (saved approvals), judge.ts, inbox.ts,
                   paths.ts (the path guard), audit.ts (the log)
-  tools/          todos, reminders, birthdays, files, memory, calendar
+  tools/          todos, reminders, birthdays, files, memory, calendar; shared.ts (input shapes they share)
   stores/         todos, reminders, birthdays, memory, folders
   files/          file-service.ts (reading and writing within the path guard)
   integrations/google/   oauth.ts, account.ts, calendar.ts, endpoints.ts
   scheduler/      scheduler.ts, recurrence.ts (repeat rules), schedule.ts
-  db/             schema.ts, client.ts, migrate.ts, migrations.generated.ts
+  db/             schema.ts, client.ts, drizzle.ts, migrate.ts, migrations.generated.ts
   ports/          the interfaces the host fills in
 
 apps/desktop/src/
   main/           index.ts (startup, window, menu bar), ipc.ts (the doorway),
                   security.ts (content policy, navigation locks), origin.ts,
                   core-process.ts, supervisor.ts, secrets.ts, host-settings.ts,
-                  appearance.ts, notifications.ts, startup-guard.ts, self-test.ts
+                  appearance.ts, notifications.ts, menu.ts, tray-icon.ts,
+                  startup-guard.ts, self-test.ts
   core-host/      entry.ts (the core process's entry point)
   preload/        index.ts (the bridge)
   renderer/src/   App.tsx, sections.ts, pages/ (one per screen), components/,
@@ -105,7 +107,8 @@ Where the files are on disk is in the [README](../README.md#where-data-lives). T
 | To add | Touch |
 |---|---|
 | A tool | A `defineTool` in `packages/core/src/tools/`, added to the list given to the gateway in `core.ts`. Follow the checklist in [CLAUDE.md](../CLAUDE.md). |
-| A capability | `CapabilityId` in `packages/protocol/src/schemas.ts` and its entry in `packages/core/src/security/capabilities.ts`. |
+| A capability | `CapabilityId` in `packages/protocol/src/schemas.ts` and its entry in `packages/core/src/security/capabilities.ts`. In that same file, `holdsPrivateContent` decides which capabilities bring private content into a conversation, and so which providers may be offered their tools. It matches by name, calendar and files only: a new capability that returns private content must be added to it by hand, or it will go to every provider. |
+| An outside service | Its addresses fixed in one file, as in `packages/core/src/integrations/google/endpoints.ts`. Requests never follow a redirect, anything it issues goes through the secret store, and tests use a strict stand-in, never the real service. |
 | A request a screen can make | Its shape in `packages/protocol/src/api.ts` and its handler in `core.ts`. Remember that this list is everything a client can do, and that the agent can reach none of it. |
 | An app setting | `hostApi` in `packages/protocol/src/api.ts` and its handler in `apps/desktop/src/main/host-settings.ts`. |
 | Something Mac-specific the core needs | A port: the interface in `packages/core/src/ports`, its request in `packages/protocol/src/ports.ts`, the Mac side in `core-process.ts`, the wiring in `core-host/entry.ts`. |

@@ -46,7 +46,7 @@ Each of these is a property the code has today. Most are held in place by a test
 ### Files
 
 - File paths are resolved to where they really point before they are checked, so `..`, absolute paths and symbolic links cannot reach outside the folders you shared. Hidden files, key and password files, your Library, and this app's own data and code are off limits even inside a shared folder.
-- A folder path only ever comes from the macOS folder dialog. Neither the window nor the model can supply one.
+- A folder path only ever comes from the macOS folder dialog. Neither the window nor the model can supply one. The assistant may ask you to share a folder and name the one it has in mind; that name is shown on the approval and only sets where the dialog opens. What is shared is the folder you pick there.
 - The assistant writes documents only (`.md`, `.txt`, `.csv`, `.json` and similar), never scripts or programs, and never marks a file executable.
 
 ### Memory
@@ -105,6 +105,7 @@ Each of these is a property the code has today. Most are held in place by a test
 - **Erasing a memory does not erase the conversation it came from.** If you told the assistant something in chat, your message stays in that conversation's stored history until conversations can be deleted, which is not built yet.
 - **Some things go to whichever provider answers.** The switch for "calendar and file content" covers what the calendar and file tools return. Your own messages, your todos, reminders, birthdays and what the assistant remembers about you go to whichever provider answers. A memory saved from something read in a file travels with the rest of memory.
 - **Sharing a folder shares what is in it.** Hidden files, key and password files and protected locations are refused even inside a shared folder, by their names and places. An ordinary-looking file that happens to hold something private is readable once its folder is shared.
+- **Which capabilities count as private is a list in the code.** Calendar and file content is kept from providers you have not allowed by matching the capability's name. A capability added later that returns private content has to be added to that list by hand (see [ROADMAP.md](ROADMAP.md)).
 - **The independent check is a model's opinion.** It can be wrong in either direction, which is why it can only make a decision stricter and never decides by itself.
 - **The window's content policy is looser while developing.** Hot reload needs inline scripts and a local connection. The strict policy is what the built app serves and what the app tests assert.
 - **Much of this has been tested against stand-ins.** What has not yet run against the real Google, real provider keys or a real installed launch is listed in [ROADMAP.md](ROADMAP.md).

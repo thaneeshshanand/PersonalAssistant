@@ -12,14 +12,14 @@ A security-first personal assistant for the Mac: todos, reminders, birthdays, Go
 
 ## Rules that must hold
 
-Each rule is beside the test that fails when it is broken. Core tests are in `packages/core/tests`, app tests in `apps/desktop/tests/e2e/launch.test.ts`. Never weaken or delete one of these tests to get a change through.
+Each rule is beside the test that fails when it is broken. Core tests are in `packages/core/tests` (`rpc.test.ts` is in `packages/protocol/tests`), app tests in `apps/desktop/tests/e2e/launch.test.ts`. Never weaken or delete one of these tests to get a change through.
 
 | Rule | Guard |
 |---|---|
 | The core and protocol never import Electron or anything Mac-specific. Platform needs go through a port. | `core.test.ts`: "imports nothing from Electron in core or protocol" |
 | Every tool request goes through the gateway. An engine never runs anything, and every provider gets the same decisions. | `conformance.test.ts`; `gateway.test.ts` |
 | A model is offered our tools and nothing else. No provider's built-in tools are switched on. | `native.test.ts`: "offers the model our tools only…". The Claude engine's settings (`tools: []`, `settingSources: []`, `strictMcpConfig`, `persistSession: false`) are **by review** and `npm run core:live`. |
-| The agent cannot reach its own controls: permissions, approvals, pause, folder sharing, scheduled tasks, settings, erasing memory. These are client requests, never tools. | `agent.test.ts`: "cannot widen its own permissions or approve its own request"; `background.test.ts`: "cannot be created, changed or approved by the model"; `memory.test.ts`: "gives the model no way to erase or rewrite memory…" |
+| The agent cannot reach its own controls: permissions, approvals, pause, granting folders, scheduled tasks, settings, erasing memory. These are client requests, never tools. (It can ask you to share a folder; you pick it in the macOS dialog.) | `agent.test.ts`: "cannot widen its own permissions or approve its own request"; `background.test.ts`: "cannot be created, changed or approved by the model"; `memory.test.ts`: "gives the model no way to erase or rewrite memory…" |
 | Tool input is checked in the gateway against a strict shape. Unknown tools and extra fields are refused and logged. | `gateway.test.ts`: validation; `agent.test.ts`: "cannot smuggle extra fields…" |
 | The rules are one pure function. Doubt means ask, silence means no, and a failed check never loosens anything. | `policy.test.ts`: "holds for all inputs"; `gateway.test.ts`: "treats an unanswered approval as a refusal"; `judge.test.ts` |
 | Text from files, the calendar or anyone but the user is data: fenced, never obeyed, and it makes later changes ask. | `gateway.test.ts`: "fences the content…"; `judge.test.ts`; `files.test.ts`; `google.test.ts` |
@@ -40,9 +40,11 @@ For a new tool, capability, provider, or anything that reaches outside the app:
 
 1. Name its capability, its effect (read, write, destructive, outward) and its ordinary risk. Say whether what it returns can hold other people's text.
 2. Make the approval describe the real target from checked input. Add a look-up step if the model's word is not enough.
-3. Add hostile cases to its tests: a planted instruction, a forbidden target, a switched-off capability, an unattended run.
-4. Add it to the conformance scenario, to the scripted engine (`packages/core/src/engines/fake.ts`) and to an app test.
-5. Update `docs/SECURITY.md`, and write the decision in `docs/DECISIONS.md`.
+3. If it returns private content, add its capability to `holdsPrivateContent` in `packages/core/src/security/capabilities.ts`. Nothing reminds you: without it the content goes to every provider.
+4. If it talks to a new outside address: fix the address in one file, never follow a redirect, keep what the service issues in the secret store, and build a strict stand-in for tests.
+5. Add hostile cases to its tests in `packages/core/tests`: a planted instruction, a forbidden target, a switched-off capability, an unattended run.
+6. Add it to the conformance scenario, to the scripted engine (`packages/core/src/engines/fake.ts`) and to an app test.
+7. Update `docs/SECURITY.md`, and write the decision in `docs/DECISIONS.md`. If the power was deliberately left out before (see the Scope section there), the new entry replaces the old one, and that is the owner's call to make first.
 
 ## Before every commit
 
@@ -55,7 +57,7 @@ Chain with `&&`, never `;`, so a failure stops the commit. For anything visual a
 ## How the work goes
 
 - **Commit as you go and push.** Commit each working step, then `git push origin main`. Work goes straight to main; there are no pull requests. GitHub runs the type check, unit tests, headless core check and a dependency audit on every push.
-- **Plan first near the boundary.** For the gateway, rules, paths, tools, engines, the main process, the bridge, or build settings: plan before writing, and run a security review before committing, since no pull request will catch it later.
+- **Plan first near the boundary.** For the gateway, rules, paths, tools, engines, the main process, the bridge, or build settings: plan before writing, and run a security review of the pending change before committing (`/security-review` in Claude Code), since no pull request will catch it later.
 - **The reason goes in with the change.** A decision is written in `docs/DECISIONS.md` in the same commit. Entries are replaced, never deleted.
 - **Keep the documents true.** A feature: README. Structure: ARCHITECTURE. Anything security-relevant: SECURITY. A choice: DECISIONS. Work started or finished: ROADMAP.
 - **A dependency is a decision.** Adding one needs an entry. The provider libraries and Electron stay fixed to exact versions.

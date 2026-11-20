@@ -14,7 +14,7 @@ The documents:
 
 ## Status
 
-Milestones M0 to M9 are complete; only the cloud host (M10) is left. You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals.
+Milestones M0 to M9 of the original plan are built, apart from a few things listed in the [roadmap](docs/ROADMAP.md); the cloud host (M10) is on hold. Much of it has so far run against stand-ins, not the real services, which the roadmap also lists. You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals.
 
 While the app is running (its window can be closed; it stays in the menu bar), reminders notify you when they come due, birthdays are announced a week ahead and on the day, and scheduled tasks run on their own. A daily briefing at 08:00 is built in and switched on; change its time or switch it off under Automations. A scheduled task can read what you allow it, but anything it wants to change waits in an inbox for your approval. The Today screen gathers what is due, today's reminders, this week's birthdays and the latest briefing. Nothing fires while the app is not running; missed reminders are announced when it next starts.
 
@@ -35,6 +35,8 @@ The app is drawn as if by hand and lettered in Excalifont, the typeface made for
 It can be built into an installable app; see [Installing the app](#installing-the-app).
 
 ## Commands
+
+Needs Node 22.12 or newer and npm. The app itself is for macOS.
 
 ```bash
 npm install          # install everything
