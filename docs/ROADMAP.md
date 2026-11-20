@@ -13,11 +13,11 @@ These are built and tested, but against stand-ins or by tests only. Each is a pl
 5. **The snooze button on a reminder notification.** It needs a properly signed build. Whether it appears in the present build has not been checked.
 6. **A conversation on a dedicated Claude token.** Saving and removing a token are tested. A conversation that uses one is not, because that needs your token.
 7. **Regions that use a 12-hour clock.** The screens have only been looked at with 24-hour times.
-8. **The checks on GitHub.** Set up on 20 November 2026. Until then the unit tests had only ever run on macOS, and the checks run them on Linux. Remove this item once a run has been seen to pass.
 
 ## Known issues
 
 - **Activity shows a waiting approval as "Blocked"** until it is answered.
+- **The Google setup guide is unsure about one tick box.** It tells you to tick "Use this client for an AI-powered agent" and also says a client made that way has not been tried. A connection has since worked (20 November 2026), but whether that client had the box ticked was not noted. Correct [GOOGLE_SETUP.md](GOOGLE_SETUP.md) once it is known.
 - **Build tools carry known advisories.** `npm audit` reports moderate issues in `minimatch`, used by electron-builder while packaging. Nothing that ships in the app is affected: `npm audit --omit=dev` is clean, and the checks on GitHub fail if that stops being true.
 - **One unit test failed once and could not be reproduced.** The test that makes 200 separate saves to check the memory limit failed once in a full run on 18 November 2026, and not again in over 100 further runs. Its message was not captured. A busy disk is the most likely cause; that is not confirmed. Test databases no longer wait for the disk, and that test has a longer time limit.
 
