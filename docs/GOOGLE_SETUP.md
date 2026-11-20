@@ -4,7 +4,7 @@ The assistant talks to Google Calendar directly from your Mac, using a Google si
 
 The app's side of this has been tested against a stand-in for Google, not yet against Google itself. If a step below does not go as described, the message the app shows is the thing to pass on.
 
-There are two ways to create the client. Use route A unless Google does not offer it to you.
+There are two ways to create the client. Route B works for everyone. Route A is better where Google offers it, but it is not offered to every account: it is described in Google's help, yet did not appear in the console when this guide was first followed (November 2026). If the link in A1 does not show the options described there, use route B.
 
 | | Route A: Personal mode | Route B: External, in Testing |
 |---|---|---|
