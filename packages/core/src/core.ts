@@ -6,6 +6,7 @@ import {
   api,
   createDispatcher,
   RpcError,
+  type CalendarEvent,
   type EventPayload,
   type EventTopic,
   type RpcHandler,
@@ -23,8 +24,13 @@ import type { AgentEngine } from './engines/engine';
 import { FileService } from './files/file-service';
 import { ToolGateway } from './gateway/gateway';
 import { ToolError } from './gateway/tool';
+import { GoogleAccount } from './integrations/google/account';
+import { GoogleCalendar } from './integrations/google/calendar';
+import { GOOGLE_ENDPOINTS, type GoogleEndpoints } from './integrations/google/endpoints';
+import { GoogleAuthError, type Fetch } from './integrations/google/oauth';
 import {
   systemClock,
+  type BrowserOpener,
   type Clock,
   type FileTrash,
   type FolderPicker,
@@ -46,6 +52,7 @@ import { MemoryStore } from './stores/memory';
 import { ReminderStore } from './stores/reminders';
 import { TodoStore } from './stores/todos';
 import { createBirthdayTools } from './tools/birthdays';
+import { createCalendarTools } from './tools/calendar';
 import { createFileTools } from './tools/files';
 import { createMemoryTools } from './tools/memory';
 import { createReminderTools } from './tools/reminders';
@@ -56,6 +63,9 @@ const DATABASE_FILE = 'assistant.db';
 const DATABASE_KEY_NAME = 'db.key';
 const CLAUDE_TOKEN_NAME = 'claude.oauth-token';
 const AUDIT_HEAD_NAME = 'audit.head';
+/** How long today's events are kept before Google is asked again. */
+const TODAY_EVENTS_MAX_AGE_MS = 60_000;
+const MS_PER_DAY = 86_400_000;
 
 export type CoreEventSink = <T extends EventTopic>(topic: T, payload: EventPayload<T>) => void;
 
@@ -90,6 +100,13 @@ export interface CoreOptions {
   taskRunTimeoutMs?: number;
   /** The Claude engine program, when the host ships its own copy. */
   claudeExecutable?: string;
+  /** Shows Google's sign-in page to the user. Without one, no calendar can be connected. */
+  browser?: BrowserOpener;
+  /** Where Google is. Tests point this at a stand-in. */
+  googleEndpoints?: GoogleEndpoints;
+  fetch?: Fetch;
+  /** How long a Google sign-in waits for the user to finish in the browser. */
+  googleConnectTimeoutMs?: number;
 }
 
 export interface Core {
@@ -171,6 +188,45 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const birthdays = new BirthdayStore(db, clock, changed('birthdays'));
   const memory = new MemoryStore(db, clock, changed('memory'));
 
+  const googleEndpoints = options.googleEndpoints ?? GOOGLE_ENDPOINTS;
+  const google = new GoogleAccount({
+    secrets: options.secrets,
+    endpoints: googleEndpoints,
+    browser: {
+      open: async (url) => {
+        // The only page the core ever asks to have opened is Google's sign-in page.
+        if (!url.startsWith(`${googleEndpoints.authorize}?`)) throw new Error('Refusing to open an unexpected address.');
+        if (!options.browser) throw new GoogleAuthError('Signing in to Google is not available here.');
+        await options.browser.open(url);
+      },
+    },
+    fetch: options.fetch ?? fetch,
+    now: () => clock.now().getTime(),
+    changed: changed('google'),
+    ...(options.googleConnectTimeoutMs === undefined ? {} : { connectTimeoutMs: options.googleConnectTimeoutMs }),
+  });
+  await google.load();
+  const calendar = new GoogleCalendar({
+    account: google,
+    endpoints: googleEndpoints,
+    fetch: options.fetch ?? fetch,
+    now: () => clock.now().getTime(),
+  });
+  /** Today's events, kept briefly so that refreshing the Today screen does not ask Google every time. */
+  let todayEvents: { at: number; date: string; events: CalendarEvent[] } | null = null;
+  const calendarChanged = (): void => {
+    todayEvents = null;
+    emit('data.changed', { kind: 'calendar' });
+  };
+  /** What the model is told about the calendar, which depends on whether one is connected. */
+  const promptNotes = (): string[] =>
+    !google.connected()
+      ? ['Google Calendar is not connected. If asked about the calendar, say it can be connected on the Calendar screen.']
+      : [
+          'Calendar: to change or delete an event, first find it with calendar_list_events to get its id. For an all-day event give dates, with the end being its last day.',
+          ...(google.canWrite() ? [] : ['The calendar is connected for reading only.']),
+        ];
+
   const engine =
     options.engine ??
     new ClaudeSubscriptionEngine({
@@ -191,6 +247,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       ...createBirthdayTools(birthdays),
       ...createFileTools({ files, folders, picker, home, onFoldersChanged: changed('folders') }),
       ...createMemoryTools(memory),
+      ...createCalendarTools({ account: google, calendar, onChanged: calendarChanged }),
     ],
     acl,
     audit,
@@ -211,6 +268,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     acl,
     audit,
     memory,
+    promptNotes,
     emit: (event) => emit('chat.event', event),
     onInternalError,
   });
@@ -240,6 +298,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     audit,
     inbox,
     memory,
+    promptNotes,
     notifier,
     onChanged: changed('tasks'),
     onInternalError,
@@ -261,6 +320,20 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       if (error instanceof ToolError) throw new RpcError('refused', error.message);
       throw error;
     }
+  };
+
+  /** The same for something that has to ask Google first. */
+  const directAsync = async <T>(action: () => Promise<T>): Promise<T> => {
+    try {
+      return await action();
+    } catch (error) {
+      if (error instanceof ToolError || error instanceof GoogleAuthError) throw new RpcError('refused', error.message);
+      throw error;
+    }
+  };
+  const startOfToday = (): Date => {
+    const now = clock.now();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
   };
 
   const claudeAuthState = async (): Promise<{ mode: 'login' | 'token' }> => ({
@@ -358,8 +431,34 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return reminder;
     },
 
-    'today.get': () => {
-      const today = localDate(clock.now());
+    'today.get': async () => {
+      const now = clock.now();
+      const today = localDate(now);
+      let events: CalendarEvent[] | null = null;
+      let calendarProblem: string | null = null;
+      if (google.connected()) {
+        try {
+          const stale =
+            todayEvents === null ||
+            todayEvents.date !== today ||
+            now.getTime() - todayEvents.at > TODAY_EVENTS_MAX_AGE_MS;
+          if (stale) {
+            const from = startOfToday();
+            const listing = await calendar.events({
+              from: from.toISOString(),
+              to: new Date(from.getTime() + MS_PER_DAY).toISOString(),
+              limit: 50,
+            });
+            todayEvents = { at: now.getTime(), date: today, events: listing.events };
+          }
+          events = todayEvents!.events;
+        } catch (error) {
+          // The rest of the Today screen does not depend on Google being reachable.
+          events = [];
+          calendarProblem = error instanceof ToolError ? error.message : 'The calendar could not be read.';
+          if (!(error instanceof ToolError)) onInternalError(error, "Reading today's events failed");
+        }
+      }
       return {
         date: today,
         todos: todos.list({ status: 'open', dueBefore: today }),
@@ -367,6 +466,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         birthdays: birthdays.list(7),
         briefing: tasks.latestBriefing(),
         inboxCount: inbox.count(),
+        events,
+        calendarProblem,
       };
     },
 
@@ -451,6 +552,74 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     },
     'birthdays.list': () => ({ birthdays: birthdays.list() }),
 
+    'google.status': () => google.status(),
+    'google.connect': async ({ clientId, clientSecret, access }) => {
+      await directAsync(() => google.connect({ clientId, clientSecret, access }));
+      calendar.reset();
+      todayEvents = null;
+      // Which account this is, for display. Not finding out is not a failure.
+      const account = await calendar.calendars(true).then(
+        (list) => list.find((item) => item.primary)?.id ?? null,
+        () => null,
+      );
+      await google.rememberAccount(account);
+      audit.append({ kind: 'google.connected', actor: 'user', data: { access, account } });
+      emit('data.changed', { kind: 'calendar' });
+      return google.status();
+    },
+    'google.cancelConnect': () => {
+      google.cancelConnect();
+      return null;
+    },
+    'google.disconnect': async ({ forgetClient }) => {
+      const wasConnected = google.connected();
+      const withdrawn = await google.disconnect(forgetClient ?? false);
+      calendar.reset();
+      todayEvents = null;
+      if (wasConnected) audit.append({ kind: 'google.disconnected', actor: 'user', data: { withdrawn } });
+      emit('data.changed', { kind: 'calendar' });
+      return google.status();
+    },
+    'google.importBirthdays': async () => {
+      const from = startOfToday();
+      const { events } = await directAsync(() =>
+        calendar.events({
+          from: from.toISOString(),
+          to: new Date(from.getTime() + 366 * MS_PER_DAY).toISOString(),
+          limit: 250,
+          birthdaysOnly: true,
+        }),
+      );
+      const known = birthdays.list();
+      let added = 0;
+      let alreadyThere = 0;
+      for (const event of events) {
+        const name = birthdayName(event.title);
+        const [, month, day] = event.start.split('-').map(Number);
+        if (name === null || !event.allDay || month === undefined || day === undefined) continue;
+        const match = (entry: { name: string; month: number; day: number }): boolean =>
+          entry.month === month && entry.day === day && entry.name.toLowerCase() === name.toLowerCase();
+        if (known.some(match)) {
+          alreadyThere += 1;
+          continue;
+        }
+        known.push(direct(() => birthdays.add({ name, month, day }, 'google')));
+        added += 1;
+      }
+      audit.append({ kind: 'birthdays.imported', actor: 'user', data: { added, alreadyThere } });
+      return { added, alreadyThere };
+    },
+    'calendar.agenda': async ({ days }) => {
+      const from = startOfToday();
+      return directAsync(() =>
+        calendar.events({
+          from: from.toISOString(),
+          to: new Date(from.getTime() + (days ?? 14) * MS_PER_DAY).toISOString(),
+          limit: 200,
+        }),
+      );
+    },
+
     'permissions.list': () => ({ capabilities: acl.list(), paused: acl.paused() }),
     'permissions.set': ({ id, state }) => {
       const previous = acl.state(id);
@@ -513,6 +682,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     status,
     tick,
     close: () => {
+      google.cancelConnect();
       void audit.flushHead().catch(() => {});
       scheduler.stop();
       chat.cancelAll();
@@ -520,6 +690,20 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       sqlite.close();
     },
   };
+}
+
+/**
+ * The person's name from the title Google gives a birthday ("Ada Lovelace's
+ * birthday"). Returns null when nothing usable is left.
+ */
+function birthdayName(title: string): string | null {
+  const name = title
+    .replace(/[\u0000-\u001f<>]/g, ' ')
+    .replace(/['’]s birthday$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 100);
+  return name === '' || /^(happy )?birthday!?$/i.test(name) ? null : name;
 }
 
 /** Reads a stored log head, treating anything malformed as absent. */

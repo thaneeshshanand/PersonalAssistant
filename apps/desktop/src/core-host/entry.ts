@@ -3,7 +3,7 @@
 // ports with calls to the main process. The core package itself knows nothing
 // about any of this.
 
-import { createCore, FakeEngine, type Core, type SecretStore } from '@assistant/core';
+import { createCore, endpointsAt, FakeEngine, type Core, type SecretStore } from '@assistant/core';
 import { createClient, hostPorts, RpcPeer, type RpcHandler, type Transport } from '@assistant/protocol';
 
 const parentPort = process.parentPort;
@@ -50,6 +50,12 @@ async function main(): Promise<void> {
     ...(config.home === null ? {} : { home: config.home }),
     ...(config.schedulerIntervalMs === null ? {} : { schedulerIntervalMs: config.schedulerIntervalMs }),
     ...(config.claudeExecutable === null ? {} : { claudeExecutable: config.claudeExecutable }),
+    ...(config.googleBaseUrl === null ? {} : { googleEndpoints: endpointsAt(config.googleBaseUrl) }),
+    browser: {
+      open: async (url) => {
+        await host.call('browser.open', { url });
+      },
+    },
     // The user may take a while in the folder dialog.
     folderPicker: { pick: (request) => host.call('folders.pick', request, { timeoutMs: 10 * 60_000 }) },
     fileTrash: {

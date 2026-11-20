@@ -41,6 +41,8 @@ export interface ChatDeps {
   acl: AclStore;
   audit: AuditLog;
   memory: MemoryStore;
+  /** Working notes for the model that depend on what is connected right now. */
+  promptNotes?: (() => string[]) | undefined;
   emit(event: ChatEvent): void;
   onInternalError(error: unknown, context: string): void;
 }

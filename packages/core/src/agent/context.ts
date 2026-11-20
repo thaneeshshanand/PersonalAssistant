@@ -9,7 +9,7 @@ import type { PromptContext } from './prompts';
  * a scheduled task, which sees memory only if it was given that capability.
  */
 export function promptContext(
-  deps: { clock: Clock; acl: AclStore; memory: MemoryStore },
+  deps: { clock: Clock; acl: AclStore; memory: MemoryStore; promptNotes?: (() => string[]) | undefined },
   allowed?: ReadonlySet<CapabilityId>,
 ): PromptContext {
   const permitted = (id: CapabilityId): boolean => allowed === undefined || allowed.has(id);
@@ -23,5 +23,6 @@ export function promptContext(
     // Set to "ask", the model has to request it through a tool, which asks the user.
     memory: deps.acl.state('memory.read') === 'auto' && permitted('memory.read') ? deps.memory.forPrompt() : null,
     canSaveMemory: deps.acl.state('memory.write') !== 'off' && permitted('memory.write'),
+    notes: deps.promptNotes?.() ?? [],
   };
 }

@@ -56,6 +56,7 @@ export interface TaskDeps {
   audit: AuditLog;
   inbox: InboxStore;
   memory: MemoryStore;
+  promptNotes?: (() => string[]) | undefined;
   notifier: Notifier;
   onChanged(): void;
   onInternalError(error: unknown, context: string): void;
@@ -265,7 +266,12 @@ export class TaskService {
     try {
       const events = engine.runTurn({
         systemPrompt:
-          buildSystemPrompt(promptContext({ clock, acl, memory: this.#deps.memory }, context.task?.capabilities)) +
+          buildSystemPrompt(
+            promptContext(
+              { clock, acl, memory: this.#deps.memory, promptNotes: this.#deps.promptNotes },
+              context.task?.capabilities,
+            ),
+          ) +
           unattendedNote(task.name),
         history: [],
         userMessage: task.prompt,

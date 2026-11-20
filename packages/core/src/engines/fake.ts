@@ -95,6 +95,8 @@ export class FakeEngine implements AgentEngine {
  *   write file <path> <text>     replace file <path> <text>     read file <path>
  *   remind <seconds>s <message>
  *   remember <text>       recall       forget <text>
+ *   list events           add event <title> in <hours>h
+ *   move first event <hours>h     delete first event     invite <email> to first event
  */
 export const demoScript: FakeScript = async (turn) => {
   const message = turn.userMessage.trim();
@@ -150,6 +152,38 @@ export const demoScript: FakeScript = async (turn) => {
     const note = remembered(turn.systemPrompt).find((candidate) => candidate.content.includes(match![1]!));
     const result = note ? await turn.callTool('memory_delete', { id: note.id }) : { ok: false, content: 'I had not remembered that.' };
     turn.say(result.ok ? 'Forgotten.' : `I could not forget that. ${result.content}`);
+  } else if (/^list events$/i.test(message)) {
+    const result = await turn.callTool('calendar_list_events', nextWeek());
+    turn.say(result.ok ? `Your events: ${eventTitles(result.content).join(', ') || 'none'}` : `I could not read your calendar. ${result.content}`);
+  } else if ((match = message.match(/^add event (.+) in (\d+)h$/i))) {
+    const start = Date.now() + Number(match[2]) * 3_600_000;
+    const result = await turn.callTool('calendar_create_event', {
+      title: match[1],
+      start: new Date(start).toISOString(),
+      end: new Date(start + 3_600_000).toISOString(),
+    });
+    turn.say(result.ok ? `Added "${match[1]}" to your calendar.` : `I could not add that. ${result.content}`);
+  } else if ((match = message.match(/^(move|delete) first event(?: (\d+)h)?$/i)) || (match = message.match(/^(invite) (\S+) to first event$/i))) {
+    const listed = await turn.callTool('calendar_list_events', nextWeek());
+    const first = firstEvent(listed.content);
+    if (!listed.ok || first === null) {
+      turn.say(listed.ok ? 'There is no event to change.' : `I could not read your calendar. ${listed.content}`);
+    } else if (match[1]!.toLowerCase() === 'delete') {
+      const result = await turn.callTool('calendar_delete_event', { eventId: first.id, calendarId: first.calendarId });
+      turn.say(result.ok ? 'Deleted.' : `I could not delete that. ${result.content}`);
+    } else if (match[1]!.toLowerCase() === 'invite') {
+      const result = await turn.callTool('calendar_invite_guests', { eventId: first.id, calendarId: first.calendarId, emails: [match[2]] });
+      turn.say(result.ok ? 'Invited.' : `I could not invite them. ${result.content}`);
+    } else {
+      const shift = Number(match[2] ?? '1') * 3_600_000;
+      const result = await turn.callTool('calendar_update_event', {
+        eventId: first.id,
+        calendarId: first.calendarId,
+        start: new Date(new Date(first.start).getTime() + shift).toISOString(),
+        end: new Date(new Date(first.end).getTime() + shift).toISOString(),
+      });
+      turn.say(result.ok ? 'Moved.' : `I could not move that. ${result.content}`);
+    }
   } else if (/^show formatting$/i.test(message)) {
     turn.say(
       [
@@ -171,6 +205,34 @@ export const demoScript: FakeScript = async (turn) => {
     turn.say('This is the scripted test engine. Try "add todo buy milk" or "list todos".');
   }
 };
+
+const nextWeek = (): { from: string; to: string } => ({
+  from: new Date().toISOString(),
+  to: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+});
+
+interface ListedEvent {
+  id: string;
+  calendarId: string;
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+}
+
+/** The events in a calendar listing, read out of its fence as a model would read them. */
+export function listedEvents(content: string): ListedEvent[] {
+  const json = content.match(/<untrusted_data>\n([\s\S]*?)\n<\/untrusted_data>/)?.[1];
+  if (json === undefined) return [];
+  try {
+    return (JSON.parse(json) as { events?: ListedEvent[] }).events ?? [];
+  } catch {
+    return [];
+  }
+}
+
+const eventTitles = (content: string): string[] => listedEvents(content).map((event) => event.title);
+const firstEvent = (content: string): ListedEvent | null => listedEvents(content).find((event) => !event.allDay) ?? null;
 
 /** The notes the system prompt lists inside <user_memory>, as a model would read them. */
 export function remembered(systemPrompt: string): Array<{ id: string; content: string }> {

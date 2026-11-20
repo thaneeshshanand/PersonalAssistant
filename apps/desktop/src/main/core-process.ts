@@ -25,6 +25,10 @@ export interface CoreProcessOptions {
   schedulerIntervalMs: number | null;
   /** The Claude engine program shipped inside an installed app; null to let the SDK find its own. */
   claudeExecutable: string | null;
+  /** A stand-in for Google's servers, for tests; null in normal use. */
+  googleBaseUrl: string | null;
+  /** Opens Google's sign-in page in the user's browser, after checking the address. */
+  openSignInPage(url: string): Promise<void>;
   secrets: SecretStore;
   /** Shows the system folder chooser; resolves to null when cancelled. */
   pickFolder(request: { title: string; startIn: string | null }): Promise<string | null>;
@@ -74,7 +78,12 @@ export function startCore(options: CoreProcessOptions): CoreProcess {
         home: options.home,
         schedulerIntervalMs: options.schedulerIntervalMs,
         claudeExecutable: options.claudeExecutable,
+        googleBaseUrl: options.googleBaseUrl,
       }),
+      'browser.open': async ({ url }) => {
+        await options.openSignInPage(url);
+        return null;
+      },
       'folders.pick': (request) => options.pickFolder(request),
       'files.trash': async ({ path }) => {
         await options.trashFile(path);

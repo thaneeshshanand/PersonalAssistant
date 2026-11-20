@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ApprovalRule, Capability, CapabilityState, FolderAccess, FolderMode } from '@assistant/protocol';
 import { core } from '../lib/core';
 import { errorMessage } from '../lib/format';
+import { useGoogle } from '../lib/useGoogle';
 import { useList } from '../lib/useList';
 
 const STATES: Array<{ value: CapabilityState; label: string; hint: string }> = [
@@ -94,8 +95,41 @@ export function PermissionsPage({ paused }: { paused: boolean }) {
       ))}
 
       <FoldersSection onError={fail} clearError={() => setError(null)} />
+      <ConnectedAccountsSection onError={fail} />
       <SavedApprovalsSection onError={fail} />
     </div>
+  );
+}
+
+/** Accounts outside this computer that the assistant has been given access to. */
+function ConnectedAccountsSection({ onError }: { onError: (cause: unknown) => void }) {
+  const google = useGoogle();
+  const status = google.status;
+  return (
+    <section className="mt-6" aria-label="Connected accounts">
+      <h2 className="text-xs font-medium uppercase tracking-wide text-muted">Connected accounts</h2>
+      <div className="mt-2 flex items-center gap-4 rounded-lg border border-line px-4 py-3" data-testid="connected-google">
+        <div className="min-w-0 flex-1">
+          <p>Google Calendar</p>
+          <p className="selectable mt-0.5 text-[11px] text-muted">
+            {status === null
+              ? 'Checking…'
+              : status.connected
+                ? `${status.account ?? 'Connected'} · ${status.access === 'read' ? 'reading only' : 'reading and changing'}`
+                : 'Not connected. Connect it on the Calendar screen.'}
+          </p>
+        </div>
+        {status?.connected && (
+          <button
+            type="button"
+            onClick={() => void core.call('google.disconnect', {}).catch(onError)}
+            className="rounded-md border border-line px-2.5 py-1 hover:bg-line/50"
+          >
+            Disconnect
+          </button>
+        )}
+      </div>
+    </section>
   );
 }
 

@@ -6,13 +6,15 @@ The full design is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Status
 
-Milestones M0, M1, M2, M5, M6, M7, M8 and M9 are complete (M3 and M4 wait on a Google OAuth client and provider API keys). You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals.
+Milestones M0, M1, M2, M3, M5, M6, M7, M8 and M9 are complete (M4 waits on provider API keys). You can chat with the assistant, and it can manage todos, reminders and birthdays, and work with text files in a workspace folder you choose. Every action it takes goes through the policy gateway, risky ones ask for approval, and everything is recorded in the Activity log. The Permissions screen switches each capability Off, Ask or Auto, manages which folders are shared, and lists saved approvals.
 
 While the app is running (its window can be closed; it stays in the menu bar), reminders notify you when they come due, birthdays are announced a week ahead and on the day, and scheduled tasks run on their own. A daily briefing at 08:00 is built in and switched on; change its time or switch it off under Automations. A scheduled task can read what you allow it, but anything it wants to change waits in an inbox for your approval. The Today screen gathers what is due, today's reminders, this week's birthdays and the latest briefing. Nothing fires while the app is not running; missed reminders are announced when it next starts.
 
 The assistant keeps a memory of lasting facts and preferences you tell it, and has them in mind at the start of every conversation. The Memory screen lists every item with who saved it and when; you can edit, add, restore and erase items, or erase everything.
 
 File access is off until you choose a workspace folder and switch the file permissions on.
+
+Google Calendar can be connected on the Calendar screen, once you have created a Google sign-in client of your own ([docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md) has the steps). The assistant can then read your events, find free time, and add, change and delete events. Reading runs by itself; adding or changing an event asks first; deleting always asks; inviting other people is switched off until you turn it on. The Calendar screen lists the next two weeks, Today shows today's events, and Birthdays can copy the birthdays Google keeps from your contacts. This has been tested against a stand-in for Google, not yet against Google itself.
 
 Each request is graded quick, standard, complex or deep, and sent to the matching model and effort: Haiku at low effort, Sonnet at medium, Opus at high, and Opus at extra-high. Obvious requests are graded instantly; unclear ones are graded by the quick model. The reply shows which model answered and why, the chat box lets you pick a level yourself, and Settings holds the editable table and a count of replies per model.
 
@@ -80,7 +82,7 @@ Start the app with the scripted test engine, which understands commands such as 
 ASSISTANT_ENGINE=fake npm run dev
 ```
 
-It also understands `write file notes/a.md some text`, `replace file notes/a.md new text`, `read file notes/a.md`, `remind 5s stretch your legs`, `remember I like tea`, `recall` and `forget tea`.
+It also understands `write file notes/a.md some text`, `replace file notes/a.md new text`, `read file notes/a.md`, `remind 5s stretch your legs`, `remember I like tea`, `recall` and `forget tea`, and, with a calendar connected, `list events`, `add event Lunch in 3h`, `move first event 1h` and `delete first event`.
 
 ## Security properties in place
 
@@ -99,6 +101,12 @@ It also understands `write file notes/a.md some text`, `replace file notes/a.md 
 - A scheduled task may use only the capabilities ticked for it, and never more than Permissions allows. It is stopped after three minutes, does not run while the assistant is paused, and is skipped rather than run late if it was missed by more than six hours.
 - A change wanted by an unattended run is stored exactly as validated and not carried out. Approving it from the inbox runs that stored action without consulting the model again, after checking it against the permissions in force at that moment. One run can queue at most ten actions, and queued actions lapse after a week.
 - "Always allow" covers one kind of action in one folder at its ordinary risk. It does not apply once a request has read outside content, and it is never offered for high-risk actions.
+- Google sign-in happens in your own browser, on Google's page. The app never sees your Google password, asks only for calendar access (read-only unless you choose otherwise), and keeps what Google issues in the encrypted secret store, out of the model's sight and out of the log.
+- The address that receives Google's answer exists only while a sign-in is under way, can be reached from this computer only, and acts on the one answer that carries a random value made for that attempt.
+- Everything written on a calendar event is treated as outside content, because anyone can put text on your calendar by sending an invitation. It reaches the model fenced as data, and once it has been read, every change in that conversation asks first.
+- Before asking you about a change to an event, the app fetches the event from Google itself, so the approval shows the real title, time and guests rather than what the model says they are. The change is refused if the event has been altered in the meantime.
+- Changing an event that other people are on, or that someone else created, is treated as high risk. Changes never email anyone; only inviting someone does, and that is a separate permission.
+- The only address the app will ever open in your browser is Google's sign-in page.
 - The Activity log is hash-chained, so an edited or removed entry is detected by "Verify log". The point the log has reached is also recorded outside the database, so removing its newest entries, or putting back an older copy of the database, is detected too; the log then notes the loss in itself.
 - If the core process ever stops unexpectedly it is started again (at most three times a minute). Work in progress ends with it, and anything that was waiting for approval is not run.
 - The installed app has its protections fixed into the binary: it cannot be run as plain Node.js, takes no code from `NODE_OPTIONS`, accepts no debugger, and loads only its own code archive, whose checksum must match. It also refuses to start with switches that would open a debugging port, load an extension or weaken the sandbox.

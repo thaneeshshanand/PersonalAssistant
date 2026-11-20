@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { app, BrowserWindow, dialog, Menu, nativeImage, powerMonitor, shell, Tray, type Session } from 'electron';
 import { createHostHandler, openedAtLogin } from './host-settings';
@@ -95,6 +95,9 @@ function start(): void {
     schedulerIntervalMs: app.isPackaged ? null : testInterval(process.env['ASSISTANT_E2E_TICK_MS']),
     // An installed app carries its own copy of the Claude engine, outside the code archive.
     claudeExecutable: app.isPackaged ? join(process.resourcesPath, 'claude-engine', 'claude') : null,
+    // Tests talk to a stand-in for Google. An installed build only ever talks to Google itself.
+    googleBaseUrl: app.isPackaged ? null : (process.env['ASSISTANT_E2E_GOOGLE_URL'] ?? null),
+    openSignInPage,
     secrets: new KeychainSecretStore(secretsFile),
     pickFolder,
     trashFile: (path) => shell.trashItem(path),
@@ -176,6 +179,30 @@ function isSelfTestFolder(userData: string): boolean {
     }
   };
   return real(named) === real(userData);
+}
+
+/**
+ * Opens Google's sign-in page in the user's own browser. This is the only
+ * address the app ever hands to the browser; anything else is refused here,
+ * whatever asked for it.
+ */
+async function openSignInPage(url: string): Promise<void> {
+  // Tests cannot drive the real browser, so an unpackaged build can note the
+  // address in a file instead. Packaged builds ignore this entirely.
+  const recordTo = app.isPackaged ? undefined : process.env['ASSISTANT_E2E_BROWSER_FILE'];
+  if (recordTo !== undefined) {
+    writeFileSync(recordTo, url);
+    return;
+  }
+  const target = new URL(url);
+  const isGoogleSignIn =
+    target.protocol === 'https:' &&
+    target.host === 'accounts.google.com' &&
+    target.pathname === '/o/oauth2/v2/auth' &&
+    target.username === '' &&
+    target.password === '';
+  if (!isGoogleSignIn) throw new Error('Refusing to open an address that is not the Google sign-in page.');
+  await shell.openExternal(target.toString());
 }
 
 /**

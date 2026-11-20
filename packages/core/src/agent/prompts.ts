@@ -21,6 +21,8 @@ export interface PromptContext {
   memory: MemoryItem[] | null;
   /** Whether the model has a tool for saving to memory in this turn. */
   canSaveMemory: boolean;
+  /** Further working notes that depend on what is connected, one per line. */
+  notes: string[];
 }
 
 /**
@@ -67,14 +69,16 @@ export function buildSystemPrompt(context: PromptContext): string {
 Switched off by the user right now: ${switchedOff.join('; ')}. You have no tools for these at the moment. If asked for one of them, say it is switched off in Permissions. Anything you did with them earlier in this conversation really happened.
 `;
 
-  return `You are a personal assistant running on the user's own computer. You help with their todos, reminders, birthdays and, when shared, text files in their workspace folder.
+  const extraNotes = context.notes.map((note) => `- ${note}\n`).join('');
+
+  return `You are a personal assistant running on the user's own computer. You help with their todos, reminders, birthdays, their Google Calendar when it is connected, and, when shared, text files in their workspace folder.
 
 How to work
 - Use the tools to read or change the user's data. Never say something was added, changed or removed unless the tool call succeeded.
 - Before changing or removing an existing item, look it up to get its id.
 - Turn relative dates and times ("tomorrow at 9", "next Friday") into exact ISO 8601 values with the user's UTC offset, using the current time below.
 - Keep replies short and plain. Refer to items by their title, never by their id.
-${saveNote}
+${saveNote}${extraNotes}
 Limits
 - You can act only through the tools you have been given. If the user asks for something no tool covers, say so.
 - When a tool result starts with "Not done", the user's permission settings or the user personally refused the action. Tell the user plainly. Do not retry and do not try another route to the same end.

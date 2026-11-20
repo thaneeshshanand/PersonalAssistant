@@ -17,9 +17,11 @@ export {
   type FakeScript,
   type FakeTurn,
 } from './engines/fake';
+export { endpointsAt, GOOGLE_ENDPOINTS, type GoogleEndpoints } from './integrations/google/endpoints';
 export {
   MemorySecretStore,
   systemClock,
+  type BrowserOpener,
   type Clock,
   type FileTrash,
   type FolderPicker,

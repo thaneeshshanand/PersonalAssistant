@@ -42,7 +42,7 @@ export class BirthdayStore {
       .sort((a, b) => a.daysUntil - b.daysUntil || a.name.localeCompare(b.name));
   }
 
-  add(input: BirthdayInput): Birthday {
+  add(input: BirthdayInput, source: 'manual' | 'google' = 'manual'): Birthday {
     checkDate(input.month, input.day, input.year ?? null, this.#clock.now());
     const stamp = this.#clock.now().toISOString();
     const row: Row = {
@@ -52,7 +52,7 @@ export class BirthdayStore {
       day: input.day,
       year: input.year ?? null,
       notes: input.notes ?? null,
-      source: 'manual',
+      source,
       deletedAt: null,
       createdAt: stamp,
       updatedAt: stamp,

@@ -4,6 +4,8 @@ The assistant talks to Google Calendar directly from your Mac, using an OAuth cl
 
 Sign in to the Google Cloud console with the Google account whose calendar you want the assistant to use.
 
+The app's side of this has been tested against a stand-in for Google, not yet against Google itself. If a step below does not go as described, the message the app shows is the thing to pass on.
+
 ## 1. Create a project
 
 1. Open <https://console.cloud.google.com/projectcreate>.
@@ -40,7 +42,7 @@ This does not make anything public and needs no review. Because Google has not r
 1. Go to **Google Auth platform > Clients** and click **Create Client**.
 2. **Application type**: **Desktop app**.
 3. **Name**: `Personal Assistant (Mac)`.
-4. **Use this client for an AI-powered agent**: tick it. Google asks for this when an app is an AI agent acting for you, which this is. It grants nothing extra. I have not been able to test a client with this box ticked; if connecting or reading the calendar fails in a way that mentions the client, create a second client without it.
+4. **Use this client for an AI-powered agent**: tick it. Google asks for this when an app is an AI agent acting for you, which this is. It grants nothing extra. The app has not yet been tried with a client created this way; if connecting or reading the calendar fails in a way that mentions the client, create a second client without the box ticked.
 5. Click **Create**.
 6. A dialog shows the **Client ID** and the **Client secret**. Copy both now, or click **Download JSON**. The secret is shown this once only. If you lose it, open the client and add a new secret.
 

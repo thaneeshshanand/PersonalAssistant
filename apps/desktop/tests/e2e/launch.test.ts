@@ -3,6 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  ACCOUNT,
+  at,
+  CLIENT_ID,
+  CLIENT_SECRET,
+  startFakeGoogle,
+  type FakeGoogle,
+} from '../../../../packages/core/tests/fake-google';
 
 // Launches the built app for real, with the scripted test engine standing in
 // for a model. Run `npm run test:e2e`, which builds first.
@@ -30,6 +38,10 @@ let userData: string;
 let home: string;
 let pickFile: string;
 let noticesFile: string;
+// A stand-in for Google's sign-in and Calendar services, and the file in which
+// the app notes the sign-in page it would have opened in the browser.
+let google: FakeGoogle;
+let browserFile: string;
 /** Notifications the app would have shown, recorded instead of displayed. */
 const notices = (): Array<{ title: string; body: string; about: { kind: string } }> =>
   existsSync(noticesFile)
@@ -56,6 +68,8 @@ beforeAll(async () => {
   for (const dir of ['workspace', 'outside', 'documents']) mkdirSync(join(home, dir), { recursive: true });
   pickFile = join(userData, 'next-pick.txt');
   noticesFile = join(userData, 'notices.jsonl');
+  browserFile = join(userData, 'browser-url.txt');
+  google = await startFakeGoogle();
   nextPick(join(home, 'workspace'));
   mkdirSync(shots, { recursive: true });
   app = await electron.launch({
@@ -70,6 +84,8 @@ beforeAll(async () => {
       ASSISTANT_E2E_PICK_FILE: pickFile,
       ASSISTANT_E2E_NOTICES_FILE: noticesFile,
       ASSISTANT_E2E_TICK_MS: '300',
+      ASSISTANT_E2E_GOOGLE_URL: google.url,
+      ASSISTANT_E2E_BROWSER_FILE: browserFile,
     },
   });
   page = await app.firstWindow();
@@ -78,6 +94,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app?.close();
+  await google?.close();
   rmSync(userData, { recursive: true, force: true });
   rmSync(join(home, '..'), { recursive: true, force: true });
 });
@@ -579,6 +596,160 @@ describe('memory', () => {
     await page.getByRole('button', { name: 'Yes, erase' }).click();
     await expect.poll(() => page.getByTestId('memory-item').count()).toBe(0);
     await ask('recall', 'I remember nothing about you.');
+  });
+});
+
+describe('google calendar', () => {
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  const asDay = (date: Date): string => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const dayFromNow = (offset: number): string => asDay(new Date(Date.now() + offset * 86_400_000));
+  const dayAfter = (date: string): string => {
+    const next = new Date(`${date}T12:00:00`);
+    next.setDate(next.getDate() + 1);
+    return asDay(next);
+  };
+  const lastReply = () => page.locator('[data-testid="message"][data-role="assistant"]').last();
+  const titles = (): Array<string | undefined> => google.events().map((event) => event.summary);
+
+  it('explains how to connect while no calendar is connected', async () => {
+    await goTo('Calendar');
+    const setup = page.getByTestId('google-setup');
+    await setup.waitFor();
+    expect(await setup.innerText()).toContain('docs/GOOGLE_SETUP.md');
+
+    await goTo('Today');
+    await page.getByRole('heading', { name: /^Due or overdue/ }).waitFor();
+    expect(await page.getByRole('heading', { name: /^Calendar/ }).count()).toBe(0);
+  });
+
+  it('connects through Google’s sign-in page and shows what is coming up', async () => {
+    const today = dayFromNow(0);
+    google.add({ summary: 'Team offsite', start: { date: today }, end: { date: dayAfter(today) } });
+    google.add({ summary: 'Dentist', location: 'High Street 4', ...at(dayFromNow(1), '10:00', '10:30') });
+    google.add({
+      summary: "Ada Lovelace's birthday",
+      eventType: 'birthday',
+      birthdayProperties: { type: 'birthday' },
+      start: { date: dayFromNow(10) },
+      end: { date: dayAfter(dayFromNow(10)) },
+    });
+
+    await goTo('Calendar');
+    await page.getByLabel('Client ID').fill(CLIENT_ID);
+    await page.getByLabel('Client secret').fill(CLIENT_SECRET);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.getByTestId('google-waiting').waitFor();
+
+    // The app hands the sign-in page to the browser. Here the test plays the
+    // browser, and the stand-in for Google sends it back as Google would.
+    await expect.poll(() => existsSync(browserFile)).toBe(true);
+    const signIn = readFileSync(browserFile, 'utf8');
+    expect(signIn.startsWith(`${google.url}/o/oauth2/v2/auth?`)).toBe(true);
+    expect((await google.approve(signIn)).status).toBe(200);
+
+    const connected = page.getByTestId('google-connected');
+    await connected.waitFor({ timeout: 10_000 });
+    expect(await connected.innerText()).toContain(`Connected as ${ACCOUNT}`);
+    const agenda = page.getByTestId('agenda');
+    await agenda.waitFor();
+    const text = await agenda.innerText();
+    expect(text).toContain('Team offsite');
+    expect(text).toContain('Dentist');
+    expect(text).toContain('High Street 4');
+    await page.screenshot({ path: join(shots, 'm3-calendar.png'), fullPage: true });
+
+    // What Google issued is on disk only as ciphertext.
+    const stored = readFileSync(join(userData, 'secrets.enc.json'), 'utf8');
+    expect(Object.keys(JSON.parse(stored) as object)).toEqual(expect.arrayContaining(['google.client', 'google.sign-in']));
+    expect(stored).not.toContain(CLIENT_SECRET);
+    expect(stored).not.toMatch(/refresh-\d+/);
+  });
+
+  it('shows today’s events on the Today screen', async () => {
+    await goTo('Today');
+    const events = page.getByTestId('today-events');
+    await events.waitFor();
+    expect(await events.innerText()).toContain('Team offsite');
+    expect(await events.innerText()).toContain('All day');
+  });
+
+  it('asks before adding an event, showing exactly what will be added', async () => {
+    await goTo('Chat');
+    await send('add event Lunch with Sam in 3h');
+
+    const card = page.getByTestId('approval-card');
+    await card.waitFor({ timeout: 10_000 });
+    const text = await card.innerText();
+    expect(text).toContain('Add event "Lunch with Sam"');
+    expect(text).toContain('Medium risk');
+    expect(text).toContain('Adds an event to your calendar.');
+    expect(await card.getByRole('button', { name: 'Always allow: Add events to "Me"' }).count()).toBe(1);
+    // Nothing has been added while the question is open.
+    expect(titles()).not.toContain('Lunch with Sam');
+    await page.screenshot({ path: join(shots, 'm3-approval.png') });
+
+    await card.getByRole('button', { name: 'Approve once' }).click();
+    await expect.poll(() => lastReply().innerText(), { timeout: 10_000 }).toContain('Added "Lunch with Sam" to your calendar.');
+    expect(titles()).toContain('Lunch with Sam');
+
+    // The Calendar screen picks the change up by itself.
+    await goTo('Calendar');
+    await expect.poll(() => page.getByTestId('agenda').innerText()).toContain('Lunch with Sam');
+  });
+
+  it('reads the calendar for the assistant, and from then on asks about every change', async () => {
+    await goTo('Chat');
+    await send('list events');
+    await expect.poll(() => lastReply().innerText(), { timeout: 10_000 }).toContain('Your events:');
+    expect(await lastReply().innerText()).toContain('Dentist');
+
+    await send('delete first event');
+    const card = page.getByTestId('approval-card');
+    await card.waitFor({ timeout: 10_000 });
+    const text = await card.innerText();
+    expect(text).toContain('Delete event "Lunch with Sam"');
+    expect(text).toContain('High risk');
+    expect(text).toContain('Content from outside sources has been read in this conversation.');
+    expect(await card.getByRole('button', { name: /^Always allow/ }).count()).toBe(0);
+
+    await card.getByRole('button', { name: 'Approve once' }).click();
+    await expect.poll(() => lastReply().innerText(), { timeout: 10_000 }).toContain('Deleted.');
+    expect(titles()).not.toContain('Lunch with Sam');
+    expect(titles()).toContain('Dentist');
+  });
+
+  it('copies birthdays from Google Calendar', async () => {
+    await goTo('Birthdays');
+    await page.getByRole('button', { name: 'Import from Google Calendar' }).click();
+    await expect.poll(() => page.getByTestId('birthday-import-note').innerText()).toContain('Added 1 birthday');
+    expect(await page.getByTestId('birthday-list').innerText()).toContain('Ada Lovelace');
+  });
+
+  it('lists the account under Permissions and withdraws access on Disconnect', async () => {
+    await goTo('Permissions');
+    const row = page.getByTestId('connected-google');
+    await expect.poll(() => row.innerText()).toContain(ACCOUNT);
+    // Inviting other people is off unless the user switches it on.
+    const inviteOff = page.getByTestId('capability-calendar.invite').getByRole('radio', { name: 'Off' });
+    expect(await inviteOff.getAttribute('aria-checked')).toBe('true');
+    await page.screenshot({ path: join(shots, 'm3-permissions.png'), fullPage: true });
+
+    await row.getByRole('button', { name: 'Disconnect' }).click();
+    await expect.poll(() => row.innerText()).toContain('Not connected');
+    expect(google.revoked).toHaveLength(1);
+    expect(JSON.parse(readFileSync(join(userData, 'secrets.enc.json'), 'utf8'))).not.toHaveProperty(['google.sign-in']);
+
+    await goTo('Calendar');
+    const setup = page.getByTestId('google-setup');
+    await setup.waitFor();
+    expect(await setup.innerText()).toContain('Using the client you entered earlier.');
+
+    // The assistant has lost its calendar tools. A new chat also leaves the
+    // conversation that read the calendar behind.
+    await goTo('Chat');
+    await page.getByRole('button', { name: 'New chat' }).click();
+    await send('list events');
+    await expect.poll(() => lastReply().innerText(), { timeout: 10_000 }).toContain('Google Calendar is not connected');
   });
 });
 

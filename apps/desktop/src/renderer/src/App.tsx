@@ -8,6 +8,7 @@ import { useList } from './lib/useList';
 import { ActivityPage } from './pages/ActivityPage';
 import { AutomationsPage } from './pages/AutomationsPage';
 import { BirthdaysPage } from './pages/BirthdaysPage';
+import { CalendarPage } from './pages/CalendarPage';
 import { ChatPage } from './pages/ChatPage';
 import { ComingSoon } from './pages/ComingSoon';
 import { MemoryPage } from './pages/MemoryPage';
@@ -47,6 +48,8 @@ export function App() {
               <TodayPage onOpen={setActive} />
             ) : section.id === 'todos' ? (
               <TodosPage />
+            ) : section.id === 'calendar' ? (
+              <CalendarPage />
             ) : section.id === 'birthdays' ? (
               <BirthdaysPage />
             ) : section.id === 'automations' ? (

@@ -223,6 +223,27 @@ function standaloneRow(entry: ActivityEntry): Row {
         badge: { text: 'Blocked', tone: 'text-bad' },
         detail: `It had reached entry ${String(entry.data['knownSeq'])} but ended at ${String(entry.data['foundSeq'])}`,
       };
+    case 'google.connected':
+      return {
+        ...base,
+        title: 'Google Calendar connected',
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: `${text(entry.data['account'])}${text(entry.data['access']) === 'read' ? ' · reading only' : ' · reading and changing'}`,
+      };
+    case 'google.disconnected':
+      return {
+        ...base,
+        title: 'Google Calendar disconnected',
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: entry.data['withdrawn'] === false ? 'Google could not be told' : 'access withdrawn at Google',
+      };
+    case 'birthdays.imported':
+      return {
+        ...base,
+        title: 'Birthdays imported from Google Calendar',
+        badge: { text: 'You', tone: 'text-muted' },
+        detail: `${String(entry.data['added'])} added`,
+      };
     case 'claude.auth':
       return {
         ...base,

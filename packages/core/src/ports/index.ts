@@ -31,6 +31,11 @@ export interface Notifier {
   show(notice: Notice): Promise<void>;
 }
 
+/** Shows a web page to the user in their own browser. Used for Google's sign-in page only. */
+export interface BrowserOpener {
+  open(url: string): Promise<void>;
+}
+
 /** Moves a file somewhere the user can restore it from. */
 export interface FileTrash {
   trash(path: string): Promise<void>;

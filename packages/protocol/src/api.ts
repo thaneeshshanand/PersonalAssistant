@@ -7,6 +7,8 @@ import {
   ApprovalRule,
   BackgroundSettings,
   Birthday,
+  CalendarAccess,
+  CalendarEvent,
   Capability,
   CapabilityId,
   CapabilityState,
@@ -16,6 +18,7 @@ import {
   Effort,
   FolderAccess,
   FolderMode,
+  GoogleStatus,
   MemoryCategory,
   MemoryItem,
   PendingAction,
@@ -204,6 +207,45 @@ export const api = {
   'system.wake': { params: NoParams, result: z.null() },
   'birthdays.list': { params: NoParams, result: z.object({ birthdays: z.array(Birthday) }) },
 
+  // The Google connection is made and removed only here. The agent has no
+  // tool for it and never sees the client secret or the sign-in token.
+  'google.status': { params: NoParams, result: GoogleStatus },
+  /**
+   * Opens Google's sign-in page in the browser and waits for the user to
+   * finish there. A client id and secret are needed the first time only.
+   */
+  'google.connect': {
+    params: z
+      .object({
+        clientId: z
+          .string()
+          .trim()
+          .max(200)
+          .regex(/^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/, 'That does not look like a Google client ID.')
+          .optional(),
+        clientSecret: z.string().trim().min(8).max(200).regex(/^\S+$/).optional(),
+        access: CalendarAccess,
+      })
+      .strict(),
+    result: GoogleStatus,
+  },
+  'google.cancelConnect': { params: NoParams, result: z.null() },
+  /** Withdraws the assistant's access at Google and erases the stored sign-in. */
+  'google.disconnect': {
+    params: z.object({ forgetClient: z.boolean().optional() }).strict(),
+    result: GoogleStatus,
+  },
+  /** Copies birthdays from Google Calendar into the local list. Reads only. */
+  'google.importBirthdays': {
+    params: NoParams,
+    result: z.object({ added: z.number().int(), alreadyThere: z.number().int() }),
+  },
+  /** Upcoming events, for the Calendar screen. */
+  'calendar.agenda': {
+    params: z.object({ days: z.number().int().min(1).max(60).optional() }).strict(),
+    result: z.object({ events: z.array(CalendarEvent), truncated: z.boolean() }),
+  },
+
   'permissions.list': {
     params: NoParams,
     result: z.object({ capabilities: z.array(Capability), paused: z.boolean() }),
@@ -286,6 +328,8 @@ export const events = {
       'tasks',
       'inbox',
       'memory',
+      'google',
+      'calendar',
     ]),
   }),
   'agent.paused': z.object({ paused: z.boolean() }),

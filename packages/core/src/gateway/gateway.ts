@@ -80,6 +80,7 @@ export class ToolGateway {
     return [...this.#tools.values()].filter(
       (tool) =>
         this.#deps.acl.state(tool.capability) !== 'off' &&
+        tool.available?.() !== false &&
         (turn?.task === undefined || turn.task.capabilities.has(tool.capability)),
     );
   }
@@ -117,7 +118,27 @@ export class ToolGateway {
       return { ok: false, content: `Invalid input for ${name}: ${problems}` };
     }
     const input: unknown = parsed.data;
-    const description: ToolDescription = tool.describe(input);
+
+    const blocked = await this.#prepare(tool, input, turn.task?.capabilities);
+    if (blocked !== null) {
+      audit.append({
+        kind: 'tool.rejected',
+        actor: 'agent',
+        ...ref,
+        data: { tool: name, reason: blocked, ...context },
+      });
+      return { ok: false, content: blocked };
+    }
+    const description = this.#describe(tool, input);
+    if (description === null) {
+      audit.append({
+        kind: 'tool.rejected',
+        actor: 'agent',
+        ...ref,
+        data: { tool: name, reason: 'Could not be described', ...context },
+      });
+      return { ok: false, content: 'That request could not be shown to the user for checking, so it was refused.' };
+    }
 
     let assessment = this.#assess(tool, input);
     let decision = this.#decide(tool, assessment, turn);
@@ -308,7 +329,11 @@ export class ToolGateway {
     const parsed = tool.input.safeParse(stored.input);
     if (!parsed.success) return { executed: false, detail: 'The stored action is no longer valid.' };
     const input: unknown = parsed.data;
-    const description = tool.describe(input);
+    // The target may have changed, or gone, since the action was queued.
+    const blocked = await this.#prepare(tool, input, undefined);
+    if (blocked !== null) return { executed: false, detail: blocked };
+    const description = this.#describe(tool, input);
+    if (description === null) return { executed: false, detail: 'The stored action can no longer be described.' };
 
     const assessment = this.#assess(tool, input);
     const decision = decide({
@@ -359,6 +384,43 @@ export class ToolGateway {
       if (!(error instanceof ToolError)) this.#deps.onInternalError(error, `Approved action "${tool.name}" failed`);
       record('failed', detail);
       return { executed: false, detail };
+    }
+  }
+
+  /**
+   * Lets a tool look its target up before it is described and assessed.
+   * Returns null to carry on, or the words to answer the model with. Nothing
+   * is looked up for a call that policy is about to refuse outright.
+   */
+  async #prepare(
+    tool: AnyTool,
+    input: unknown,
+    allowed: ReadonlySet<CapabilityId> | undefined,
+  ): Promise<string | null> {
+    if (tool.available?.() === false) return tool.unavailable ?? 'That is not available right now.';
+    if (!tool.prepare) return null;
+    const refusedAnyway =
+      this.#deps.acl.paused() ||
+      this.#deps.acl.state(tool.capability) === 'off' ||
+      (allowed !== undefined && !allowed.has(tool.capability));
+    if (refusedAnyway) return null;
+    try {
+      await tool.prepare(input);
+      return null;
+    } catch (error) {
+      if (error instanceof ToolError) return error.message;
+      this.#deps.onInternalError(error, `Preparing "${tool.name}" failed`);
+      return 'That could not be looked up, so nothing was done.';
+    }
+  }
+
+  /** What the user is shown about a call, or null if the tool failed to say. */
+  #describe(tool: AnyTool, input: unknown): ToolDescription | null {
+    try {
+      return tool.describe(input);
+    } catch (error) {
+      this.#deps.onInternalError(error, `Describing "${tool.name}" failed`);
+      return null;
     }
   }
 

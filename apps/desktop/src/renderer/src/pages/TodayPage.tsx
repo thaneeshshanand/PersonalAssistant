@@ -5,10 +5,11 @@ import { core } from '../lib/core';
 import { errorMessage, formatClock, formatDay, formatDue } from '../lib/format';
 import { useList } from '../lib/useList';
 import type { SectionId } from '../sections';
+import { EventRow } from './CalendarPage';
 
 /** What needs your attention today: due todos, reminders, birthdays and the briefing. */
 export function TodayPage({ onOpen }: { onOpen: (section: SectionId) => void }) {
-  const today = useList<TodaySummary>(['todos', 'reminders', 'birthdays', 'tasks', 'inbox'], async () => [
+  const today = useList<TodaySummary>(['todos', 'reminders', 'birthdays', 'tasks', 'inbox', 'calendar', 'google'], async () => [
     await core.call('today.get', {}),
   ]);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +59,24 @@ export function TodayPage({ onOpen }: { onOpen: (section: SectionId) => void }) 
               <Empty>No briefing yet today. It is prepared at the time set under Automations.</Empty>
             )}
           </Section>
+
+          {summary.events !== null && (
+            <Section title={`Calendar (${summary.events.length})`}>
+              {summary.calendarProblem ? (
+                <p className="text-warn" role="status">
+                  {summary.calendarProblem}
+                </p>
+              ) : summary.events.length === 0 ? (
+                <Empty>Nothing on your calendar today.</Empty>
+              ) : (
+                <ul className="rounded-lg border border-line" data-testid="today-events">
+                  {summary.events.map((event) => (
+                    <EventRow key={`${event.calendarId}/${event.id}`} event={event} />
+                  ))}
+                </ul>
+              )}
+            </Section>
+          )}
 
           <Section title={`Due or overdue (${summary.todos.length})`}>
             {summary.todos.length === 0 ? (

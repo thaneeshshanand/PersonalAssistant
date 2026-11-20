@@ -40,6 +40,21 @@ export interface ToolDefinition<Schema extends z.ZodObject = z.ZodObject> {
   baseRisk: 0 | 1 | 2 | 3;
   /** True when the result can contain text written by someone other than the user. */
   returnsUntrusted: boolean;
+  /**
+   * False when the tool cannot work at the moment, for example because the
+   * account it needs is not connected. It is then not offered to the model,
+   * and a call to it anyway is answered with `unavailable`.
+   */
+  available?(): boolean;
+  unavailable?: string;
+  /**
+   * Looks up whatever `assess` and `describe` need to know about the target,
+   * such as the event about to be changed, so that an approval request shows
+   * what is really there rather than what the model says is there. It may
+   * read but must not change anything. It is skipped when the capability is
+   * switched off, so nothing is fetched for an action that will be refused.
+   */
+  prepare?(input: z.output<Schema>): Promise<void>;
   /** Optional per-call assessment, run before the policy decision. */
   assess?(input: z.output<Schema>): ToolAssessment;
   /** Builds the human-readable description from validated arguments. Must not use model prose. */

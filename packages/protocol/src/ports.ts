@@ -26,6 +26,8 @@ export const HostConfig = z.object({
   schedulerIntervalMs: z.number().int().min(100).nullable(),
   /** Where the Claude engine program is, when the host ships its own copy. Null to let the SDK find it. */
   claudeExecutable: z.string().min(1).nullable(),
+  /** A stand-in for Google's servers. For tests; null in normal use. */
+  googleBaseUrl: z.string().url().nullable(),
 });
 export type HostConfig = z.infer<typeof HostConfig>;
 
@@ -65,6 +67,14 @@ export const hostPorts = {
         ]),
       })
       .strict(),
+    result: z.null(),
+  },
+  /**
+   * Opens a page in the user's own browser. Used for one thing: Google's
+   * sign-in page. The host checks the address before opening anything.
+   */
+  'browser.open': {
+    params: z.object({ url: z.string().url().max(4096) }).strict(),
     result: z.null(),
   },
   /** Moves a file to the platform's trash, where the user can restore it. */

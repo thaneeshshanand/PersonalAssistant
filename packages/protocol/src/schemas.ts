@@ -38,6 +38,10 @@ export const CapabilityId = z.enum([
   'files.delete',
   'memory.read',
   'memory.write',
+  'calendar.read',
+  'calendar.write',
+  'calendar.delete',
+  'calendar.invite',
 ]);
 export type CapabilityId = z.infer<typeof CapabilityId>;
 
@@ -325,6 +329,51 @@ export const BackgroundSettings = z.object({
 });
 export type BackgroundSettings = z.infer<typeof BackgroundSettings>;
 
+// --- Google Calendar -------------------------------------------------------
+
+/** What the assistant was allowed at Google when the calendar was connected. */
+export const CalendarAccess = z.enum(['read', 'read-write']);
+export type CalendarAccess = z.infer<typeof CalendarAccess>;
+
+export const GoogleStatus = z.object({
+  /** An OAuth client has been entered. */
+  hasClient: z.boolean(),
+  connected: z.boolean(),
+  /** The connected account, as its primary calendar is named (an email address). */
+  account: z.string().nullable(),
+  access: CalendarAccess.nullable(),
+  /** A sign-in is waiting for the user to finish in the browser. */
+  connecting: z.boolean(),
+  /** Set when Google has stopped accepting the stored sign-in. */
+  problem: z.string().nullable(),
+});
+export type GoogleStatus = z.infer<typeof GoogleStatus>;
+
+/**
+ * One calendar event. Its text may have been written by anyone who can send
+ * an invitation, so clients show it as plain text and the model sees it fenced.
+ */
+export const CalendarEvent = z.object({
+  id: z.string(),
+  calendarId: z.string(),
+  calendarName: z.string(),
+  title: z.string(),
+  /** An ISO date-time with offset, or a YYYY-MM-DD date for an all-day event. */
+  start: z.string(),
+  /** For an all-day event, the last day it covers. */
+  end: z.string(),
+  allDay: z.boolean(),
+  location: z.string().nullable(),
+  description: z.string().nullable(),
+  /** Who created it, when that is someone else. */
+  organizer: z.string().nullable(),
+  organizedByMe: z.boolean(),
+  /** Other people on the event. */
+  guests: z.array(z.string()),
+  repeating: z.boolean(),
+});
+export type CalendarEvent = z.infer<typeof CalendarEvent>;
+
 export const TodaySummary = z.object({
   /** Local calendar date, YYYY-MM-DD. */
   date: z.string(),
@@ -338,6 +387,10 @@ export const TodaySummary = z.object({
   briefing: TaskRun.nullable(),
   /** Actions waiting for approval. */
   inboxCount: z.number().int().nonnegative(),
+  /** Today's calendar events; null when no calendar is connected. */
+  events: z.array(CalendarEvent).nullable(),
+  /** Why the calendar could not be read just now, if it could not. */
+  calendarProblem: z.string().nullable(),
 });
 export type TodaySummary = z.infer<typeof TodaySummary>;
 
