@@ -22,6 +22,8 @@ The assistant runs on your Claude subscription, using the Claude Code login alre
 
 It can also use Anthropic, OpenAI and Gemini with an API key, which each of them bills for separately. Paste a key under Settings: it is checked with the provider, stored encrypted and never shown again, and a model is suggested for each level from the list the provider returns. Under Permissions you switch each provider on or off, set the order they are tried in, and decide which may be sent what the assistant reads from your calendar and files. A provider you add starts with that set to No. The chat box lets you name the provider for one request. This has been tested against a stand-in that speaks each provider's wire format, not yet with a real key.
 
+The app is drawn as if by hand and lettered in Excalifont, the typeface made for Excalidraw: a whiteboard with ink outlines and pastel fills in light mode, a chalkboard in dark mode. It follows the appearance set in macOS. Approval cards are coloured by risk, so a high-risk request looks different from a medium one before you read it. Both typefaces ship inside the app and nothing is loaded from the network; their licences are in [apps/desktop/src/renderer/src/assets/fonts](apps/desktop/src/renderer/src/assets/fonts).
+
 It can be built into an installable app; see [Installing the app](#installing-the-app).
 
 ## Commands
@@ -31,6 +33,7 @@ npm install          # install everything
 npm run dev          # run the desktop app with hot reload
 npm test             # unit tests
 npm run test:e2e     # build, then launch the real app and test it
+npm run screens      # build, then save a picture of every screen, light and dark, to test-results/
 npm run core:smoke   # start the core with no desktop shell (proves it is portable)
 npm run core:live    # drive the real Claude engine end to end (uses your subscription)
 npm run typecheck    # type-check all packages
