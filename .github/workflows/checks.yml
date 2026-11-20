@@ -1,0 +1,54 @@
+# Runs on GitHub for every push to main: the checks that need no Mac and no
+# screen. The app tests (npm run test:e2e) drive the real macOS app and stay a
+# local step before each commit.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# The job only reads the code. It is given no way to write to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Type check, unit tests, headless core, audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Unit tests run in plain Node; the Electron program itself is not needed.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      # Actions are fixed to exact commits, so a retagged release cannot change what runs here.
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install exactly what the lockfile says
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests, security cases included
+        run: npm test
+
+      - name: The core starts with no desktop shell
+        run: npm run core:smoke
+
+      # Fails if anything that ships in the app has a known advisory.
+      - name: Audit what ships
+        run: npm audit --omit=dev

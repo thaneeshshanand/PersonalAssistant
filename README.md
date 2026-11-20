@@ -51,6 +51,8 @@ npm run package:verify            # check the packaged app from the outside
 npm run package:verify -- --live  # the same, plus one question to the model (uses your subscription)
 ```
 
+Every push to the main branch runs the type check, the unit tests, the headless core check and an audit of what ships, on GitHub ([.github/workflows/checks.yml](.github/workflows/checks.yml)). The app tests need a Mac and a screen, so they are run here before each commit.
+
 ## Installing the app
 
 ```bash
