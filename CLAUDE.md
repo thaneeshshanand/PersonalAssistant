@@ -28,7 +28,7 @@ Each rule is beside the test that fails when it is broken. Core tests are in `pa
 | Unattended work can never approve its own changes; they wait in the inbox. | `gateway.test.ts`: "never lets an unattended run obtain approval"; `background.test.ts` |
 | Secrets are write-only for clients and never reach a model, the log or this repository. | `providers.test.ts`: "a key is checked, stored and never handed back"; `core.test.ts`: claude sign-in; app test: "keeps every host port closed to the page" |
 | A provider's key goes only to that provider's own address. Environment variables are ignored and redirects are errors. | `native.test.ts`: "ignores addresses and keys left in the environment"; "refuses to follow a redirect…" |
-| Calendar and file content goes only to providers the user allowed. | `providers.test.ts`: "calendar and file content" |
+| Calendar and file content goes only to providers the user allowed. | `providers.test.ts`: "calendar and file content"; `capabilities.test.ts`: "counts the calendar and files as private content, and nothing else" |
 | The window has no Node access, no network and no inline scripts or styles, and cannot navigate away. All styling is classes in `styles.css`. | app tests: "desktop shell" and "navigation lock" |
 | Internal error details never cross a process boundary or reach the model. | `rpc.test.ts`: "never sends internal error details over the wire"; `gateway.test.ts`: failures |
 | The activity log shows tampering; remembered text never enters it. | `audit.test.ts`; `memory.test.ts` |
@@ -40,7 +40,7 @@ For a new tool, capability, provider, or anything that reaches outside the app:
 
 1. Name its capability, its effect (read, write, destructive, outward) and its ordinary risk. Say whether what it returns can hold other people's text.
 2. Make the approval describe the real target from checked input. Add a look-up step if the model's word is not enough.
-3. If it returns private content, add its capability to `holdsPrivateContent` in `packages/core/src/security/capabilities.ts`. Nothing reminds you: without it the content goes to every provider.
+3. Say on its capability whether it brings private content (`privateContent` in `packages/core/src/security/capabilities.ts`). If it does, it goes only to providers the user allowed. The list in `capabilities.test.ts` then has to change to match, and that change is a decision to record.
 4. If it talks to a new outside address: fix the address in one file, never follow a redirect, keep what the service issues in the secret store, and build a strict stand-in for tests.
 5. Add hostile cases to its tests in `packages/core/tests`: a planted instruction, a forbidden target, a switched-off capability, an unattended run.
 6. Add it to the conformance scenario, to the scripted engine (`packages/core/src/engines/fake.ts`) and to an app test.
@@ -57,7 +57,7 @@ Chain with `&&`, never `;`, so a failure stops the commit. For anything visual a
 ## How the work goes
 
 - **Commit as you go and push.** Commit each working step, then `git push origin main`. Work goes straight to main; there are no pull requests. GitHub runs the type check, unit tests, headless core check and a dependency audit on every push.
-- **Plan first near the boundary.** For the gateway, rules, paths, tools, engines, the main process, the bridge, or build settings: plan before writing, and run a security review of the pending change before committing (`/security-review` in Claude Code), since no pull request will catch it later.
+- **Plan first near the boundary.** For the gateway, rules, paths, tools, engines, the main process, the bridge, or build settings: plan before writing. Then commit, run a security review of that commit before pushing (`/security-review` in Claude Code, which looks at what is committed here but not yet on `origin`), and push only once it is clean. No pull request will catch it later.
 - **The reason goes in with the change.** A decision is written in `docs/DECISIONS.md` in the same commit. Entries are replaced, never deleted.
 - **Keep the documents true.** A feature: README. Structure: ARCHITECTURE. Anything security-relevant: SECURITY. A choice: DECISIONS. Work started or finished: ROADMAP.
 - **A dependency is a decision.** Adding one needs an entry. The provider libraries and Electron stay fixed to exact versions.

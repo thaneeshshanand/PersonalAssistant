@@ -237,6 +237,14 @@ A change wanted by a scheduled task is stored exactly as checked and not carried
 18 Nov 2026 · M9 · In force
 At most three restarts a minute. Work in progress ends with the old core, and anything that was waiting for approval is not carried out.
 
+### D-097 · A capability has to say whether it brings private content
+20 Nov 2026 · In force
+Each capability in the catalogue declares whether what its tools return is covered by the provider setting "calendar and file content" (D-057). Leaving the declaration out does not compile. A capability the catalogue does not know is treated as private.
+Instead of: matching the capability's name, which is how it was first built. Names starting with `calendar.` or `files.` counted, and nothing else did.
+Why: a capability added later that returns private content, such as email, would have been offered to every provider unless someone remembered to add it by hand. A reader new to the project found this while checking these documents, and you asked for it to be fixed.
+Nothing changed for the fifteen capabilities that existed: the calendar and file ones are private, the rest are not.
+Guard: `capabilities.test.ts` pins the list, and the type check fails if the declaration is ever made optional.
+
 ## Model providers and routing
 
 ### D-047 · The Claude engine is stripped of everything but our tools
@@ -288,7 +296,7 @@ The suggestion for Anthropic by key puts Haiku, Sonnet, Opus and Fable on the fo
 
 ### D-057 · You decide which providers may see calendar and file content
 20 Nov 2026 · M4 · In force
-"Calendar and file content" means what the calendar and file tools return. A provider you add starts switched off and set to No. A provider set to No is not offered those tools unless another provider that is allowed stands behind it, in which case asking for one hands the request over before anything is read. A conversation that already holds such content stays away from that provider.
+"Calendar and file content" means what the calendar and file tools return (each capability declares whether it counts, D-097). A provider you add starts switched off and set to No. A provider set to No is not offered those tools unless another provider that is allowed stands behind it, in which case asking for one hands the request over before anything is read. A conversation that already holds such content stays away from that provider.
 What it does not cover: your own messages, your todos, reminders, birthdays and what the assistant remembers about you go to whichever provider answers. If a memory was saved from something read in a file, it travels with the rest of memory.
 
 ### D-058 · A reply changes hands only while nothing has been changed
@@ -470,7 +478,7 @@ You wrote "Make sure the code base is committed." Every milestone and every work
 ### D-094 · Push after each commit, straight to main, with checks on GitHub
 20 Nov 2026 · In force
 The repository is on a private GitHub repository. You chose to have each commit pushed once its checks pass, to keep committing straight to main without pull requests, and to have GitHub run the type check, unit tests, headless core check and a dependency audit on every push.
-Consequence: with no pull request to look over, the security review of a risky change happens before the commit.
+Consequence: with no pull request to look over, the security review of a risky change happens after it is committed here and before it is pushed.
 
 ### D-095 · Decisions are kept in the repository
 20 Nov 2026 · In force

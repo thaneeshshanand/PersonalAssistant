@@ -11,6 +11,13 @@ export interface CapabilityInfo {
   description: string;
   risk: 'low' | 'medium' | 'high';
   defaultState: CapabilityState;
+  /**
+   * True when what its tools return is covered by the provider setting
+   * "calendar and file content": content the user keeps outside this app,
+   * which goes only to a model provider they have allowed to see it. It is
+   * required, so that a capability cannot be added without deciding this.
+   */
+  privateContent: boolean;
 }
 
 export const CAPABILITIES: readonly CapabilityInfo[] = [
@@ -21,6 +28,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     description: 'See the items on your todo list.',
     risk: 'low',
     defaultState: 'auto',
+    privateContent: false,
   },
   {
     id: 'todos.write',
@@ -29,6 +37,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     description: 'Add, edit, complete and remove todo items. Removed items can be restored.',
     risk: 'low',
     defaultState: 'auto',
+    privateContent: false,
   },
   {
     id: 'reminders.read',
@@ -37,6 +46,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     description: 'See the reminders that are scheduled.',
     risk: 'low',
     defaultState: 'auto',
+    privateContent: false,
   },
   {
     id: 'reminders.write',
@@ -45,6 +55,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     description: 'Schedule new reminders and cancel existing ones.',
     risk: 'low',
     defaultState: 'auto',
+    privateContent: false,
   },
   {
     id: 'birthdays.read',
@@ -53,6 +64,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     description: 'See the birthdays you have saved.',
     risk: 'low',
     defaultState: 'auto',
+    privateContent: false,
   },
   {
     id: 'birthdays.write',
@@ -61,6 +73,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     description: 'Add, edit and remove saved birthdays. Removed entries can be restored.',
     risk: 'low',
     defaultState: 'auto',
+    privateContent: false,
   },
   {
     id: 'files.read',
@@ -69,6 +82,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     description: 'List and read text files in the workspace and in folders you have shared.',
     risk: 'medium',
     defaultState: 'off',
+    privateContent: true,
   },
   {
     id: 'files.write',
@@ -78,6 +92,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
       'Create documents in the workspace. Replacing or moving a file, or writing in another shared folder, asks first.',
     risk: 'medium',
     defaultState: 'off',
+    privateContent: true,
   },
   {
     id: 'files.delete',
@@ -86,6 +101,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     description: 'Move files to the Trash. Always asks first.',
     risk: 'high',
     defaultState: 'off',
+    privateContent: true,
   },
   {
     id: 'calendar.read',
@@ -94,6 +110,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     description: 'See the events on your Google Calendar and find free time. Needs a connected calendar.',
     risk: 'low',
     defaultState: 'auto',
+    privateContent: true,
   },
   {
     id: 'calendar.write',
@@ -103,6 +120,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
       'Add events and change their time, place or notes. Asks first; you can choose to always allow one kind of change. Nobody is emailed.',
     risk: 'medium',
     defaultState: 'auto',
+    privateContent: true,
   },
   {
     id: 'calendar.delete',
@@ -111,6 +129,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     description: 'Delete events. Always asks first.',
     risk: 'high',
     defaultState: 'auto',
+    privateContent: true,
   },
   {
     id: 'calendar.invite',
@@ -119,6 +138,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     description: 'Add people to an event, which makes Google email them an invitation. Always asks first.',
     risk: 'high',
     defaultState: 'off',
+    privateContent: true,
   },
   {
     id: 'memory.read',
@@ -127,6 +147,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     description: 'Keep what it has saved about you in mind in every conversation. Set to Ask, it must ask before looking.',
     risk: 'low',
     defaultState: 'auto',
+    privateContent: false,
   },
   {
     id: 'memory.write',
@@ -136,18 +157,20 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
       'Save, correct and take out things it remembers about you. Asks first after reading outside content. You can review and erase everything on the Memory screen.',
     risk: 'medium',
     defaultState: 'auto',
+    privateContent: false,
   },
 ];
 
 const byId = new Map(CAPABILITIES.map((capability) => [capability.id, capability]));
 
 /**
- * Whether using a capability brings calendar or file content into a
- * conversation. Such content goes only to a model provider the user has
- * allowed to see it.
+ * Whether using a capability brings private content (see `privateContent`)
+ * into a conversation. Such content goes only to a model provider the user
+ * has allowed to see it. A capability this catalogue does not know is treated
+ * as private, which is the stricter answer.
  */
 export function holdsPrivateContent(id: CapabilityId): boolean {
-  return id.startsWith('calendar.') || id.startsWith('files.');
+  return byId.get(id)?.privateContent ?? true;
 }
 
 export function capabilityInfo(id: CapabilityId): CapabilityInfo {

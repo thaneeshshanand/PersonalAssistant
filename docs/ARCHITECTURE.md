@@ -107,7 +107,7 @@ Where the files are on disk is in the [README](../README.md#where-data-lives). T
 | To add | Touch |
 |---|---|
 | A tool | A `defineTool` in `packages/core/src/tools/`, added to the list given to the gateway in `core.ts`. Follow the checklist in [CLAUDE.md](../CLAUDE.md). |
-| A capability | `CapabilityId` in `packages/protocol/src/schemas.ts` and its entry in `packages/core/src/security/capabilities.ts`. In that same file, `holdsPrivateContent` decides which capabilities bring private content into a conversation, and so which providers may be offered their tools. It matches by name, calendar and files only: a new capability that returns private content must be added to it by hand, or it will go to every provider. |
+| A capability | `CapabilityId` in `packages/protocol/src/schemas.ts` and its entry in `packages/core/src/security/capabilities.ts`. The entry has to say whether it brings private content (`privateContent`), which decides which providers may be offered its tools. The type check refuses an entry without it, and `capabilities.test.ts` pins which ones are private. |
 | An outside service | Its addresses fixed in one file, as in `packages/core/src/integrations/google/endpoints.ts`. Requests never follow a redirect, anything it issues goes through the secret store, and tests use a strict stand-in, never the real service. |
 | A request a screen can make | Its shape in `packages/protocol/src/api.ts` and its handler in `core.ts`. Remember that this list is everything a client can do, and that the agent can reach none of it. |
 | An app setting | `hostApi` in `packages/protocol/src/api.ts` and its handler in `apps/desktop/src/main/host-settings.ts`. |

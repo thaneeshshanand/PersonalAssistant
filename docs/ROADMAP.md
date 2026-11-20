@@ -49,10 +49,6 @@ Found during the build:
 - **A provider per level.** The routing cannot say "quick requests to one provider, deep ones to another" (D-054).
 - **Keeping Electron current.** Its updates carry browser security fixes. It is fixed to an exact version, so updating is a deliberate step: check for a new stable release about once a month.
 
-## Hardening worth doing
-
-- **Make "private content" something a capability must declare.** Today `holdsPrivateContent` in `packages/core/src/security/capabilities.ts` matches capability names that start with `calendar.` or `files.`. A new capability that returns private content (email, contacts) would be offered to every provider unless someone remembers to add it. Making it a required field on each capability would turn forgetting into a type error. Behaviour for the present fifteen would not change.
-
 ## Ideas
 
 (Yours to fill in.)
