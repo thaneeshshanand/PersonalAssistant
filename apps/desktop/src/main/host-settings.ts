@@ -1,12 +1,22 @@
 import { uptime } from 'node:os';
-import { app } from 'electron';
+import { app, nativeTheme } from 'electron';
 import { createDispatcher, hostApi, RpcError, type HostSettings, type RpcHandler } from '@assistant/protocol';
+import { loadAppearance, saveAppearance } from './appearance';
+
+/**
+ * Puts the window in the look saved in Settings. Called once at startup, before
+ * the window opens, so that it never flashes the other look first.
+ */
+export function applySavedAppearance(preferencesFile: string): void {
+  nativeTheme.themeSource = loadAppearance(preferencesFile);
+}
 
 function read(): HostSettings {
   return {
     packaged: app.isPackaged,
     // Asking macOS about a login item only makes sense for an installed app.
     startAtLogin: app.isPackaged && app.getLoginItemSettings().openAtLogin,
+    appearance: nativeTheme.themeSource,
   };
 }
 
@@ -14,7 +24,7 @@ function read(): HostSettings {
  * Settings that belong to the application rather than the core. Like the
  * core's own settings they can be reached from the window but not by the agent.
  */
-export function createHostHandler(): RpcHandler {
+export function createHostHandler(options: { preferencesFile: string }): RpcHandler {
   return createDispatcher(hostApi, {
     'host.settings.get': () => read(),
     'host.settings.setStartAtLogin': ({ enabled }) => {
@@ -22,6 +32,17 @@ export function createHostHandler(): RpcHandler {
         throw new RpcError('refused', 'Start at login is available once the app is installed.');
       }
       app.setLoginItemSettings({ openAtLogin: enabled });
+      return read();
+    },
+    'host.settings.setAppearance': ({ appearance }) => {
+      // Saved first: if that fails the window keeps its look and the page is told why.
+      try {
+        saveAppearance(options.preferencesFile, appearance);
+      } catch {
+        throw new RpcError('internal', 'The appearance could not be saved.');
+      }
+      // The page follows by itself: this is what its light and dark styles answer to.
+      nativeTheme.themeSource = appearance;
       return read();
     },
   });

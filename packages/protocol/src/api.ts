@@ -400,10 +400,15 @@ export type EventPayload<T extends EventTopic> = z.infer<(typeof events)[T]>;
  * Things only the host application can do, such as starting at login. Served
  * by the host itself rather than the core, and equally closed to the agent.
  */
+/** Which look the window wears: the light one, the dark one, or whichever the system is in. */
+export const Appearance = z.enum(['system', 'light', 'dark']);
+export type Appearance = z.infer<typeof Appearance>;
+
 export const HostSettings = z.object({
   /** False when running from source, where some settings do not apply. */
   packaged: z.boolean(),
   startAtLogin: z.boolean(),
+  appearance: Appearance,
 });
 export type HostSettings = z.infer<typeof HostSettings>;
 
@@ -411,6 +416,10 @@ export const hostApi = {
   'host.settings.get': { params: NoParams, result: HostSettings },
   'host.settings.setStartAtLogin': {
     params: z.object({ enabled: z.boolean() }).strict(),
+    result: HostSettings,
+  },
+  'host.settings.setAppearance': {
+    params: z.object({ appearance: Appearance }).strict(),
     result: HostSettings,
   },
 } satisfies Contract;

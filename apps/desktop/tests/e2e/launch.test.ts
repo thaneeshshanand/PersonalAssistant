@@ -825,6 +825,96 @@ describe('settings', () => {
     );
     expect(reply).toMatchObject({ ok: false, error: { code: 'refused' } });
   });
+
+  it('lets you choose the whiteboard or the chalkboard yourself', async () => {
+    const preferences = join(userData, 'preferences.json');
+    const saved = (): unknown => JSON.parse(readFileSync(preferences, 'utf8'));
+    const choice = (name: string) => page.getByTestId('appearance').getByRole('radio', { name });
+    /** What the app itself is using, and the colour it keeps behind the page. */
+    const inUse = () =>
+      app.evaluate(({ nativeTheme, BrowserWindow }) => ({
+        source: nativeTheme.themeSource,
+        dark: nativeTheme.shouldUseDarkColors,
+        behind: BrowserWindow.getAllWindows()[0]?.getBackgroundColor().toLowerCase(),
+      }));
+    /** The colour the page paints itself. */
+    const canvas = () => page.evaluate('getComputedStyle(document.body).backgroundColor') as Promise<string>;
+
+    // Nothing has been chosen yet: the app follows the system and has saved nothing.
+    await goTo('Settings');
+    await expect.poll(() => choice('Match macOS').getAttribute('aria-checked')).toBe('true');
+    expect(existsSync(preferences)).toBe(false);
+
+    // Test runs pin the page to the light look; for this test it follows the app.
+    await page.emulateMedia({ colorScheme: null });
+    try {
+      await choice('Chalkboard').click();
+      await expect.poll(() => choice('Chalkboard').getAttribute('aria-checked')).toBe('true');
+      await expect.poll(inUse).toEqual({ source: 'dark', dark: true, behind: '#20302b' });
+      await expect.poll(canvas).toBe('rgb(32, 48, 43)');
+      expect(saved()).toEqual({ appearance: 'dark' });
+
+      await choice('Whiteboard').click();
+      await expect.poll(() => choice('Whiteboard').getAttribute('aria-checked')).toBe('true');
+      await expect.poll(inUse).toEqual({ source: 'light', dark: false, behind: '#fcfcfa' });
+      await expect.poll(canvas).toBe('rgb(252, 252, 250)');
+      expect(saved()).toEqual({ appearance: 'light' });
+
+      // Only these three looks exist: anything else is turned away and changes nothing.
+      const reply = await page.evaluate(
+        async () =>
+          (await (globalThis as unknown as PageGlobals).assistant.request('host.settings.setAppearance', {
+            appearance: 'neon',
+          })) as Reply,
+      );
+      expect(reply).toMatchObject({ ok: false, error: { code: 'invalid_params' } });
+      expect(saved()).toEqual({ appearance: 'light' });
+
+      await choice('Match macOS').click();
+      await expect.poll(async () => (await inUse()).source).toBe('system');
+      expect(saved()).toEqual({ appearance: 'system' });
+    } finally {
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
+  });
+
+  it('opens in the look that was chosen last time', async () => {
+    // A second copy of the app with data of its own, in which the chalkboard was chosen earlier.
+    const data = mkdtempSync(join(tmpdir(), 'assistant-e2e-look-'));
+    const ownHome = mkdtempSync(join(tmpdir(), 'assistant-e2e-look-home-'));
+    writeFileSync(join(data, 'preferences.json'), JSON.stringify({ appearance: 'dark' }));
+    const second = await electron.launch({
+      args: [appDir, '--use-mock-keychain'],
+      cwd: appDir,
+      env: {
+        ...(process.env as Record<string, string>),
+        ASSISTANT_USER_DATA: data,
+        ASSISTANT_ENGINE: 'fake',
+        ASSISTANT_E2E_HOME: ownHome,
+      },
+    });
+    try {
+      const window = await second.firstWindow();
+      await window.locator('[data-testid="core-status"][data-phase="running"]').waitFor({ timeout: 30_000 });
+      const inUse = await second.evaluate(({ nativeTheme, BrowserWindow }) => ({
+        source: nativeTheme.themeSource,
+        behind: BrowserWindow.getAllWindows()[0]?.getBackgroundColor().toLowerCase(),
+      }));
+      expect(inUse).toEqual({ source: 'dark', behind: '#20302b' });
+
+      await window.emulateMedia({ colorScheme: null });
+      await expect
+        .poll(() => window.evaluate('getComputedStyle(document.body).backgroundColor'))
+        .toBe('rgb(32, 48, 43)');
+      await window.locator('nav [data-section="settings"]').click();
+      const chalkboard = window.getByTestId('appearance').getByRole('radio', { name: 'Chalkboard' });
+      await expect.poll(() => chalkboard.getAttribute('aria-checked')).toBe('true');
+    } finally {
+      await second.close();
+      rmSync(data, { recursive: true, force: true });
+      rmSync(ownHome, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('model providers', () => {

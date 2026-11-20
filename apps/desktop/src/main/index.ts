@@ -12,7 +12,7 @@ import {
   Tray,
   type Session,
 } from 'electron';
-import { createHostHandler, openedAtLogin } from './host-settings';
+import { applySavedAppearance, createHostHandler, openedAtLogin } from './host-settings';
 import { EVENT_CHANNEL, forwardEvent, registerIpc } from './ipc';
 import { installApplicationMenu } from './menu';
 import { showNotice } from './notifications';
@@ -92,6 +92,9 @@ function start(): void {
   const userData = app.getPath('userData');
   mkdirSync(userData, { recursive: true, mode: 0o700 });
   const secretsFile = join(userData, 'secrets.enc.json');
+  // The look chosen in Settings, put on before any window opens.
+  const preferencesFile = join(userData, 'preferences.json');
+  applySavedAppearance(preferencesFile);
 
   supervisor = superviseCore({
     entry: join(__dirname, 'core.js'),
@@ -141,7 +144,7 @@ function start(): void {
   registerIpc(
     () => mainWindow,
     () => supervisor!.current(),
-    createHostHandler(),
+    createHostHandler({ preferencesFile }),
   );
 
   if (selfTest) {
@@ -258,7 +261,8 @@ function showWindow(): void {
 /**
  * The colour of the page itself, so that nothing else shows through while the
  * window is being resized: the whiteboard in light mode, the chalkboard in dark.
- * These match --color-canvas in the renderer's stylesheet.
+ * These match --color-canvas in the renderer's stylesheet. A look chosen in
+ * Settings counts here too, not only the system's.
  */
 function windowBackground(): string {
   return nativeTheme.shouldUseDarkColors ? '#20302b' : '#fcfcfa';
@@ -292,7 +296,8 @@ function openWindow(visible: boolean): BrowserWindow {
   mainWindow = window;
 
   if (visible) window.once('ready-to-show', () => window.show());
-  // Keep the colour behind the page in step when macOS switches between light and dark.
+  // Keep the colour behind the page in step when macOS switches between light
+  // and dark, or another look is chosen in Settings.
   const followTheme = (): void => window.setBackgroundColor(windowBackground());
   nativeTheme.on('updated', followTheme);
   window.once('closed', () => nativeTheme.off('updated', followTheme));

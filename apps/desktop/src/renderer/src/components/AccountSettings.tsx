@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { ClaudeAuthState, HostSettings } from '@assistant/protocol';
+import type { Appearance, ClaudeAuthState, HostSettings } from '@assistant/protocol';
 import { core, host } from '../lib/core';
 import { errorMessage } from '../lib/format';
 
@@ -86,6 +86,13 @@ export function ClaudeAccountSettings() {
   );
 }
 
+/** The looks the window can wear, by the names they have in this app. */
+const APPEARANCES: Array<{ value: Appearance; label: string; hint: string }> = [
+  { value: 'system', label: 'Match macOS', hint: 'Light when your Mac is in light mode, dark when it is in dark mode' },
+  { value: 'light', label: 'Whiteboard', hint: 'Always the light look' },
+  { value: 'dark', label: 'Chalkboard', hint: 'Always the dark look' },
+];
+
 /** Settings of the app itself rather than the assistant. */
 export function AppSettings() {
   const [settings, setSettings] = useState<HostSettings | null>(null);
@@ -95,11 +102,9 @@ export function AppSettings() {
     host.call('host.settings.get', {}).then(setSettings, (cause: unknown) => setError(errorMessage(cause)));
   }, []);
 
-  const toggle = (enabled: boolean): void => {
+  const change = (request: Promise<HostSettings>): void => {
     setError(null);
-    host
-      .call('host.settings.setStartAtLogin', { enabled })
-      .then(setSettings, (cause: unknown) => setError(errorMessage(cause)));
+    request.then(setSettings, (cause: unknown) => setError(errorMessage(cause)));
   };
 
   return (
@@ -107,26 +112,58 @@ export function AppSettings() {
       <h2 id="app-heading" className="section-title">
         App
       </h2>
-      <div className="sheet mt-2" data-testid="app-settings">
-        <label className="flex items-center gap-3">
-          <input
-            type="checkbox"
-            checked={settings?.startAtLogin ?? false}
-            disabled={settings === null || !settings.packaged}
-            onChange={(event) => toggle(event.target.checked)}
-          />
-          <span>Start at login</span>
-        </label>
-        <p className="meta mt-1">
-          {settings !== null && !settings.packaged
-            ? 'Available once the app is installed. This copy is running from source.'
-            : 'Opens quietly in the menu bar when you log in, so reminders and scheduled tasks are not missed.'}
-        </p>
-        {error && (
-          <p className="mt-2 text-bad" role="alert">
-            {error}
+      <div className="sheet mt-2 py-0.5" data-testid="app-settings">
+        <div className="row flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="min-w-0 flex-1 basis-60">
+            <p>Appearance</p>
+            <p className="meta">
+              Whiteboard is the light look and Chalkboard the dark one. Match macOS wears whichever your Mac is in.
+            </p>
+          </div>
+          <div role="radiogroup" aria-label="Appearance" className="seg" data-testid="appearance">
+            {APPEARANCES.map((option) => {
+              const selected = settings?.appearance === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  title={option.hint}
+                  disabled={settings === null}
+                  onClick={() =>
+                    !selected && change(host.call('host.settings.setAppearance', { appearance: option.value }))
+                  }
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="row">
+          <label className="flex items-center gap-3">
+            <input
+              type="checkbox"
+              checked={settings?.startAtLogin ?? false}
+              disabled={settings === null || !settings.packaged}
+              onChange={(event) =>
+                change(host.call('host.settings.setStartAtLogin', { enabled: event.target.checked }))
+              }
+            />
+            <span>Start at login</span>
+          </label>
+          <p className="meta mt-1">
+            {settings !== null && !settings.packaged
+              ? 'Available once the app is installed. This copy is running from source.'
+              : 'Opens quietly in the menu bar when you log in, so reminders and scheduled tasks are not missed.'}
           </p>
-        )}
+          {error && (
+            <p className="mt-2 text-bad" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
       </div>
     </section>
   );
