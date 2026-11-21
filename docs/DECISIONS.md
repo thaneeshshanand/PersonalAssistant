@@ -452,9 +452,17 @@ Costs: what is read aloud can be heard by anyone nearby. Where Dictation handles
 20 Nov 2026 · In force
 Speak replies (off at first), the voice and the speed are the app's own settings (D-079), under Settings, Voice. They travel over the host-only list as `host.settings.setSpeech`, which takes only those three, each checked, and the agent can reach none of it. They are kept in `preferences.json` beside the chosen look. A change now merges into that file instead of rewriting it, and only settings that have been chosen are written. A setting in the file that cannot be understood counts as never chosen, and the others still count. A voice that is no longer on the Mac falls back to the system's default voice, without an error.
 
-## The look
+### D-100 · The app may start Dictation, but never holds the microphone
+20 Nov 2026 · In force
+For hands-free talk the window asks the main process to start macOS Dictation (`host.dictation.start`, a host-only request with no parameters). The main process does what Edit, Start Dictation does, and only while the app's window is visible and in front, so the words can only land in the app's own message box. macOS does the listening and types; the app receives text, never sound, and the window still cannot be granted the microphone (D-078). App tests use a stand-in that notes each start instead, honoured only when running from source.
+Turned down: listening inside the app, which would need the microphone in the window.
 
-### D-087 · Whiteboard in light mode, Chalkboard in dark
+### D-101 · Hands-free never answers an approval, and is never stored
+20 Nov 2026 · In force
+Hands-free, offered in the chat once you have sent a message, reads each reply aloud and then starts Dictation; what you said is sent when it has stood still for two seconds and a three-second countdown has run, and typing or Escape stops the send. It listens only when nothing is being read and no reply is under way, so it does not hear itself. Sending ends Dictation by taking the keyboard from the message box.
+It ends on the switch, Escape, an approval being asked for, pausing, the window losing focus, a refused start and thirty seconds with no words. Approvals stay a click: Dictation only types into the message box, and while a reply is waiting on an approval nothing can be sent. It is off whenever the app starts and is not a setting.
+Costs: a sentence that Dictation mis-heard is sent after the pause unless you stop it.
+ · Whiteboard in light mode, Chalkboard in dark
 20 Nov 2026 · In force
 You asked for the app to be "interesting and captivating" with "fonts like in excalidraw". Four directions were drawn: A Whiteboard, B Chalkboard, C Notebook, D Poster. You chose "A, with B for dark": ink outlines and pastel fills on a dotted canvas in light mode, chalk lines on a green board in dark mode, both with A's sidebar on the left. C and D were not chosen.
 The four drawings are on a design canvas that only your own Claude account can open: https://claude.ai/artifact/FBbNTb5qshCQuZDt2mTYmT

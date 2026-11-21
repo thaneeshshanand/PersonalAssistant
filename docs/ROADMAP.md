@@ -13,7 +13,7 @@ These are built and tested, but against stand-ins or by tests only. Each is a pl
 5. **The snooze button on a reminder notification.** It needs a properly signed build. Whether it appears in the present build has not been checked.
 6. **A conversation on a dedicated Claude token.** Saving and removing a token are tested. A conversation that uses one is not, because that needs your token.
 7. **Regions that use a 12-hour clock.** The screens have only been looked at with 24-hour times.
-8. **Voice in the installed app.** Reading replies aloud and Dictation were tried in a copy run from source. The installed app, with its fixed protections, has not been tried.
+8. **Voice in the installed app, and hands-free by ear.** Voice was built ahead of this list at your request (20 Nov 2026, [features/voice.md](../features/voice.md)). Reading replies aloud and starting Dictation were tried in a copy run from source. Hands-free as a whole has only run with a stand-in for Dictation, and the installed app, with its fixed protections, has not been tried.
 
 ## Known issues
 
@@ -49,10 +49,6 @@ Found during the build:
 - **A Developer ID signature and notarisation.** Would let the app run on another Mac, stop the Keychain asking after each rebuild, and let macOS refuse a changed copy of the SQLite library (D-081, D-083).
 - **A provider per level.** The routing cannot say "quick requests to one provider, deep ones to another" (D-054).
 - **Keeping Electron current.** Its updates carry browser security fixes. It is fixed to an exact version, so updating is a deliberate step: check for a new stable release about once a month.
-
-## In progress
-
-**Voice** ([features/voice.md](../features/voice.md)). Built ahead of "Not yet proven" at your request (20 Nov 2026). Done: replies read aloud, with their settings (D-098, D-099). Still to build: hands-free, where the reply is read and listening starts again by itself.
 
 ## Ideas
 

@@ -84,13 +84,14 @@ apps/desktop/src/
   main/           index.ts (startup, window, menu bar), ipc.ts (the doorway),
                   security.ts (content policy, navigation locks), origin.ts,
                   core-process.ts, supervisor.ts, secrets.ts, host-settings.ts,
-                  preferences.ts, appearance.ts, notifications.ts, menu.ts, tray-icon.ts,
+                  preferences.ts, appearance.ts, dictation.ts, notifications.ts, menu.ts, tray-icon.ts,
                   startup-guard.ts, self-test.ts
   core-host/      entry.ts (the core process's entry point)
   preload/        index.ts (the bridge)
   renderer/src/   App.tsx, sections.ts, pages/ (one per screen), components/,
                   lib/ (the typed clients and small hooks; speech.ts and
-                  speakable.ts read replies aloud), styles.css (all styling)
+                  speakable.ts read replies aloud, useHandsFree.ts is hands-free),
+                  styles.css (all styling)
 ```
 
 Tests sit beside each package: `packages/*/tests`, `apps/desktop/tests/unit` and `apps/desktop/tests/e2e`. The stand-ins for Google and for the keyed providers are `packages/core/tests/fake-google.ts` and `fake-providers.ts`.

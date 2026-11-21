@@ -1,6 +1,6 @@
 # Voice: talk to the assistant, hear it reply
 
-Status: steps 1 to 3 built on 20 Nov 2026 (replies read aloud, voice settings); step 4, hands-free, not yet. Written 20 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first; its rules apply to every step here.
+Status: built on 20 Nov 2026 (D-098 to D-101). Not yet checked by ear end to end; see "Checking it by ear". Written 20 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first; its rules apply to every step here.
 
 ## What the owner asked for
 

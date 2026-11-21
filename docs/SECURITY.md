@@ -95,6 +95,7 @@ Each of these is a property the code has today. Most are held in place by a test
 - The database is encrypted at rest; its key is generated on first start and kept in the Keychain.
 - Internal error details never cross a process boundary.
 - Replies can be read aloud by the Mac's own voices, made in the window without any permission and without the network. Only the reply's own words are read, never code, link addresses, tool titles or approvals. The window still cannot be granted the microphone, which an app test checks. Talking to the assistant is macOS Dictation typing into the message box: the app never receives sound.
+- Hands-free may start Dictation through a host-only request that the main process honours only for the app's own page and only while its window is in front. It never answers an approval: an approval is a click, and hands-free ends as soon as one is asked for.
 
 ## Known limits
 
@@ -110,6 +111,7 @@ Each of these is a property the code has today. Most are held in place by a test
 - **The independent check is a model's opinion.** It can be wrong in either direction, which is why it can only make a decision stricter and never decides by itself.
 - **The window's content policy is looser while developing.** Hot reload needs inline scripts and a local connection. The strict policy is what the built app serves and what the app tests assert.
 - **A reply read aloud is heard by anyone nearby.** That includes whatever it says about your calendar and files. Speak replies is off until you switch it on.
-- **Where Dictation handles the sound is decided by macOS**, and by your Dictation settings, not by this app. What it types arrives in the message box like anything you type, and is sent only when you send it.
+- **Where Dictation handles the sound is decided by macOS**, and by your Dictation settings, not by this app. What it types arrives in the message box like anything you type.
+- **Hands-free sends after a pause.** A sentence Dictation mis-heard is sent once the countdown runs out, unless you type or press Escape. It can only start a conversation turn, never approve one.
 - **Much of this has been tested against stand-ins.** What has not yet run against the real Google, real provider keys or a real installed launch is listed in [ROADMAP.md](ROADMAP.md).
 - **Build tools carry known advisories**, none in anything that ships. See [ROADMAP.md](ROADMAP.md).

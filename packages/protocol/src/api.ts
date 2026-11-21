@@ -441,6 +441,12 @@ export const hostApi = {
     params: SpeechSettings.partial().strict(),
     result: HostSettings,
   },
+  /**
+   * Starts macOS Dictation in the window, for hands-free talk. The system
+   * listens and types into the message box; the app never gets the microphone.
+   * Refused unless the window is in front.
+   */
+  'host.dictation.start': { params: NoParams, result: z.object({ started: z.literal(true) }) },
 } satisfies Contract;
 
 export type HostApi = typeof hostApi;

@@ -29,7 +29,7 @@ function readSettings(preferencesFile: string): HostSettings {
  * Settings that belong to the application rather than the core. Like the
  * core's own settings they can be reached from the window but not by the agent.
  */
-export function createHostHandler(options: { preferencesFile: string }): RpcHandler {
+export function createHostHandler(options: { preferencesFile: string; startDictation: () => void }): RpcHandler {
   const read = (): HostSettings => readSettings(options.preferencesFile);
   return createDispatcher(hostApi, {
     'host.settings.get': () => read(),
@@ -59,6 +59,10 @@ export function createHostHandler(options: { preferencesFile: string }): RpcHand
         throw new RpcError('internal', 'The speech settings could not be saved.');
       }
       return read();
+    },
+    'host.dictation.start': () => {
+      options.startDictation();
+      return { started: true as const };
     },
   });
 }

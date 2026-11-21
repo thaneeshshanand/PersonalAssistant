@@ -12,6 +12,7 @@ import {
   Tray,
   type Session,
 } from 'electron';
+import { createDictation } from './dictation';
 import { applySavedAppearance, createHostHandler, openedAtLogin } from './host-settings';
 import { EVENT_CHANNEL, forwardEvent, registerIpc } from './ipc';
 import { installApplicationMenu } from './menu';
@@ -144,7 +145,7 @@ function start(): void {
   registerIpc(
     () => mainWindow,
     () => supervisor!.current(),
-    createHostHandler({ preferencesFile }),
+    createHostHandler({ preferencesFile, startDictation: createDictation(() => mainWindow) }),
   );
 
   if (selfTest) {

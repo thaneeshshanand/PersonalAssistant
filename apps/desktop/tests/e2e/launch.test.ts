@@ -39,6 +39,8 @@ let userData: string;
 let home: string;
 let pickFile: string;
 let noticesFile: string;
+/** Where the app notes each time it would have started Dictation. */
+let dictationFile: string;
 // A stand-in for Google's sign-in and Calendar services, and the file in which
 // the app notes the sign-in page it would have opened in the browser.
 let google: FakeGoogle;
@@ -71,6 +73,7 @@ beforeAll(async () => {
   for (const dir of ['workspace', 'outside', 'documents']) mkdirSync(join(home, dir), { recursive: true });
   pickFile = join(userData, 'next-pick.txt');
   noticesFile = join(userData, 'notices.jsonl');
+  dictationFile = join(userData, 'dictation.txt');
   browserFile = join(userData, 'browser-url.txt');
   google = await startFakeGoogle();
   providers = await startFakeProviders();
@@ -87,6 +90,7 @@ beforeAll(async () => {
       ASSISTANT_E2E_HOME: home,
       ASSISTANT_E2E_PICK_FILE: pickFile,
       ASSISTANT_E2E_NOTICES_FILE: noticesFile,
+      ASSISTANT_E2E_DICTATION_FILE: dictationFile,
       ASSISTANT_E2E_TICK_MS: '300',
       ASSISTANT_E2E_GOOGLE_URL: google.url,
       ASSISTANT_E2E_BROWSER_FILE: browserFile,
@@ -1202,6 +1206,134 @@ describe('voice', () => {
     for (const params of [{ speechRate: 9 }, { voice: '' }, { speakReplies: 'yes' }, { speakReplies: true, extra: 1 }]) {
       expect(await setSpeech(params), JSON.stringify(params)).toMatchObject({ ok: false, error: { code: 'invalid_params' } });
     }
+  });
+
+  describe('hands-free', () => {
+    const dictations = (): number =>
+      existsSync(dictationFile) ? readFileSync(dictationFile, 'utf8').split('\n').filter(Boolean).length : 0;
+    const handsFree = () => page.getByRole('button', { name: 'Hands-free' });
+    const status = () => page.getByTestId('hands-free-status');
+    const box = () => page.getByLabel('Message');
+    const bringToFront = () =>
+      app.evaluate(({ app: electronApp, BrowserWindow }) => {
+        electronApp.focus({ steal: true });
+        BrowserWindow.getAllWindows()[0]?.focus();
+      });
+    const startDictation = () =>
+      page.evaluate(
+        async () => (await (globalThis as unknown as PageGlobals).assistant.request('host.dictation.start', {})) as Reply,
+      );
+
+    beforeAll(async () => {
+      // Hands-free reads replies whether or not Speak replies is on.
+      await goTo('Settings');
+      await speakReplies().uncheck();
+      await page.getByTestId('voice-settings').locator('input[type="checkbox"]:not(:checked)').waitFor();
+      await goTo('Chat');
+      await bringToFront();
+    });
+
+    it('listens again only after the reply has been spoken', async () => {
+      await forget();
+      const before = await replies().count();
+      await handsFree().click();
+      // Nothing is being said, so it listens at once, in the message box.
+      await expect.poll(dictations).toBe(1);
+      await expect.poll(() => status().innerText()).toContain('Listening');
+      expect(await box().evaluate((element) => element === element.ownerDocument.activeElement)).toBe(true);
+
+      // What Dictation types is sent after a pause and a countdown.
+      await box().fill('add todo said aloud');
+      await expect.poll(() => status().innerText(), { timeout: 5_000 }).toContain('Sending in');
+      await expect.poll(() => replies().count(), { timeout: 10_000 }).toBe(before + 1);
+      await expect.poll(async () => (await heard()).said).toEqual(['Added "said aloud" to your list.']);
+
+      // Never while the reply is being read, so that it does not hear itself.
+      await page.waitForTimeout(500);
+      expect(dictations()).toBe(1);
+      await finishSpeaking();
+      await expect.poll(dictations).toBe(2);
+    });
+
+    it('stops hands-free when an approval is waiting', async () => {
+      await box().fill('add 6 todos');
+      await page.getByTestId('approval-card').first().waitFor({ timeout: 15_000 });
+      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
+      expect(await status().count()).toBe(0);
+      expect(dictations()).toBe(2);
+      expect((await heard()).said.join(' ')).not.toContain('Item');
+    });
+
+    it('does not treat a dictated yes as an approval', async () => {
+      const pending = () =>
+        page.evaluate(
+          async () =>
+            (await (globalThis as unknown as PageGlobals).assistant.request('approvals.pending', {})) as {
+              ok: boolean;
+              result: { approvals: unknown[] };
+            },
+        );
+      expect((await pending()).result.approvals).toHaveLength(1);
+      await box().fill('yes');
+      // Longer than the pause and the countdown together.
+      await page.waitForTimeout(6_000);
+      expect((await pending()).result.approvals).toHaveLength(1);
+      expect(await page.getByTestId('approval-card').count()).toBe(1);
+      expect(await box().inputValue()).toBe('yes');
+
+      await box().fill('');
+      await page.getByTestId('approval-card').getByRole('button', { name: 'Deny' }).click();
+      await expect.poll(() => page.getByRole('button', { name: 'Stop', exact: true }).count(), { timeout: 10_000 }).toBe(0);
+      await finishSpeaking();
+    });
+
+    it('stops hands-free on Escape and when the window loses focus', async () => {
+      await bringToFront();
+      const count = dictations();
+      await handsFree().click();
+      await expect.poll(dictations).toBe(count + 1);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
+
+      await handsFree().click();
+      await expect.poll(dictations).toBe(count + 2);
+      await page.evaluate(`window.dispatchEvent(new Event('blur'))`);
+      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('refuses to start dictation while the window is not in front', async () => {
+      const count = dictations();
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
+      try {
+        expect(await startDictation()).toMatchObject({ ok: false, error: { code: 'refused' } });
+      } finally {
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.show());
+        await bringToFront();
+      }
+      expect(dictations()).toBe(count);
+    });
+
+    it('refuses to start dictation for a page that is not the app\'s own', async () => {
+      const count = dictations();
+      // Another page, given the same bridge: the doorway still turns it away.
+      const reply = await app.evaluate(async ({ app: electronApp, BrowserWindow }) => {
+        const preload = `${electronApp.getAppPath()}/out/preload/index.js`;
+        const other = new BrowserWindow({
+          show: false,
+          webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false },
+        });
+        try {
+          await other.loadURL('data:text/html,<p>elsewhere</p>');
+          return (await other.webContents.executeJavaScript(
+            `window.assistant.request('host.dictation.start', {})`,
+          )) as unknown;
+        } finally {
+          other.destroy();
+        }
+      });
+      expect(reply).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+      expect(dictations()).toBe(count);
+    });
   });
 
   it('keeps the voice settings across a restart', async () => {

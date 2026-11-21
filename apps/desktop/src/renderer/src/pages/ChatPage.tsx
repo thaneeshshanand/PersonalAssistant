@@ -9,6 +9,7 @@ import { useCoreEvent } from '../lib/events';
 import { engineLabel, errorMessage, routeSourceLabel } from '../lib/format';
 import { SentenceStream } from '../lib/speakable';
 import { speaker, useSpeaking, useSpeechSettings } from '../lib/speech';
+import { COUNTDOWN_SECONDS, useHandsFree } from '../lib/useHandsFree';
 import { useProviders } from '../lib/useProviders';
 
 /** A reply that is still being produced. */
@@ -36,6 +37,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
   const pickedProvider = ready.some((item) => item.id === provider) ? provider : 'auto';
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const conversationRef = useRef<string | null>(null);
   conversationRef.current = conversationId;
 
@@ -46,7 +48,6 @@ export function ChatPage({ paused }: { paused: boolean }) {
   /** The turn whose reading was stopped: the rest of it stays unsaid. */
   const silenced = useRef<string | null>(null);
   const speakingRef = useRef(speakReplies);
-  speakingRef.current = speakReplies;
   const stopSpeaking = (): void => {
     spoken.current.reset();
     speaker.cancel();
@@ -59,22 +60,37 @@ export function ChatPage({ paused }: { paused: boolean }) {
     stopSpeaking();
   };
 
-  useEffect(() => {
-    if (!speakReplies) stopSpeaking();
-  }, [speakReplies]);
+  const handsFree = useHandsFree({
+    busy: live !== null || speaking,
+    held: approvals.length > 0 || paused,
+    draft,
+    box,
+    send: () => send(),
+    onError: setError,
+  });
+  // Hands-free reads every reply aloud, whatever Speak replies says.
+  speakingRef.current = speakReplies || handsFree.on;
 
-  // Escape stops the voice, wherever the focus is.
   useEffect(() => {
-    if (!speaking) return;
+    if (!speakReplies && !handsFree.on) stopSpeaking();
+  }, [speakReplies, handsFree.on]);
+
+  // Escape stops the voice and hands-free, wherever the focus is.
+  useEffect(() => {
+    if (!speaking && !handsFree.on) return;
     const onKey = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === 'Escape') silence();
+      if (event.key !== 'Escape') return;
+      silence();
+      handsFree.stop();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [speaking]);
+  }, [speaking, handsFree.on]);
 
   useEffect(() => {
-    if (paused) stopSpeaking();
+    if (!paused) return;
+    stopSpeaking();
+    handsFree.stop();
   }, [paused]);
 
   // Pick up where the last session left off.
@@ -182,6 +198,8 @@ export function ChatPage({ paused }: { paused: boolean }) {
   });
 
   useCoreEvent('approval.requested', (request) => {
+    // An approval is answered with a click, never by voice: hands-free ends here.
+    handsFree.stop();
     setApprovals((previous) => [...previous.filter((item) => item.id !== request.id), request]);
   });
   useCoreEvent('approval.resolved', ({ id }) => {
@@ -192,42 +210,50 @@ export function ChatPage({ paused }: { paused: boolean }) {
     bottom.current?.scrollIntoView({ block: 'end' });
   }, [messages, live, approvals]);
 
-  const send = (): void => {
+  const send = (): Promise<boolean> => {
     const text = draft.trim();
-    if (!text || live !== null) return;
+    if (!text || live !== null) return Promise.resolve(false);
     setError(null);
     setDraft('');
-    core
+    return core
       .call('chat.send', {
         text,
         ...(conversationId ? { conversationId } : {}),
         ...(tier === 'auto' ? {} : { tier }),
         ...(pickedProvider === 'auto' ? {} : { provider: pickedProvider }),
       })
-      .catch((cause: unknown) => {
-        setDraft(text);
-        setError(errorMessage(cause));
-      });
+      .then(
+        () => true,
+        (cause: unknown) => {
+          setDraft(text);
+          setError(errorMessage(cause));
+          return false;
+        },
+      );
   };
 
   const onSubmit = (event: FormEvent): void => {
     event.preventDefault();
-    send();
+    void send();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (event.key !== 'Escape' && !event.nativeEvent.isComposing) handsFree.typed();
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      send();
+      void send();
     }
   };
 
   const startNew = (): void => {
+    handsFree.stop();
     setConversationId(null);
     setMessages([]);
     setError(null);
   };
 
   const empty = messages.length === 0 && live === null;
+  // Hands-free is offered once you have sent something in this conversation.
+  const talked = live !== null || messages.some((message) => message.role === 'user');
 
   return (
     <div className="flex h-full flex-col">
@@ -286,9 +312,22 @@ export function ChatPage({ paused }: { paused: boolean }) {
         </p>
       )}
 
+      {handsFree.on && (
+        <p className="meta shrink-0 px-11 pb-1.5" role="status" data-testid="hands-free-status">
+          {handsFree.countdown !== null
+            ? `Sending in ${handsFree.countdown === 0 ? 1 : handsFree.countdown}. Type or press Escape to stop.`
+            : handsFree.typing
+              ? 'Hands-free is waiting for you to send what you typed.'
+              : handsFree.listening
+                ? 'Listening. Speak, then pause.'
+                : 'Hands-free: listening starts again after the reply.'}
+        </p>
+      )}
+
       <form onSubmit={onSubmit} className="shrink-0 px-11 pb-5 pt-1">
         <div className="flex items-end gap-3">
           <textarea
+            ref={box}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
@@ -330,6 +369,18 @@ export function ChatPage({ paused }: { paused: boolean }) {
               </option>
             ))}
           </select>
+          {(talked || handsFree.on) && (
+            <button
+              type="button"
+              onClick={handsFree.toggle}
+              aria-pressed={handsFree.on}
+              disabled={paused && !handsFree.on}
+              className={`btn h-11.5 px-4 ${handsFree.on ? 'btn-primary' : ''}`}
+              title={`Reads each reply aloud, then listens. What you say is sent ${COUNTDOWN_SECONDS} seconds after you pause.`}
+            >
+              Hands-free
+            </button>
+          )}
           {speaking && (
             <button type="button" onClick={silence} className="btn h-11.5 px-5" title="Escape also stops it">
               Stop speaking
