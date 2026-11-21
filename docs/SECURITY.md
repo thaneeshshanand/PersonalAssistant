@@ -113,5 +113,6 @@ Each of these is a property the code has today. Most are held in place by a test
 - **A reply read aloud is heard by anyone nearby.** That includes whatever it says about your calendar and files. Speak replies is off until you switch it on.
 - **Where Dictation handles the sound is decided by macOS**, and by your Dictation settings, not by this app. What it types arrives in the message box like anything you type.
 - **Hands-free sends after a pause.** A sentence Dictation mis-heard is sent once the countdown runs out, unless you type or press Escape. It can only start a conversation turn, never approve one.
+- **A page that had been taken over could start Dictation.** The window may ask for Dictation while it is in front, without a click. A page running someone else's script could therefore read what you say while the window is in front and macOS shows its Dictation indicator. No way to put a script in the page is known: the content policy refuses inline and outside scripts, and replies are shown as text.
 - **Much of this has been tested against stand-ins.** What has not yet run against the real Google, real provider keys or a real installed launch is listed in [ROADMAP.md](ROADMAP.md).
 - **Build tools carry known advisories**, none in anything that ships. See [ROADMAP.md](ROADMAP.md).
