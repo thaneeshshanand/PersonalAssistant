@@ -32,6 +32,8 @@ It can also use Anthropic, OpenAI and Gemini with an API key, which each of them
 
 The app is drawn as if by hand and lettered in Excalifont, the typeface made for Excalidraw: a whiteboard with ink outlines and pastel fills in light mode, a chalkboard in dark mode. It follows the appearance set in macOS unless you pick one yourself under Settings → App → Appearance (Match macOS, Whiteboard or Chalkboard). Approval cards are coloured by risk, so a high-risk request looks different from a medium one before you read it. Both typefaces ship inside the app and nothing is loaded from the network; their licences are in [apps/desktop/src/renderer/src/assets/fonts](apps/desktop/src/renderer/src/assets/fonts).
 
+Replies can be read aloud by the Mac's own voices, on this Mac and without the network: switch on Speak replies under Settings, Voice, and choose a voice and a speed there. Code and link addresses are left out, and Stop speaking or Escape stops it. To talk to the assistant, use macOS Dictation: press the dictation key, or choose Edit, Start Dictation, then send what you said. Switch Dictation on first in System Settings, Keyboard. The app itself never uses the microphone.
+
 It can be built into an installable app; see [Installing the app](#installing-the-app).
 
 ## Commands
@@ -100,7 +102,7 @@ Start the app with the scripted test engine, which understands commands such as 
 ASSISTANT_ENGINE=fake npm run dev
 ```
 
-It also understands `write file notes/a.md some text`, `replace file notes/a.md new text`, `read file notes/a.md`, `remind 5s stretch your legs`, `remember I like tea`, `recall` and `forget tea`, and, with a calendar connected, `list events`, `add event Lunch in 3h`, `move first event 1h` and `delete first event`.
+It also understands `write file notes/a.md some text`, `replace file notes/a.md new text`, `read file notes/a.md`, `remind 5s stretch your legs`, `remember I like tea`, `recall` and `forget tea`, and, with a calendar connected, `list events`, `add event Lunch in 3h`, `move first event 1h` and `delete first event`. `read aloud` answers with a code block and a link, to try Speak replies.
 
 ## Security in brief
 

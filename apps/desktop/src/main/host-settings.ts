@@ -2,6 +2,7 @@ import { uptime } from 'node:os';
 import { app, nativeTheme } from 'electron';
 import { createDispatcher, hostApi, RpcError, type HostSettings, type RpcHandler } from '@assistant/protocol';
 import { loadAppearance, saveAppearance } from './appearance';
+import { loadPreferences, savePreferences } from './preferences';
 
 /**
  * Puts the window in the look saved in Settings. Called once at startup, before
@@ -11,12 +12,16 @@ export function applySavedAppearance(preferencesFile: string): void {
   nativeTheme.themeSource = loadAppearance(preferencesFile);
 }
 
-function read(): HostSettings {
+function readSettings(preferencesFile: string): HostSettings {
+  const saved = loadPreferences(preferencesFile);
   return {
     packaged: app.isPackaged,
     // Asking macOS about a login item only makes sense for an installed app.
     startAtLogin: app.isPackaged && app.getLoginItemSettings().openAtLogin,
     appearance: nativeTheme.themeSource,
+    speakReplies: saved.speakReplies ?? false,
+    voice: saved.voice ?? null,
+    speechRate: saved.speechRate ?? 1,
   };
 }
 
@@ -25,6 +30,7 @@ function read(): HostSettings {
  * core's own settings they can be reached from the window but not by the agent.
  */
 export function createHostHandler(options: { preferencesFile: string }): RpcHandler {
+  const read = (): HostSettings => readSettings(options.preferencesFile);
   return createDispatcher(hostApi, {
     'host.settings.get': () => read(),
     'host.settings.setStartAtLogin': ({ enabled }) => {
@@ -43,6 +49,15 @@ export function createHostHandler(options: { preferencesFile: string }): RpcHand
       }
       // The page follows by itself: this is what its light and dark styles answer to.
       nativeTheme.themeSource = appearance;
+      return read();
+    },
+    'host.settings.setSpeech': (change) => {
+      // Only what was sent is written: the shape refuses anything else.
+      try {
+        savePreferences(options.preferencesFile, change);
+      } catch {
+        throw new RpcError('internal', 'The speech settings could not be saved.');
+      }
       return read();
     },
   });

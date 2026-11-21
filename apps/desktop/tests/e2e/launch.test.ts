@@ -140,6 +140,19 @@ describe('desktop shell', () => {
     expect(surface).toEqual({ require: 'undefined', process: 'undefined', bridge: ['onEvent', 'request'] });
   });
 
+  it('refuses the microphone to the page', async () => {
+    const outcome = await page.evaluate(async () => {
+      const media = (globalThis as unknown as { navigator: { mediaDevices?: { getUserMedia(c: object): Promise<unknown> } } })
+        .navigator.mediaDevices;
+      if (!media) return 'no media devices';
+      return media.getUserMedia({ audio: true }).then(
+        () => 'granted',
+        (error: { name: string }) => error.name,
+      );
+    });
+    expect(['NotAllowedError', 'no media devices']).toContain(outcome);
+  });
+
   it('refuses requests for anything outside the public API', async () => {
     const reply = await page.evaluate(async () => {
       const bridge = (globalThis as unknown as PageGlobals).assistant;
@@ -1069,6 +1082,185 @@ describe('model providers', () => {
     const reply = await ask('add todo back at home');
     expect(reply.text).toBe('Added "back at home" to your list.');
     expect(reply.route).toContain('Test engine');
+  });
+});
+
+describe('voice', () => {
+  // Tests cannot hear, so the page's speech is replaced by a recorder that
+  // keeps each sentence it is given until it is told the sentence has been said.
+  const recorder = `(() => {
+    const g = globalThis;
+    if (g.__speech) return;
+    g.__speech = { said: [], held: [], cancels: 0 };
+    speechSynthesis.speak = (utterance) => {
+      g.__speech.said.push(utterance.text);
+      g.__speech.held.push(utterance);
+    };
+    speechSynthesis.cancel = () => {
+      g.__speech.cancels += 1;
+      g.__speech.held = [];
+    };
+  })()`;
+  type Heard = { said: string[]; held: number; cancels: number };
+  const heard = (): Promise<Heard> =>
+    page.evaluate(
+      `({ said: [...__speech.said], held: __speech.held.length, cancels: __speech.cancels })`,
+    ) as Promise<Heard>;
+  /** Lets every held sentence finish, as the voice would. */
+  const finishSpeaking = (): Promise<unknown> =>
+    page.evaluate(`for (const u of __speech.held.splice(0)) u.onend?.(new Event('end'))`);
+  const forget = (): Promise<unknown> => page.evaluate(`__speech.said = []`);
+  const replies = () => page.locator('[data-testid="message"][data-role="assistant"]');
+  const ask = async (text: string): Promise<void> => {
+    await goTo('Chat');
+    const before = await replies().count();
+    await send(text);
+    await expect.poll(() => replies().count(), { timeout: 10_000 }).toBe(before + 1);
+  };
+  const speakReplies = () => page.getByTestId('voice-settings').getByRole('checkbox', { name: 'Speak replies' });
+  const stopSpeaking = () => page.getByRole('button', { name: 'Stop speaking' });
+  const setSpeech = (params: object) =>
+    page.evaluate(
+      async (p) => (await (globalThis as unknown as PageGlobals).assistant.request('host.settings.setSpeech', p)) as Reply,
+      params,
+    );
+
+  beforeAll(async () => {
+    await page.evaluate(recorder);
+  });
+
+  it('stays silent when speaking is switched off', async () => {
+    await goTo('Settings');
+    expect(await speakReplies().isChecked()).toBe(false);
+    await ask('add todo said nowhere');
+    expect((await heard()).said).toEqual([]);
+  });
+
+  it('speaks a reply when speaking is switched on', async () => {
+    await goTo('Settings');
+    await speakReplies().check();
+    await expect.poll(() => speakReplies().isChecked()).toBe(true);
+    await ask('add todo hear this');
+    await expect.poll(async () => (await heard()).said).toEqual(['Added "hear this" to your list.']);
+
+    // Only the words of the reply: not the tool it used.
+    await stopSpeaking().waitFor();
+    await finishSpeaking();
+    await stopSpeaking().waitFor({ state: 'detached' });
+  });
+
+  it('does not speak code or link addresses', async () => {
+    await forget();
+    await ask('read aloud');
+    await expect.poll(async () => (await heard()).said).toEqual(['Here is a command:', 'See the guide for more.', 'That is all.']);
+    await finishSpeaking();
+  });
+
+  it('stops speaking when asked, by the button or by Escape', async () => {
+    await forget();
+    await ask('read aloud');
+    await stopSpeaking().waitFor();
+    const before = (await heard()).cancels;
+    await stopSpeaking().click();
+    await stopSpeaking().waitFor({ state: 'detached' });
+    expect(await heard()).toMatchObject({ held: 0, cancels: before + 1 });
+
+    await ask('read aloud');
+    await stopSpeaking().waitFor();
+    await page.keyboard.press('Escape');
+    await stopSpeaking().waitFor({ state: 'detached' });
+    expect((await heard()).held).toBe(0);
+  });
+
+  it('stops speaking when the reply is stopped, and never reads an approval', async () => {
+    await forget();
+    await goTo('Chat');
+    await send('add 6 todos');
+    await page.getByTestId('approval-card').first().waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect.poll(() => page.getByRole('button', { name: 'Stop', exact: true }).count()).toBe(0);
+    await page.waitForTimeout(300);
+    expect((await heard()).said).toEqual([]);
+    // The approval left behind, if any, is declined so that nothing else waits on it.
+    for (const card of await page.getByTestId('approval-card').all()) {
+      await card.getByRole('button', { name: 'Deny' }).click();
+    }
+  });
+
+  it('speaks in the default voice when the chosen one is gone', async () => {
+    expect(await setSpeech({ voice: 'No such voice on this Mac' })).toMatchObject({ ok: true });
+    await forget();
+    await ask('add todo still heard');
+    await expect.poll(async () => (await heard()).said).toEqual(['Added "still heard" to your list.']);
+    await finishSpeaking();
+    await goTo('Settings');
+    expect(await page.getByTestId('voice-settings').getByLabel('Voice').inputValue()).toBe('');
+    expect(await setSpeech({ voice: null })).toMatchObject({ ok: true });
+  });
+
+  it('accepts only speech settings of the right shape', async () => {
+    for (const params of [{ speechRate: 9 }, { voice: '' }, { speakReplies: 'yes' }, { speakReplies: true, extra: 1 }]) {
+      expect(await setSpeech(params), JSON.stringify(params)).toMatchObject({ ok: false, error: { code: 'invalid_params' } });
+    }
+  });
+
+  it('keeps the voice settings across a restart', async () => {
+    const data = mkdtempSync(join(tmpdir(), 'assistant-e2e-voice-'));
+    const ownHome = mkdtempSync(join(tmpdir(), 'assistant-e2e-voice-home-'));
+    const launch = () =>
+      electron.launch({
+        args: [appDir, '--use-mock-keychain'],
+        cwd: appDir,
+        env: {
+          ...(process.env as Record<string, string>),
+          ASSISTANT_USER_DATA: data,
+          ASSISTANT_ENGINE: 'fake',
+          ASSISTANT_E2E_HOME: ownHome,
+        },
+      });
+    const open = async (copy: ElectronApplication): Promise<Page> => {
+      const window = await copy.firstWindow();
+      await window.locator('[data-testid="core-status"][data-phase="running"]').waitFor({ timeout: 30_000 });
+      await window.locator('nav [data-section="settings"]').click();
+      return window;
+    };
+    try {
+      const first = await launch();
+      let voice = '';
+      try {
+        const window = await open(first);
+        const settings = window.getByTestId('voice-settings');
+        await settings.getByRole('checkbox', { name: 'Speak replies' }).check();
+        await settings.getByRole('radio', { name: 'Faster' }).click();
+        await expect.poll(() => settings.getByRole('radio', { name: 'Faster' }).getAttribute('aria-checked')).toBe('true');
+        // The voices arrive a moment after the window opens.
+        const options = settings.getByLabel('Voice').locator('option');
+        await expect.poll(() => options.count(), { timeout: 10_000 }).toBeGreaterThan(1);
+        voice = (await options.nth(1).getAttribute('value')) ?? '';
+        await settings.getByLabel('Voice').selectOption(voice);
+        await expect.poll(() => settings.getByLabel('Voice').inputValue()).toBe(voice);
+      } finally {
+        await first.close();
+      }
+      expect(JSON.parse(readFileSync(join(data, 'preferences.json'), 'utf8'))).toEqual({
+        speakReplies: true,
+        speechRate: 1.25,
+        voice,
+      });
+
+      const second = await launch();
+      try {
+        const settings = (await open(second)).getByTestId('voice-settings');
+        await expect.poll(() => settings.getByRole('checkbox', { name: 'Speak replies' }).isChecked()).toBe(true);
+        expect(await settings.getByRole('radio', { name: 'Faster' }).getAttribute('aria-checked')).toBe('true');
+        await expect.poll(() => settings.getByLabel('Voice').inputValue(), { timeout: 10_000 }).toBe(voice);
+      } finally {
+        await second.close();
+      }
+    } finally {
+      rmSync(data, { recursive: true, force: true });
+      rmSync(ownHome, { recursive: true, force: true });
+    }
   });
 });
 

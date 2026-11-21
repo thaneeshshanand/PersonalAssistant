@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { Appearance, ClaudeAuthState, HostSettings } from '@assistant/protocol';
 import { core, host } from '../lib/core';
 import { errorMessage } from '../lib/format';
+import { speaker, takeHostSettings, useVoices } from '../lib/speech';
 
 /**
  * How the assistant signs in to Claude. A token can be saved or removed here
@@ -98,71 +99,181 @@ export function AppSettings() {
   const [settings, setSettings] = useState<HostSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const take = (next: HostSettings): void => {
+    setSettings(next);
+    // The chat reads replies aloud by these, so it hears of every change.
+    takeHostSettings(next);
+  };
+
   useEffect(() => {
-    host.call('host.settings.get', {}).then(setSettings, (cause: unknown) => setError(errorMessage(cause)));
+    host.call('host.settings.get', {}).then(take, (cause: unknown) => setError(errorMessage(cause)));
   }, []);
 
   const change = (request: Promise<HostSettings>): void => {
     setError(null);
-    request.then(setSettings, (cause: unknown) => setError(errorMessage(cause)));
+    request.then(take, (cause: unknown) => setError(errorMessage(cause)));
   };
 
   return (
-    <section className="mt-8" aria-labelledby="app-heading">
-      <h2 id="app-heading" className="section-title">
-        App
-      </h2>
-      <div className="sheet mt-2 py-0.5" data-testid="app-settings">
-        <div className="row flex flex-wrap items-center gap-x-5 gap-y-2">
-          <div className="min-w-0 flex-1 basis-60">
-            <p>Appearance</p>
-            <p className="meta">
-              Whiteboard is the light look and Chalkboard the dark one. Match macOS wears whichever your Mac is in.
+    <>
+      <section className="mt-8" aria-labelledby="app-heading">
+        <h2 id="app-heading" className="section-title">
+          App
+        </h2>
+        <div className="sheet mt-2 py-0.5" data-testid="app-settings">
+          <div className="row flex flex-wrap items-center gap-x-5 gap-y-2">
+            <div className="min-w-0 flex-1 basis-60">
+              <p>Appearance</p>
+              <p className="meta">
+                Whiteboard is the light look and Chalkboard the dark one. Match macOS wears whichever your Mac is in.
+              </p>
+            </div>
+            <div role="radiogroup" aria-label="Appearance" className="seg" data-testid="appearance">
+              {APPEARANCES.map((option) => {
+                const selected = settings?.appearance === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    title={option.hint}
+                    disabled={settings === null}
+                    onClick={() =>
+                      !selected && change(host.call('host.settings.setAppearance', { appearance: option.value }))
+                    }
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="row">
+            <label className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                checked={settings?.startAtLogin ?? false}
+                disabled={settings === null || !settings.packaged}
+                onChange={(event) =>
+                  change(host.call('host.settings.setStartAtLogin', { enabled: event.target.checked }))
+                }
+              />
+              <span>Start at login</span>
+            </label>
+            <p className="meta mt-1">
+              {settings !== null && !settings.packaged
+                ? 'Available once the app is installed. This copy is running from source.'
+                : 'Opens quietly in the menu bar when you log in, so reminders and scheduled tasks are not missed.'}
             </p>
           </div>
-          <div role="radiogroup" aria-label="Appearance" className="seg" data-testid="appearance">
-            {APPEARANCES.map((option) => {
-              const selected = settings?.appearance === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  title={option.hint}
-                  disabled={settings === null}
-                  onClick={() =>
-                    !selected && change(host.call('host.settings.setAppearance', { appearance: option.value }))
-                  }
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
+          {error && (
+            <div className="row">
+              <p className="text-bad" role="alert">
+                {error}
+              </p>
+            </div>
+          )}
         </div>
+      </section>
+      <VoiceSettings settings={settings} change={change} />
+    </>
+  );
+}
+
+/** Paces for reading aloud, by name rather than by number. */
+const SPEEDS: Array<{ value: number; label: string }> = [
+  { value: 0.8, label: 'Slower' },
+  { value: 1, label: 'Normal' },
+  { value: 1.25, label: 'Faster' },
+  { value: 1.5, label: 'Fastest' },
+];
+
+const SAMPLE = 'This is how replies will sound.';
+
+/** Whether replies are read aloud, and in which of the Mac's voices. */
+function VoiceSettings({
+  settings,
+  change,
+}: {
+  settings: HostSettings | null;
+  change: (request: Promise<HostSettings>) => void;
+}) {
+  const voices = useVoices();
+  const sorted = [...voices].sort((a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name));
+  // A voice that is no longer on this Mac shows as the default, which is what will speak.
+  const chosen = voices.some((voice) => voice.voiceURI === settings?.voice) ? (settings?.voice ?? '') : '';
+
+  return (
+    <section className="mt-8" aria-labelledby="voice-heading">
+      <h2 id="voice-heading" className="section-title">
+        Voice
+      </h2>
+      <div className="sheet mt-2 py-0.5" data-testid="voice-settings">
         <div className="row">
           <label className="flex items-center gap-3">
             <input
               type="checkbox"
-              checked={settings?.startAtLogin ?? false}
-              disabled={settings === null || !settings.packaged}
-              onChange={(event) =>
-                change(host.call('host.settings.setStartAtLogin', { enabled: event.target.checked }))
-              }
+              checked={settings?.speakReplies ?? false}
+              disabled={settings === null}
+              onChange={(event) => change(host.call('host.settings.setSpeech', { speakReplies: event.target.checked }))}
             />
-            <span>Start at login</span>
+            <span>Speak replies</span>
           </label>
           <p className="meta mt-1">
-            {settings !== null && !settings.packaged
-              ? 'Available once the app is installed. This copy is running from source.'
-              : 'Opens quietly in the menu bar when you log in, so reminders and scheduled tasks are not missed.'}
+            Replies are read aloud by the Mac&apos;s own voices, on this Mac. Code and link addresses are left out.
           </p>
-          {error && (
-            <p className="mt-2 text-bad" role="alert">
-              {error}
-            </p>
-          )}
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2.5">
+            <select
+              value={chosen}
+              disabled={settings === null}
+              onChange={(event) =>
+                change(host.call('host.settings.setSpeech', { voice: event.target.value === '' ? null : event.target.value }))
+              }
+              aria-label="Voice"
+              className="field min-w-0 max-w-72"
+            >
+              <option value="">System voice</option>
+              {sorted.map((voice) => (
+                <option key={voice.voiceURI} value={voice.voiceURI}>
+                  {voice.name}, {voice.lang}
+                </option>
+              ))}
+            </select>
+            <div role="radiogroup" aria-label="Speed" className="seg" data-testid="speech-rate">
+              {SPEEDS.map((option) => {
+                const selected = settings?.speechRate === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={settings === null}
+                    onClick={() => !selected && change(host.call('host.settings.setSpeech', { speechRate: option.value }))}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className="btn"
+              disabled={settings === null}
+              onClick={() => {
+                if (settings === null) return;
+                speaker.cancel();
+                speaker.say([SAMPLE], settings);
+              }}
+            >
+              Try it
+            </button>
+          </div>
+          <p className="meta mt-3">
+            To talk, press the dictation key or choose Edit, Start Dictation, then send what you said. Dictation is
+            switched on in System Settings, Keyboard.
+          </p>
         </div>
       </div>
     </section>

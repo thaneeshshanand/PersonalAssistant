@@ -404,11 +404,25 @@ export type EventPayload<T extends EventTopic> = z.infer<(typeof events)[T]>;
 export const Appearance = z.enum(['system', 'light', 'dark']);
 export type Appearance = z.infer<typeof Appearance>;
 
+/**
+ * How replies are read aloud, by the Mac's own voices in the window. Only the
+ * window acts on these; the agent can neither read nor change them.
+ */
+export const SpeechSettings = z.object({
+  speakReplies: z.boolean(),
+  /** A system voice by its identifier, or null for the system's default voice. */
+  voice: z.string().min(1).max(200).nullable(),
+  /** 1 is the voice's ordinary pace. */
+  speechRate: z.number().min(0.5).max(2),
+});
+export type SpeechSettings = z.infer<typeof SpeechSettings>;
+
 export const HostSettings = z.object({
   /** False when running from source, where some settings do not apply. */
   packaged: z.boolean(),
   startAtLogin: z.boolean(),
   appearance: Appearance,
+  ...SpeechSettings.shape,
 });
 export type HostSettings = z.infer<typeof HostSettings>;
 
@@ -420,6 +434,11 @@ export const hostApi = {
   },
   'host.settings.setAppearance': {
     params: z.object({ appearance: Appearance }).strict(),
+    result: HostSettings,
+  },
+  /** Changes any of the speech settings; the ones left out stay as they are. */
+  'host.settings.setSpeech': {
+    params: SpeechSettings.partial().strict(),
     result: HostSettings,
   },
 } satisfies Contract;

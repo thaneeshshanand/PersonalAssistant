@@ -7,6 +7,8 @@ import { ToolChip, type ToolChipState } from '../components/ToolChip';
 import { core } from '../lib/core';
 import { useCoreEvent } from '../lib/events';
 import { engineLabel, errorMessage, routeSourceLabel } from '../lib/format';
+import { SentenceStream } from '../lib/speakable';
+import { speaker, useSpeaking, useSpeechSettings } from '../lib/speech';
 import { useProviders } from '../lib/useProviders';
 
 /** A reply that is still being produced. */
@@ -37,6 +39,44 @@ export function ChatPage({ paused }: { paused: boolean }) {
   const conversationRef = useRef<string | null>(null);
   conversationRef.current = conversationId;
 
+  // Only the reply's own words are read aloud: never tool titles, approvals or anything else.
+  const { speakReplies } = useSpeechSettings();
+  const speaking = useSpeaking();
+  const spoken = useRef(new SentenceStream());
+  /** The turn whose reading was stopped: the rest of it stays unsaid. */
+  const silenced = useRef<string | null>(null);
+  const speakingRef = useRef(speakReplies);
+  speakingRef.current = speakReplies;
+  const stopSpeaking = (): void => {
+    spoken.current.reset();
+    speaker.cancel();
+  };
+  const liveRef = useRef<LiveTurn | null>(null);
+  liveRef.current = live;
+  /** You asked for quiet: the reply in progress, if any, is not read any further. */
+  const silence = (): void => {
+    silenced.current = liveRef.current?.turnId ?? null;
+    stopSpeaking();
+  };
+
+  useEffect(() => {
+    if (!speakReplies) stopSpeaking();
+  }, [speakReplies]);
+
+  // Escape stops the voice, wherever the focus is.
+  useEffect(() => {
+    if (!speaking) return;
+    const onKey = (event: globalThis.KeyboardEvent): void => {
+      if (event.key === 'Escape') silence();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [speaking]);
+
+  useEffect(() => {
+    if (paused) stopSpeaking();
+  }, [paused]);
+
   // Pick up where the last session left off.
   useEffect(() => {
     let cancelled = false;
@@ -65,8 +105,11 @@ export function ChatPage({ paused }: { paused: boolean }) {
     const current = conversationRef.current;
     if (current !== null && event.conversationId !== current) return;
 
+    const reading = speakingRef.current && silenced.current !== event.turnId;
     switch (event.type) {
       case 'turn_started':
+        stopSpeaking();
+        silenced.current = null;
         setConversationId(event.conversationId);
         setMessages((previous) => [...previous, event.userMessage]);
         setLive({
@@ -80,6 +123,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
         });
         return;
       case 'route_changed':
+        if (event.restarted) stopSpeaking();
         setLive((turn) =>
           turn?.turnId === event.turnId
             ? {
@@ -95,6 +139,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
         );
         return;
       case 'text_delta':
+        if (reading) speaker.say(spoken.current.push(event.text));
         setLive((turn) => (turn?.turnId === event.turnId ? { ...turn, text: turn.text + event.text } : turn));
         return;
       case 'tool_started':
@@ -119,6 +164,9 @@ export function ChatPage({ paused }: { paused: boolean }) {
         );
         return;
       case 'turn_finished':
+        if (reading && event.message.status === 'complete') speaker.say(spoken.current.finish());
+        else if (event.message.status !== 'complete') stopSpeaking();
+        spoken.current.reset();
         setMessages((previous) => [...previous, event.message]);
         setLive((turn) => (turn?.turnId === event.turnId ? null : turn));
         return;
@@ -128,6 +176,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
   // If the core stops in the middle of a reply, nothing more will arrive for
   // that turn, and whatever was waiting for approval was never run.
   useCoreEvent('core.failed', () => {
+    stopSpeaking();
     setLive(null);
     setApprovals([]);
   });
@@ -281,10 +330,18 @@ export function ChatPage({ paused }: { paused: boolean }) {
               </option>
             ))}
           </select>
+          {speaking && (
+            <button type="button" onClick={silence} className="btn h-11.5 px-5" title="Escape also stops it">
+              Stop speaking
+            </button>
+          )}
           {live ? (
             <button
               type="button"
-              onClick={() => void core.call('chat.cancel', { turnId: live.turnId })}
+              onClick={() => {
+                silence();
+                void core.call('chat.cancel', { turnId: live.turnId });
+              }}
               className="btn h-11.5 px-5"
             >
               Stop

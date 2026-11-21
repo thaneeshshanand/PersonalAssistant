@@ -84,12 +84,13 @@ apps/desktop/src/
   main/           index.ts (startup, window, menu bar), ipc.ts (the doorway),
                   security.ts (content policy, navigation locks), origin.ts,
                   core-process.ts, supervisor.ts, secrets.ts, host-settings.ts,
-                  appearance.ts, notifications.ts, menu.ts, tray-icon.ts,
+                  preferences.ts, appearance.ts, notifications.ts, menu.ts, tray-icon.ts,
                   startup-guard.ts, self-test.ts
   core-host/      entry.ts (the core process's entry point)
   preload/        index.ts (the bridge)
   renderer/src/   App.tsx, sections.ts, pages/ (one per screen), components/,
-                  lib/ (the typed clients and small hooks), styles.css (all styling)
+                  lib/ (the typed clients and small hooks; speech.ts and
+                  speakable.ts read replies aloud), styles.css (all styling)
 ```
 
 Tests sit beside each package: `packages/*/tests`, `apps/desktop/tests/unit` and `apps/desktop/tests/e2e`. The stand-ins for Google and for the keyed providers are `packages/core/tests/fake-google.ts` and `fake-providers.ts`.
@@ -100,7 +101,7 @@ One SQLite file, encrypted as a whole. Tables: `settings`, `capabilities`, `todo
 
 They are defined in `packages/core/src/db/schema.ts`. After editing that file run `npm run db:generate`, which writes a migration and builds it into the code.
 
-Where the files are on disk is in the [README](../README.md#where-data-lives). The app also keeps `preferences.json` in its data folder, for the chosen look.
+Where the files are on disk is in the [README](../README.md#where-data-lives). The app also keeps `preferences.json` in its data folder, for the chosen look and the voice settings (`main/preferences.ts`).
 
 ## Where to add things
 
@@ -110,7 +111,7 @@ Where the files are on disk is in the [README](../README.md#where-data-lives). T
 | A capability | `CapabilityId` in `packages/protocol/src/schemas.ts` and its entry in `packages/core/src/security/capabilities.ts`. The entry has to say whether it brings private content (`privateContent`), which decides which providers may be offered its tools. The type check refuses an entry without it, and `capabilities.test.ts` pins which ones are private. |
 | An outside service | Its addresses fixed in one file, as in `packages/core/src/integrations/google/endpoints.ts`. Requests never follow a redirect, anything it issues goes through the secret store, and tests use a strict stand-in, never the real service. |
 | A request a screen can make | Its shape in `packages/protocol/src/api.ts` and its handler in `core.ts`. Remember that this list is everything a client can do, and that the agent can reach none of it. |
-| An app setting | `hostApi` in `packages/protocol/src/api.ts` and its handler in `apps/desktop/src/main/host-settings.ts`. |
+| An app setting | `hostApi` in `packages/protocol/src/api.ts` and its handler in `apps/desktop/src/main/host-settings.ts`. If it is saved, add it to `FIELDS` in `main/preferences.ts`. A setting the chat needs, such as the voice ones, reaches it through `lib/speech.ts`. |
 | Something Mac-specific the core needs | A port: the interface in `packages/core/src/ports`, its request in `packages/protocol/src/ports.ts`, the Mac side in `core-process.ts`, the wiring in `core-host/entry.ts`. |
 | A model provider reached by key | `packages/core/src/engines/vendors.ts` and `native.ts`, where it is built in `core.ts`, and its name on screen in `apps/desktop/src/renderer/src/lib/format.ts`. Then the stand-in (`packages/core/tests/fake-providers.ts`) and the conformance suite. |
 | A screen | `sections.ts`, a page in `pages/`, and `App.tsx`. Style it with the classes in `styles.css`. |

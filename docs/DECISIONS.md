@@ -11,7 +11,7 @@ How to use this file:
 
 "You" in this file is the owner of the project. M0 to M10 are the milestones of the original plan, kept in [PLAN.md](PLAN.md).
 
-Sections: [Scope](#scope) · [Architecture](#architecture) · [Security](#security) · [Model providers and routing](#model-providers-and-routing) · [Google Calendar](#google-calendar) · [Background work](#background-work) · [Memory](#memory) · [Desktop shell and packaging](#desktop-shell-and-packaging) · [The look](#the-look) · [Process](#process)
+Sections: [Scope](#scope) · [Architecture](#architecture) · [Security](#security) · [Model providers and routing](#model-providers-and-routing) · [Google Calendar](#google-calendar) · [Background work](#background-work) · [Memory](#memory) · [Desktop shell and packaging](#desktop-shell-and-packaging) · [Voice](#voice) · [The look](#the-look) · [Process](#process)
 
 ## Scope
 
@@ -438,6 +438,19 @@ The switch is offered in the installed app only. macOS no longer tells an app it
 ### D-086 · Development and installed copies keep their data apart
 18 Nov 2026 · M0, M9 · In force
 Runs from source use `PersonalAssistant-dev`; the installed app uses `PersonalAssistant`. One copy runs per data folder: a second launch hands over to the one already running.
+
+## Voice
+
+### D-098 · Voice uses macOS Dictation and the Mac's own voices
+20 Nov 2026 · In force
+You asked to speak to the assistant and hear it answer. You chose, when asked: macOS Dictation types what you say into the message box, the Mac's own on-device voices read replies, and you speak, then send. Replies are read by `speechSynthesis` in the window: the system makes the sound on this Mac, and the window is granted nothing for it. Only the reply's own words are read. Code, link addresses, pictures and the marks that shape the page are left out (`lib/speakable.ts`), and so are tool titles, approvals and everything else on screen.
+Why: D-078 and D-011 stay in force. The window still cannot be granted the microphone, and nothing new was needed: no entitlement, dependency, outside address, capability or tool. Before building, both halves were tried in the locked-down window on 20 Nov 2026: 180 voices were listed and one was heard, and Dictation, started from the main process, typed spoken words into the message box.
+Turned down: a speech model inside the app, cloud transcription and a cloud voice. Each would need the microphone or the network in the window. Ask you before reaching for any of them.
+Costs: what is read aloud can be heard by anyone nearby. Where Dictation handles the sound is up to macOS and your Dictation settings, not this app.
+
+### D-099 · Voice settings are app settings
+20 Nov 2026 · In force
+Speak replies (off at first), the voice and the speed are the app's own settings (D-079), under Settings, Voice. They travel over the host-only list as `host.settings.setSpeech`, which takes only those three, each checked, and the agent can reach none of it. They are kept in `preferences.json` beside the chosen look. A change now merges into that file instead of rewriting it, and only settings that have been chosen are written. A setting in the file that cannot be understood counts as never chosen, and the others still count. A voice that is no longer on the Mac falls back to the system's default voice, without an error.
 
 ## The look
 

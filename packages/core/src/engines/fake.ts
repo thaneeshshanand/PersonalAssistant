@@ -185,6 +185,8 @@ export const demoScript: FakeScript = async (turn) => {
       });
       turn.say(result.ok ? 'Moved.' : `I could not move that. ${result.content}`);
     }
+  } else if (/^read aloud$/i.test(message)) {
+    turn.say('Here is a command:\n\n```sh\nrm -rf /tmp/never-said\n```\n\nSee [the guide](https://example.com/never-said) for more. That is all.');
   } else if (/^show formatting$/i.test(message)) {
     turn.say(
       [
