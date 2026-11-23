@@ -1,0 +1,59 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ListenState } from '@assistant/protocol';
+import { host } from './core';
+import { useCoreEvent } from './events';
+import { errorMessage } from './format';
+
+const OFF: ListenState = { state: 'off', problem: null };
+
+const PROBLEMS: Record<NonNullable<ListenState['problem']>, string> = {
+  microphone: 'The microphone could not be opened. Check System Settings, Privacy & Security, Microphone.',
+  model: 'The speech model could not be started.',
+};
+
+/**
+ * Listening in the app (D-102): the listening window turns what you say into
+ * text on this Mac, and each piece of it is handed to `onHeard`. Nothing is
+ * sent by itself; what was heard only lands in the message box.
+ */
+export function useListening(options: { onHeard: (text: string) => void; onError: (message: string) => void }) {
+  const [state, setState] = useState<ListenState>(OFF);
+  const latest = useRef(options);
+  latest.current = options;
+
+  useCoreEvent('host.listen.state', (next) => {
+    setState(next);
+    if (next.state === 'off' && next.problem !== null) latest.current.onError(PROBLEMS[next.problem]);
+  });
+  useCoreEvent('host.listen.heard', ({ text }) => latest.current.onHeard(text));
+
+  const start = (): void => {
+    setState({ state: 'loading', problem: null });
+    host.call('host.listen.start', {}).then(setState, (cause: unknown) => {
+      setState(OFF);
+      latest.current.onError(errorMessage(cause));
+    });
+  };
+  const stop = (): void => {
+    void host.call('host.listen.stop', {}).then(setState, () => setState(OFF));
+  };
+
+  // Leaving the chat stops listening.
+  const on = state.state !== 'off';
+  const onRef = useRef(on);
+  onRef.current = on;
+  useEffect(
+    () => () => {
+      if (onRef.current) void host.call('host.listen.stop', {}).catch(() => undefined);
+    },
+    [],
+  );
+
+  return {
+    on,
+    loading: state.state === 'loading',
+    listening: state.state === 'listening',
+    toggle: () => (on ? stop() : start()),
+    stop,
+  };
+}

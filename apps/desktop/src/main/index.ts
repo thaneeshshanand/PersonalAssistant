@@ -15,6 +15,7 @@ import {
 import { createDictation } from './dictation';
 import { applySavedAppearance, createHostHandler, openedAtLogin } from './host-settings';
 import { EVENT_CHANNEL, forwardEvent, registerIpc } from './ipc';
+import { createListening, type Listening } from './listening';
 import { installApplicationMenu } from './menu';
 import { showNotice } from './notifications';
 import { rendererEntryUrl } from './origin';
@@ -24,6 +25,7 @@ import { runSelfTest } from './self-test';
 import { FORBIDDEN_SWITCHES, forbiddenSwitch, hasSwitch, switchValue } from './startup-guard';
 import { superviseCore, type CoreSupervisor } from './supervisor';
 import { TRAY_ICON_1X, TRAY_ICON_2X } from './tray-icon';
+import speechModel from '../../speech-model.json';
 
 const APP_NAME = 'PersonalAssistant';
 
@@ -31,6 +33,7 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let supervisor: CoreSupervisor | null = null;
 let uiSession: Session | null = null;
+let listening: Listening | null = null;
 let quitting = false;
 
 // `--self-test` checks a built app and quits; `--self-test=live` also asks the model one question.
@@ -66,6 +69,17 @@ if (selfTest && !isSelfTestFolder(app.getPath('userData'))) {
   process.exit(2);
 }
 
+// The speech check plays a recording to the listening window as its
+// microphone (npm run speech:check). Chromium's audio service cannot read that
+// file from inside its sandbox, and the test driver sets its own list of
+// switched-off features, so the audio sandbox is added to that list here.
+// Only when running from source with a recording named: an installed app
+// refuses that switch (startup-guard).
+if (!app.isPackaged && app.commandLine.hasSwitch('use-file-for-fake-audio-capture')) {
+  const off = app.commandLine.getSwitchValue('disable-features');
+  app.commandLine.appendSwitch('disable-features', [off, 'AudioServiceSandbox'].filter(Boolean).join(','));
+}
+
 app.enableSandbox();
 registerAppScheme();
 lockDownWebContents();
@@ -79,6 +93,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {});
   app.on('before-quit', () => {
     quitting = true;
+    listening?.close();
     supervisor?.stop();
   });
   void app.whenReady().then(start);
@@ -129,7 +144,12 @@ function start(): void {
         },
       }),
     onEvent: (topic, payload) => {
-      if (topic === 'agent.paused') refreshTrayMenu((payload as { paused?: unknown }).paused === true);
+      if (topic === 'agent.paused') {
+        const paused = (payload as { paused?: unknown }).paused === true;
+        refreshTrayMenu(paused);
+        // Pausing stops listening too, whatever the window is doing.
+        if (paused) listening?.stop();
+      }
       // Sent each time a core comes up, including after a restart.
       if (topic === 'core.ready') {
         refreshTrayMenu((payload as { agent?: { paused?: unknown } }).agent?.paused === true);
@@ -142,10 +162,20 @@ function start(): void {
     .ready.catch((error: unknown) => console.error('[main] Core failed to start:', error));
 
   uiSession = createUiSession(join(__dirname, '../renderer'));
+  listening = createListening({
+    getChatWindow: () => mainWindow,
+    toChat: (topic, payload) => forwardEvent(mainWindow, topic, payload),
+    pageRoot: join(__dirname, '../listen'),
+    // Shipped beside the code archive; when running from source, fetched by npm run speech:model.
+    modelRoot: app.isPackaged
+      ? join(process.resourcesPath, 'speech-model')
+      : join(app.getAppPath(), 'resources', 'speech-model'),
+    manifest: speechModel,
+  });
   registerIpc(
     () => mainWindow,
     () => supervisor!.current(),
-    createHostHandler({ preferencesFile, startDictation: createDictation(() => mainWindow) }),
+    createHostHandler({ preferencesFile, startDictation: createDictation(() => mainWindow), listening }),
   );
 
   if (selfTest) {

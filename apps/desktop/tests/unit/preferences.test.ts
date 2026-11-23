@@ -49,6 +49,13 @@ describe('saved preferences', () => {
     expect(onDisk()).toEqual({ appearance: 'dark', speakReplies: true });
   });
 
+  it('keeps listening off unless it was switched on, in a language it knows', () => {
+    writeFileSync(file, JSON.stringify({ listenInApp: 'true', listenLanguage: 'klingon' }));
+    expect(loadPreferences(file)).toEqual({});
+    savePreferences(file, { listenInApp: true, listenLanguage: 'ta' });
+    expect(loadPreferences(file)).toEqual({ listenInApp: true, listenLanguage: 'ta' });
+  });
+
   it.each([
     ['nothing at all', ''],
     ['something that is not JSON', 'dark'],

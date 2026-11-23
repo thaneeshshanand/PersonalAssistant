@@ -21,6 +21,10 @@ export const FORBIDDEN_SWITCHES: readonly string[] = [
   'disable-site-isolation-trials',
   'load-extension',
   'disable-extensions-except',
+  // Stand-ins for the microphone, used by tests: an installed app only ever hears the real one.
+  'use-fake-device-for-media-stream',
+  'use-file-for-fake-audio-capture',
+  'use-fake-ui-for-media-stream',
 ];
 
 /** Allowed only together with --self-test, which never touches real data. */

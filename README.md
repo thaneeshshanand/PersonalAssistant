@@ -34,6 +34,8 @@ The app is drawn as if by hand and lettered in Excalifont, the typeface made for
 
 Replies can be read aloud by the Mac's own voices, on this Mac and without the network: switch on Speak replies under Settings, Voice, and choose a voice and a speed there. Code and link addresses are left out, and Stop speaking or Escape stops it. To talk to the assistant, use macOS Dictation: press the dictation key, or choose Edit, Start Dictation, then send what you said. Switch Dictation on first in System Settings, Keyboard. The app itself never uses the microphone. Once you have sent a message, the Hands-free button beside Send reads each reply aloud and then starts Dictation for you; what you say is sent a few seconds after you pause, with a countdown that typing or Escape stops. Hands-free ends when an approval is asked for, since approvals are always a click, and when you press Escape or leave the window.
 
+If Dictation mis-hears you, switch on Listen in the app under Settings, Voice, and choose the language you speak. A microphone appears beside the message box: click it, speak, and what you said is added to the message for you to send. The sound is turned into text on this Mac by a speech model that comes with the app, and is never kept or sent anywhere. macOS asks once for the microphone. Click the microphone again or press Escape to stop. When running from source, fetch the model once first with `npm run speech:model`.
+
 It can be built into an installable app; see [Installing the app](#installing-the-app).
 
 ## Commands
@@ -53,6 +55,8 @@ npm run db:generate  # after editing packages/core/src/db/schema.ts
 npm run package      # build the installable macOS app
 npm run package:verify            # check the packaged app from the outside
 npm run package:verify -- --live  # the same, plus one question to the model (uses your subscription)
+npm run speech:model # fetch the speech model (once, about 520 MB) and check it against its pinned hashes
+npm run speech:check # play a recording to the built app's listening window and check the words (local only)
 ```
 
 Every push to the main branch runs the type check, the unit tests, the headless core check and an audit of what ships, on GitHub ([.github/workflows/checks.yml](.github/workflows/checks.yml)). The app tests need a Mac and a screen, so they are run here before each commit.

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import type { ApprovalRequest, ChatMessage, RouteInfo, Tier } from '@assistant/protocol';
+import { MESSAGE_LIMIT, type ApprovalRequest, type ChatMessage, type RouteInfo, type Tier } from '@assistant/protocol';
 import { ApprovalCard } from '../components/ApprovalCard';
 import { Markdown } from '../components/Markdown';
+import { Icon } from '../components/Sketch';
 import { TIERS } from '../components/RoutingSettings';
 import { ToolChip, type ToolChipState } from '../components/ToolChip';
 import { core } from '../lib/core';
@@ -10,6 +11,7 @@ import { engineLabel, errorMessage, routeSourceLabel } from '../lib/format';
 import { SentenceStream } from '../lib/speakable';
 import { speaker, useSpeaking, useSpeechSettings } from '../lib/speech';
 import { COUNTDOWN_SECONDS, useHandsFree } from '../lib/useHandsFree';
+import { useListening } from '../lib/useListening';
 import { useProviders } from '../lib/useProviders';
 
 /** A reply that is still being produced. */
@@ -42,7 +44,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
   conversationRef.current = conversationId;
 
   // Only the reply's own words are read aloud: never tool titles, approvals or anything else.
-  const { speakReplies } = useSpeechSettings();
+  const { speakReplies, listenInApp } = useSpeechSettings();
   const speaking = useSpeaking();
   const spoken = useRef(new SentenceStream());
   /** The turn whose reading was stopped: the rest of it stays unsaid. */
@@ -68,6 +70,13 @@ export function ChatPage({ paused }: { paused: boolean }) {
     send: () => send(),
     onError: setError,
   });
+  // What is heard is added to the message box. It is never sent by itself and never answers an approval.
+  const listening = useListening({
+    onHeard: (text) =>
+      setDraft((current) => (current.trim() === '' ? text : `${current.trimEnd()} ${text}`).slice(0, MESSAGE_LIMIT)),
+    onError: setError,
+  });
+
   // Hands-free reads every reply aloud, whatever Speak replies says.
   speakingRef.current = speakReplies || handsFree.on;
 
@@ -75,23 +84,30 @@ export function ChatPage({ paused }: { paused: boolean }) {
     if (!speakReplies && !handsFree.on) stopSpeaking();
   }, [speakReplies, handsFree.on]);
 
-  // Escape stops the voice and hands-free, wherever the focus is.
+  // Escape stops the voice, hands-free and listening, wherever the focus is.
   useEffect(() => {
-    if (!speaking && !handsFree.on) return;
+    if (!speaking && !handsFree.on && !listening.on) return;
     const onKey = (event: globalThis.KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
       silence();
       handsFree.stop();
+      if (listening.on) listening.stop();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [speaking, handsFree.on]);
+  }, [speaking, handsFree.on, listening.on]);
 
   useEffect(() => {
     if (!paused) return;
     stopSpeaking();
     handsFree.stop();
+    if (listening.on) listening.stop();
   }, [paused]);
+
+  // Switched off in Settings while listening: the host has already closed the window.
+  useEffect(() => {
+    if (!listenInApp && listening.on) listening.stop();
+  }, [listenInApp]);
 
   // Pick up where the last session left off.
   useEffect(() => {
@@ -312,6 +328,12 @@ export function ChatPage({ paused }: { paused: boolean }) {
         </p>
       )}
 
+      {listening.on && (
+        <p className="meta shrink-0 px-11 pb-1.5" role="status" data-testid="listening-status">
+          {listening.loading ? 'Getting ready to listen.' : 'Listening. Click the microphone or press Escape to stop.'}
+        </p>
+      )}
+
       {handsFree.on && (
         <p className="meta shrink-0 px-11 pb-1.5" role="status" data-testid="hands-free-status">
           {handsFree.countdown !== null
@@ -325,7 +347,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
       )}
 
       <form onSubmit={onSubmit} className="shrink-0 px-11 pb-5 pt-1">
-        <div className="flex items-end gap-3">
+        <div className="flex flex-wrap items-end justify-end gap-3">
           <textarea
             ref={box}
             value={draft}
@@ -336,7 +358,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
             disabled={paused}
             placeholder={paused ? 'The assistant is paused.' : 'Message the assistant…'}
             aria-label="Message"
-            className="field selectable min-h-0 min-w-0 flex-1 resize-none"
+            className="field selectable min-h-0 min-w-60 flex-1 resize-none"
           />
           {ready.length > 1 && (
             <select
@@ -369,7 +391,21 @@ export function ChatPage({ paused }: { paused: boolean }) {
               </option>
             ))}
           </select>
-          {(talked || handsFree.on) && (
+          {listenInApp && !handsFree.on && (
+            <button
+              type="button"
+              onClick={listening.toggle}
+              aria-pressed={listening.on}
+              aria-label={listening.on ? 'Stop listening' : 'Listen'}
+              disabled={paused && !listening.on}
+              className={`btn h-11.5 px-3.5 ${listening.on ? 'btn-primary' : ''}`}
+              title="Say it, and the words are added to the message. The sound stays on this Mac."
+              data-testid="listen-button"
+            >
+              <Icon name="microphone" />
+            </button>
+          )}
+          {(talked || handsFree.on) && !listening.on && (
             <button
               type="button"
               onClick={handsFree.toggle}

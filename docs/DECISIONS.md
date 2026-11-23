@@ -401,8 +401,12 @@ Memory refuses text that mentions passwords, keys, tokens, PINs and the like. It
 
 ## Desktop shell and packaging
 
+### D-105 · Only the SQLite library and the speech model sit outside the checksummed archive
+23 Nov 2026 · In force
+Replaces D-083. A native library has to be a real file, so the SQLite driver's binary stays outside the archive as before. The speech model (about 517 MB) sits beside the archive as `Resources/speech-model`: it is data, read in pieces by the listening window, and inside the archive it would make the archive's checksum slow to check. It is guarded by its own hashes instead. `npm run speech:model` keeps a file only if it matches, `npm run package:verify` checks the shipped files and that there are no others, and the main process checks every file against its hash once per run before serving any of it. The speech runtime (a WebAssembly file and its loader) is inside the archive. Everything else bundled is still a development dependency, and Electron is still fixed to an exact version.
+
 ### D-078 · The window is treated as hostile
-18 Nov 2026 · M0, M9 · In force
+18 Nov 2026 · M0, M9 · Replaced by D-102 (the chat window is unchanged; a second window was added)
 It shows model output and other untrusted text, so it runs sandboxed with no Node or Electron access. It can only send a request on the public list and listen for events, through one bridge, and a request is accepted only from the app's own top-level page. Its pages come from the app's own files under a strict content policy: scripts and styles only from those files, nothing inline, nothing from the network. It cannot navigate away, open windows or be granted camera, microphone or any other permission. What it stores does not survive a restart.
 Detail: while developing, the policy is looser so that hot reload works. The strict one is what ships and what the app tests assert.
 
@@ -424,7 +428,7 @@ Costs: the Keychain treats each rebuild as a new app and asks for the login pass
 As `Resources/claude-engine/claude`, byte for byte as published and still carrying Anthropic's signature. It is 355 MB of the app's 610 MB.
 
 ### D-083 · Only the SQLite library sits outside the checksummed archive
-18 Nov 2026 · M9 · In force
+18 Nov 2026 · M9 · Replaced by D-105
 A native library has to be a real file. Everything else that is bundled was moved to development dependencies so that only the SQLite driver is packaged as a module. Electron is fixed to an exact version.
 
 ### D-084 · An installed build is checked from the outside
@@ -442,7 +446,7 @@ Runs from source use `PersonalAssistant-dev`; the installed app uses `PersonalAs
 ## Voice
 
 ### D-098 · Voice uses macOS Dictation and the Mac's own voices
-20 Nov 2026 · In force
+20 Nov 2026 · In force for reading replies; for listening, replaced by D-103
 You asked to speak to the assistant and hear it answer. You chose, when asked: macOS Dictation types what you say into the message box, the Mac's own on-device voices read replies, and you speak, then send. Replies are read by `speechSynthesis` in the window: the system makes the sound on this Mac, and the window is granted nothing for it. Only the reply's own words are read. Code, link addresses, pictures and the marks that shape the page are left out (`lib/speakable.ts`), and so are tool titles, approvals and everything else on screen.
 Why: D-078 and D-011 stay in force. The window still cannot be granted the microphone, and nothing new was needed: no entitlement, dependency, outside address, capability or tool. Before building, both halves were tried in the locked-down window on 20 Nov 2026: 180 voices were listed and one was heard, and Dictation, started from the main process, typed spoken words into the message box.
 Turned down: a speech model inside the app, cloud transcription and a cloud voice. Each would need the microphone or the network in the window. Ask you before reaching for any of them.
@@ -462,7 +466,43 @@ Turned down: listening inside the app, which would need the microphone in the wi
 Hands-free, offered in the chat once you have sent a message, reads each reply aloud and then starts Dictation; what you said is sent when it has stood still for two seconds and a three-second countdown has run, and typing or Escape stops the send. It listens only when nothing is being read and no reply is under way, so it does not hear itself. Sending ends Dictation by taking the keyboard from the message box.
 It ends on the switch, Escape, an approval being asked for, pausing, the window losing focus, a refused start and thirty seconds with no words. Approvals stay a click: Dictation only types into the message box, and while a reply is waiting on an approval nothing can be sent. It is off whenever the app starts and is not a setting.
 Costs: a sentence that Dictation mis-heard is sent after the pause unless you stop it.
- · Whiteboard in light mode, Chalkboard in dark
+
+### D-102 · A hidden listening window may hear the microphone
+23 Nov 2026 · In force
+Replaces D-078. The chat window is exactly as D-078 describes and still cannot be granted the microphone; its app test is unchanged. A second window, the listening window, is the only thing in the app that can be granted the microphone, and only sound, only for its own page's top frame. Camera, screen, notifications, the clipboard and every other permission are refused to it.
+It shows nothing. It loads one fixed page from the app's own files (`out/listen`, built on its own and never served by the development server) in an in-memory session of its own, at `app://listen`. Its content policy is the chat window's with only what the speech model needs added: `'wasm-unsafe-eval'` to compile its WebAssembly, and `connect-src 'self'` to read the model from the app's files. It cannot navigate or open windows, and its session cancels every request that is not for its own page. It has no Node or Electron access and a bridge of its own with three things on it: take start and stop, hand back text, say how listening is going. The main process takes text only from that window's top frame, only between a start and the page saying it has stopped, and only as a string of message size; a state message must have exactly the known fields. The chat window cannot reach the listening page or the model, and its bridge still has exactly `request` and `onEvent`.
+The window does not exist until listening is first started with Listen in the app switched on. It is closed when that is switched off and after ten minutes unused, which also frees the 2 GB or so that the model takes. Listening starts only while the app's window is visible and in front, and stops when that window is left, hidden or minimised, when the assistant is paused, and on Escape. What is heard goes into the message box and is never sent by itself. The agent can neither start nor stop it: it is a host request (`host.listen.start`, `host.listen.stop`, no parameters) and a host setting.
+Tests use a stand-in, honoured only when running from source, that "hears" lines from a file and passes them through the same checks, together with Chromium's stand-in microphone. An installed app refuses to start with the stand-in microphone switches.
+Turned down: listening in the chat window itself (it shows untrusted text, so a page taken over would hold the microphone), and Whisper as a native program in a process of its own (faster, but it adds a native library and sound crosses a process boundary; not needed, see D-103).
+
+### D-103 · Listening is Whisper medium, on this Mac
+23 Nov 2026 · In force
+Replaces the listening half of D-098. You found that macOS Dictation mis-heard too much and chose a speech model running on this Mac inside the app, knowing that this replaced D-078 (D-102). Turned down: cloud transcription (your voice would leave the Mac) and a separate dictation app (another program on the microphone, and no hands-free).
+It runs in the listening window through `@huggingface/transformers` on the Mac's graphics chip (WebGPU). Measured on an M2 Pro on 20 and 23 Nov 2026, in a locked-down hidden window like the one shipped:
+
+| | Words wrong, your voice | Words wrong, Mac voices | Model time per sentence | On disk | Memory while on |
+|---|---|---|---|---|---|
+| macOS Dictation | about 15 | not measured | | | |
+| whisper-small | 6 | 8 | 0.8 to 1.0 s | 401 MB | 2.2 GB |
+| whisper-medium (q4f16) | 4 | 5 | 1.6 to 2.0 s | 513 MB | 2.3 GB |
+| large-v3-turbo (q4f16) | 6 | 6 | 1.6 to 1.7 s | 564 MB | 2.1 GB |
+| large-v3-turbo (fp16 and q4) | 3 | 6 | 1.5 to 1.6 s | 1.6 GB | 4.1 GB |
+
+Your voice: four sentences with names, dates and times, about 97 words. Dictation also dropped whole words, which no model did. Times written as "945" were not counted and are left for later. You chose whisper-medium (q4f16).
+End of speech: your pauses inside a sentence (up to about a second) were as long as those between sentences. A 0.7-second wait cut sentences in half and caused errors of its own, and a stretch longer than 30 seconds lost everything after its 30th second. So a stretch of speech ends after 1.2 seconds of quiet and is cut at 25 seconds (`src/listen/endpoint.ts`, unit-tested), and each stretch's text is added to the message box as it comes. The time from stopping speaking to text is therefore about 3 seconds, not the 2 hoped for.
+The sound is taken raw, as it was measured, with the browser's echo and noise processing off, and it is never kept.
+The model is OpenAI's Whisper medium, Apache-2.0, as converted by onnx-community, pinned by revision and hash (D-104).
+Costs: about 2 GB of memory while the listening window is open, and a few seconds to start the first time after it opens.
+
+### D-104 · The speech library and the model are fixed
+23 Nov 2026 · In force
+`@huggingface/transformers` 4.3.2, fixed exactly, Apache-2.0, as a development dependency: it is bundled into the listening page at build time. It brings `onnxruntime-web` (MIT), which it fixes to the pre-release `1.31.0-dev.20260914-8d85527a0`; that runtime's WebAssembly file ships inside the archive. It also installs `onnxruntime-node` and `sharp`, with their native parts, for development only; neither is bundled or shipped. Left alone, the library fetches its runtime from a CDN and keeps copies in browser storage. Both are switched off, and the two runtime files are copied into the page's own folder.
+The model is fetched only by `npm run speech:model`, from the one address in `apps/desktop/speech-model.json` (`huggingface.co/onnx-community/whisper-medium-ONNX` at revision `d3978248a6b5de6df7ec29ddfbde3993845fa806`). Redirects are followed only to Hugging Face's own download hosts, and a file is kept only if its size and SHA-256 match the pinned ones. The app itself never downloads anything. Changing the model, its address or its hashes is a decision.
+`npm run speech:check` plays a recording made with a Mac voice into the built app through Chromium's stand-in microphone and checks the words that arrive in the message box. It is local only, not on GitHub, since it needs the model, the Mac's voices and its graphics chip. Running from source with a recording named, the app lets Chromium's audio service read it.
+
+## The look
+
+### D-087 · Whiteboard in light mode, Chalkboard in dark
 20 Nov 2026 · In force
 You asked for the app to be "interesting and captivating" with "fonts like in excalidraw". Four directions were drawn: A Whiteboard, B Chalkboard, C Notebook, D Poster. You chose "A, with B for dark": ink outlines and pastel fills on a dotted canvas in light mode, chalk lines on a green board in dark mode, both with A's sidebar on the left. C and D were not chosen.
 The four drawings are on a design canvas that only your own Claude account can open: https://claude.ai/artifact/FBbNTb5qshCQuZDt2mTYmT

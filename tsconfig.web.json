@@ -8,6 +8,7 @@
   "include": [
     "apps/desktop/src/renderer/**/*.ts",
     "apps/desktop/src/renderer/**/*.tsx",
+    "apps/desktop/src/listen/**/*.ts",
     "packages/protocol/src/**/*.ts"
   ]
 }

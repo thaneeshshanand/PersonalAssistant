@@ -8,7 +8,13 @@ import { host } from './core';
  * nothing goes over the network.
  */
 
-const DEFAULTS: SpeechSettings = { speakReplies: false, voice: null, speechRate: 1 };
+const DEFAULTS: SpeechSettings = {
+  speakReplies: false,
+  voice: null,
+  speechRate: 1,
+  listenInApp: false,
+  listenLanguage: 'en',
+};
 
 // The speech settings, shared by the chat and the settings screen. The chat
 // stays on screen while settings change, so it listens here for the changes.
@@ -18,9 +24,15 @@ const settingsListeners = new Set<() => void>();
 
 /** Takes the speech settings from a reply of the host. */
 export function takeHostSettings(next: HostSettings): void {
-  const { speakReplies, voice, speechRate } = next;
-  if (speakReplies === settings.speakReplies && voice === settings.voice && speechRate === settings.speechRate) return;
-  settings = { speakReplies, voice, speechRate };
+  const { speakReplies, voice, speechRate, listenInApp, listenLanguage } = next;
+  const changed =
+    speakReplies !== settings.speakReplies ||
+    voice !== settings.voice ||
+    speechRate !== settings.speechRate ||
+    listenInApp !== settings.listenInApp ||
+    listenLanguage !== settings.listenLanguage;
+  if (!changed) return;
+  settings = { speakReplies, voice, speechRate, listenInApp, listenLanguage };
   for (const listener of settingsListeners) listener();
 }
 

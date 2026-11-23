@@ -41,6 +41,8 @@ let pickFile: string;
 let noticesFile: string;
 /** Where the app notes each time it would have started Dictation. */
 let dictationFile: string;
+/** Lines the listening window will "hear" the next time it starts. */
+let listenFile: string;
 // A stand-in for Google's sign-in and Calendar services, and the file in which
 // the app notes the sign-in page it would have opened in the browser.
 let google: FakeGoogle;
@@ -74,6 +76,7 @@ beforeAll(async () => {
   pickFile = join(userData, 'next-pick.txt');
   noticesFile = join(userData, 'notices.jsonl');
   dictationFile = join(userData, 'dictation.txt');
+  listenFile = join(userData, 'listen.txt');
   browserFile = join(userData, 'browser-url.txt');
   google = await startFakeGoogle();
   providers = await startFakeProviders();
@@ -81,7 +84,8 @@ beforeAll(async () => {
   mkdirSync(shots, { recursive: true });
   app = await electron.launch({
     // --use-mock-keychain keeps test runs out of the real login Keychain.
-    args: [appDir, '--use-mock-keychain'],
+    // Chromium's stand-in microphone keeps the real one out of the tests.
+    args: [appDir, '--use-mock-keychain', '--use-fake-device-for-media-stream'],
     cwd: appDir,
     env: {
       ...(process.env as Record<string, string>),
@@ -91,6 +95,7 @@ beforeAll(async () => {
       ASSISTANT_E2E_PICK_FILE: pickFile,
       ASSISTANT_E2E_NOTICES_FILE: noticesFile,
       ASSISTANT_E2E_DICTATION_FILE: dictationFile,
+      ASSISTANT_E2E_LISTEN_FILE: listenFile,
       ASSISTANT_E2E_TICK_MS: '300',
       ASSISTANT_E2E_GOOGLE_URL: google.url,
       ASSISTANT_E2E_BROWSER_FILE: browserFile,
@@ -1228,7 +1233,7 @@ describe('voice', () => {
       // Hands-free reads replies whether or not Speak replies is on.
       await goTo('Settings');
       await speakReplies().uncheck();
-      await page.getByTestId('voice-settings').locator('input[type="checkbox"]:not(:checked)').waitFor();
+      await page.getByTestId('voice-settings').getByRole('checkbox', { name: 'Speak replies', checked: false }).waitFor();
       await goTo('Chat');
       await bringToFront();
     });
@@ -1333,6 +1338,228 @@ describe('voice', () => {
       });
       expect(reply).toMatchObject({ ok: false, error: { code: 'forbidden' } });
       expect(dictations()).toBe(count);
+    });
+  });
+
+  describe('listening', () => {
+    const box = () => page.getByLabel('Message');
+    const micButton = () => page.getByTestId('listen-button');
+    const status = () => page.getByTestId('listening-status');
+    const listenSwitch = () => page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app' });
+    const listenWindow = (): Page | undefined => app.windows().find((window) => window.url().startsWith('app://listen'));
+    const hearNext = (...lines: string[]): void => writeFileSync(listenFile, lines.join('\n'));
+    const chatToFront = () =>
+      app.evaluate(({ app: electronApp, BrowserWindow }) => {
+        electronApp.focus({ steal: true });
+        BrowserWindow.getAllWindows()
+          .find((window) => window.webContents.getURL().startsWith('app://assistant'))
+          ?.focus();
+      });
+    const showChat = (visible: boolean) =>
+      app.evaluate(({ BrowserWindow }, show) => {
+        const chat = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith('app://assistant'));
+        if (show) chat?.show();
+        else chat?.hide();
+      }, visible);
+    const request = (method: string, params: object = {}) =>
+      page.evaluate(
+        async ([name, p]) => (await (globalThis as unknown as PageGlobals).assistant.request(name, p)) as Reply,
+        [method, params] as const,
+      );
+    const startListening = async (): Promise<void> => {
+      await chatToFront();
+      await micButton().click();
+      await expect.poll(() => micButton().getAttribute('aria-pressed')).toBe('true');
+    };
+    const stopListening = async (): Promise<void> => {
+      if ((await micButton().getAttribute('aria-pressed')) === 'true') await micButton().click();
+      await expect.poll(() => micButton().getAttribute('aria-pressed')).toBe('false');
+    };
+
+    it('does not open the listening window until listening is switched on', async () => {
+      await goTo('Chat');
+      await chatToFront();
+      expect(listenWindow()).toBeUndefined();
+      expect(await micButton().count()).toBe(0);
+      expect(await request('host.listen.start')).toMatchObject({ ok: false, error: { code: 'refused' } });
+      expect(listenWindow()).toBeUndefined();
+
+      await goTo('Settings');
+      await listenSwitch().check();
+      await expect.poll(() => listenSwitch().isChecked()).toBe(true);
+      // Switching it on is not listening: the window opens on the first start.
+      expect(listenWindow()).toBeUndefined();
+      await goTo('Chat');
+      await micButton().waitFor();
+    });
+
+    it('accepts only listening settings of the right shape', async () => {
+      for (const params of [{ listenInApp: 'yes' }, { listenLanguage: 'xx' }, { listenLanguage: 'en', extra: 1 }]) {
+        expect(await setSpeech(params), JSON.stringify(params)).toMatchObject({ ok: false, error: { code: 'invalid_params' } });
+      }
+    });
+
+    it('refuses to listen while the window is not in front', async () => {
+      await showChat(false);
+      try {
+        expect(await request('host.listen.start')).toMatchObject({ ok: false, error: { code: 'refused' } });
+      } finally {
+        await showChat(true);
+        await chatToFront();
+      }
+      expect(listenWindow()).toBeUndefined();
+    });
+
+    it('puts what was heard in the message box and sends nothing by itself', async () => {
+      const before = await replies().count();
+      const sent = await page.locator('[data-testid="message"][data-role="user"]').count();
+      await box().fill('Please');
+      hearNext('add todo buy oat milk', 'and bread');
+      await startListening();
+      await expect.poll(() => box().inputValue()).toBe('Please add todo buy oat milk and bread');
+      expect(await status().innerText()).toContain('Listening');
+      await page.waitForTimeout(1500);
+      expect(await replies().count()).toBe(before);
+      expect(await page.locator('[data-testid="message"][data-role="user"]').count()).toBe(sent);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => micButton().getAttribute('aria-pressed')).toBe('false');
+      await box().fill('');
+    });
+
+    it('gives the listening window the microphone and nothing else', async () => {
+      const listen = listenWindow();
+      expect(listen).toBeDefined();
+      const outcome = (await listen!.evaluate(`(async () => {
+        const ask = (constraints) => navigator.mediaDevices.getUserMedia(constraints).then(
+          (stream) => { stream.getTracks().forEach((track) => track.stop()); return 'granted'; },
+          (error) => error.name,
+        );
+        return {
+          sound: await ask({ audio: true }),
+          camera: await ask({ video: true }),
+          both: await ask({ audio: true, video: true }),
+          screen: await navigator.mediaDevices.getDisplayMedia({ video: true }).then(() => 'granted', (error) => error.name),
+          notifications: await Notification.requestPermission(),
+          clipboard: await navigator.clipboard.readText().then(() => 'read', () => 'refused'),
+        };
+      })()`)) as Record<string, string>;
+      expect(outcome.sound).toBe('granted');
+      expect(outcome.camera).toBe('NotAllowedError');
+      expect(outcome.both).toBe('NotAllowedError');
+      expect(outcome.screen).not.toBe('granted');
+      expect(outcome.notifications).toBe('denied');
+      expect(outcome.clipboard).toBe('refused');
+    });
+
+    it('still refuses the microphone to the chat page', async () => {
+      const outcome = await page.evaluate(`navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'granted', (error) => error.name)`);
+      expect(outcome).toBe('NotAllowedError');
+    });
+
+    it('keeps the listening window off the network and unable to navigate', async () => {
+      const listen = listenWindow()!;
+      const reached = (await listen.evaluate(`(async () => {
+        const tryFetch = (url) => fetch(url).then(() => 'reached', () => 'blocked');
+        return {
+          internet: await tryFetch('https://example.com/'),
+          chatPage: await tryFetch('app://assistant/index.html'),
+          opened: window.open('https://example.com/') !== null,
+        };
+      })()`)) as Record<string, unknown>;
+      expect(reached).toEqual({ internet: 'blocked', chatPage: 'blocked', opened: false });
+      await listen.evaluate(`location.href = 'app://assistant/index.html'`).catch(() => undefined);
+      await page.waitForTimeout(500);
+      expect(listenWindow()?.url()).toBe('app://listen/index.html');
+    });
+
+    it('gives the listening window no Node or Electron access, and only its own small bridge', async () => {
+      const surface = (await listenWindow()!.evaluate(`({
+        require: typeof require,
+        process: typeof process,
+        chatBridge: typeof window.assistant,
+        bridge: Object.keys(window.listening).sort(),
+      })`)) as Record<string, unknown>;
+      expect(surface).toEqual({
+        require: 'undefined',
+        process: 'undefined',
+        chatBridge: 'undefined',
+        bridge: ['heard', 'onCommand', 'state'],
+      });
+    });
+
+    it('serves the listening page with a strict policy of its own', async () => {
+      const result = (await listenWindow()!.evaluate(`(async () => {
+        const policy = (await fetch('/index.html')).headers.get('content-security-policy');
+        let evalOutcome = 'ran';
+        try { (0, eval)('1 + 1'); } catch { evalOutcome = 'blocked'; }
+        return { policy, evalOutcome };
+      })()`)) as { policy: string; evalOutcome: string };
+      expect(result.evalOutcome).toBe('blocked');
+      expect(result.policy).toBe(
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      );
+    });
+
+    it('passes on text only, and refuses anything else from the listening window', async () => {
+      await box().fill('');
+      hearNext();
+      await startListening();
+      const listen = listenWindow()!;
+      await listen.evaluate(`(() => {
+        window.listening.heard({ text: 'an object' });
+        window.listening.heard(42);
+        window.listening.heard('');
+        window.listening.heard('x'.repeat(8001));
+        window.listening.state({ state: 'off', problem: null, planted: 'yes' });
+        window.listening.state('off');
+        window.listening.heard('only words');
+      })()`);
+      await expect.poll(() => box().inputValue()).toBe('only words');
+      // The malformed states were ignored: it is still listening.
+      expect(await micButton().getAttribute('aria-pressed')).toBe('true');
+      await stopListening();
+      // Once stopped, nothing more is taken.
+      await listen.evaluate(`window.listening.heard('after the stop')`);
+      await page.waitForTimeout(500);
+      expect(await box().inputValue()).toBe('only words');
+      await box().fill('');
+    });
+
+    it('keeps the listening window and its model closed to the chat page', async () => {
+      const outcome = await page.evaluate(`(async () => {
+        const tryFetch = (url) => fetch(url).then(() => 'reached', () => 'blocked');
+        return [await tryFetch('app://listen/index.html'), await tryFetch('app://listen/speech-model/config.json')];
+      })()`);
+      expect(outcome).toEqual(['blocked', 'blocked']);
+      for (const method of ['host.listen.heard', 'listen:heard']) {
+        expect(await request(method, { text: 'planted' }), method).toMatchObject({ ok: false, error: { code: 'unknown_method' } });
+      }
+    });
+
+    it('stops listening when the window is left', async () => {
+      await startListening();
+      await showChat(false);
+      await showChat(true);
+      await chatToFront();
+      await expect.poll(() => micButton().getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('stops listening when the assistant is paused', async () => {
+      await startListening();
+      await page.getByRole('button', { name: 'Pause', exact: true }).click();
+      await page.locator('[data-testid="core-status"][data-paused="true"]').waitFor();
+      await expect.poll(() => micButton().getAttribute('aria-pressed')).toBe('false');
+      expect(await micButton().isDisabled()).toBe(true);
+      await page.getByRole('button', { name: 'Resume', exact: true }).click();
+      await page.locator('[data-testid="core-status"][data-paused="false"]').waitFor();
+    });
+
+    it('closes the listening window when listening is switched off', async () => {
+      await goTo('Settings');
+      await listenSwitch().uncheck();
+      await expect.poll(() => listenWindow()).toBeUndefined();
+      await goTo('Chat');
+      expect(await micButton().count()).toBe(0);
     });
   });
 

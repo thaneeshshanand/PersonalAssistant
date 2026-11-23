@@ -1,5 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Appearance, ClaudeAuthState, HostSettings } from '@assistant/protocol';
+import {
+  LISTEN_LANGUAGES,
+  type Appearance,
+  type ClaudeAuthState,
+  type HostSettings,
+  type ListenLanguage,
+} from '@assistant/protocol';
 import { core, host } from '../lib/core';
 import { errorMessage } from '../lib/format';
 import { speaker, takeHostSettings, useVoices } from '../lib/speech';
@@ -274,6 +280,38 @@ function VoiceSettings({
             To talk, press the dictation key or choose Edit, Start Dictation, then send what you said. Dictation is
             switched on in System Settings, Keyboard.
           </p>
+        </div>
+        <div className="row" data-testid="listen-settings">
+          <label className="flex items-center gap-3">
+            <input
+              type="checkbox"
+              checked={settings?.listenInApp ?? false}
+              disabled={settings === null}
+              onChange={(event) => change(host.call('host.settings.setSpeech', { listenInApp: event.target.checked }))}
+            />
+            <span>Listen in the app</span>
+          </label>
+          <p className="meta mt-1">
+            A microphone in the chat turns what you say into text on this Mac. The sound is never kept or sent
+            anywhere. macOS asks once for the microphone.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2.5">
+            <select
+              value={settings?.listenLanguage ?? 'en'}
+              disabled={settings === null}
+              onChange={(event) =>
+                change(host.call('host.settings.setSpeech', { listenLanguage: event.target.value as ListenLanguage }))
+              }
+              aria-label="Language you speak"
+              className="field min-w-0 max-w-72"
+            >
+              {Object.entries(LISTEN_LANGUAGES).map(([code, name]) => (
+                <option key={code} value={code}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
     </section>

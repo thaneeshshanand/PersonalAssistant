@@ -130,6 +130,10 @@ async function main(): Promise<void> {
     await tidy.getByRole('button', { name: 'Run now' }).click();
     await page.getByTestId('inbox-card').waitFor({ timeout: 10_000 });
 
+    // Listening switched on, so the chat shows its microphone.
+    await goTo('settings');
+    await page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app' }).check();
+
     // Last, a request that stops to ask: the approval card stays on the Chat screen.
     await goTo('chat');
     await page.getByLabel('Message').fill('add event Lunch with Sam in 26h');

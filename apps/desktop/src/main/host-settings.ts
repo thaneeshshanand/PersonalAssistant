@@ -1,6 +1,7 @@
 import { uptime } from 'node:os';
 import { app, nativeTheme } from 'electron';
 import { createDispatcher, hostApi, RpcError, type HostSettings, type RpcHandler } from '@assistant/protocol';
+import type { Listening } from './listening';
 import { loadAppearance, saveAppearance } from './appearance';
 import { loadPreferences, savePreferences } from './preferences';
 
@@ -22,6 +23,8 @@ function readSettings(preferencesFile: string): HostSettings {
     speakReplies: saved.speakReplies ?? false,
     voice: saved.voice ?? null,
     speechRate: saved.speechRate ?? 1,
+    listenInApp: saved.listenInApp ?? false,
+    listenLanguage: saved.listenLanguage ?? 'en',
   };
 }
 
@@ -29,7 +32,11 @@ function readSettings(preferencesFile: string): HostSettings {
  * Settings that belong to the application rather than the core. Like the
  * core's own settings they can be reached from the window but not by the agent.
  */
-export function createHostHandler(options: { preferencesFile: string; startDictation: () => void }): RpcHandler {
+export function createHostHandler(options: {
+  preferencesFile: string;
+  startDictation: () => void;
+  listening: Listening;
+}): RpcHandler {
   const read = (): HostSettings => readSettings(options.preferencesFile);
   return createDispatcher(hostApi, {
     'host.settings.get': () => read(),
@@ -58,12 +65,21 @@ export function createHostHandler(options: { preferencesFile: string; startDicta
       } catch {
         throw new RpcError('internal', 'The speech settings could not be saved.');
       }
-      return read();
+      const now = read();
+      // Switched off: the listening window and the model it holds go at once.
+      if (!now.listenInApp) options.listening.close();
+      return now;
     },
     'host.dictation.start': () => {
       options.startDictation();
       return { started: true as const };
     },
+    'host.listen.start': () => {
+      const { listenInApp, listenLanguage } = read();
+      if (!listenInApp) throw new RpcError('refused', 'Listen in the app is switched off in Settings, Voice.');
+      return options.listening.start(listenLanguage);
+    },
+    'host.listen.stop': () => options.listening.stop(),
   });
 }
 

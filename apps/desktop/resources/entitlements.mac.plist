@@ -9,5 +9,8 @@
          carry no team identity. Remove once it is signed with a Developer ID. -->
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
+    <!-- The listening window may hear the microphone, sound only (D-102). -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
   </dict>
 </plist>

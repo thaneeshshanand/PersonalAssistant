@@ -7,7 +7,7 @@ import type { SectionId } from '../sections';
  * take their colour from the text around them.
  */
 
-export type IconName = SectionId | 'warning' | 'check' | 'cross' | 'clock' | 'dots' | 'bang' | 'up' | 'down';
+export type IconName = SectionId | 'warning' | 'check' | 'cross' | 'clock' | 'dots' | 'bang' | 'up' | 'down' | 'microphone';
 
 const SHAPES: Record<IconName, ReactNode> = {
   chat: (
@@ -70,6 +70,12 @@ const SHAPES: Record<IconName, ReactNode> = {
   bang: <path d="M12 4.6V13.4M12 18.6V18.8" />,
   up: <path d="M5.6 14.6L12 8L18.4 14.4" />,
   down: <path d="M5.6 9.4L12 16L18.4 9.6" />,
+  microphone: (
+    <>
+      <path d="M9.4 6.2C9.4 4.6 10.6 3.6 12 3.6S14.6 4.6 14.6 6.2V11.6C14.6 13.2 13.4 14.2 12 14.2S9.4 13.2 9.4 11.6Z" />
+      <path d="M6.4 11.2C6.4 14.6 9 17.2 12 17.2S17.6 14.6 17.6 11.2M12 17.2V20.4M8.8 20.6H15.2" />
+    </>
+  ),
 };
 
 export function Icon({ name, className = '' }: { name: IconName; className?: string }) {

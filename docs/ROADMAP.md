@@ -14,6 +14,7 @@ These are built and tested, but against stand-ins or by tests only. Each is a pl
 6. **A conversation on a dedicated Claude token.** Saving and removing a token are tested. A conversation that uses one is not, because that needs your token.
 7. **Regions that use a 12-hour clock.** The screens have only been looked at with 24-hour times.
 8. **Voice in the installed app, and hands-free by ear.** Voice was built ahead of this list at your request (20 Nov 2026, [features/voice.md](../features/voice.md)). Reading replies aloud and starting Dictation were tried in a copy run from source. Hands-free as a whole has only run with a stand-in for Dictation, and the installed app, with its fixed protections, has not been tried.
+9. **Listening in the installed app, and by ear.** Listening in the app was built ahead of this list at your request (23 Nov 2026, [features/listening.md](../features/listening.md)). The real model has run in a copy started from source, fed a Mac voice through Chromium's stand-in microphone (`npm run speech:check`), and your own recording was measured in a trial window. Speaking to it through the real microphone, macOS asking for the microphone, and the installed app have not been tried. Hands-free still uses Dictation until the second half of that plan.
 
 ## Known issues
 

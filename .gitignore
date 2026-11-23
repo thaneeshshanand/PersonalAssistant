@@ -26,3 +26,9 @@ test-results/
 .DS_Store
 .idea/
 .vscode/
+
+# The speech model is fetched at build time (npm run speech:model), never committed
+apps/desktop/resources/speech-model/
+
+# Recordings of your own voice stay out of the repository
+voice/

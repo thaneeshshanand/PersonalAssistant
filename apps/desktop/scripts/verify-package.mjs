@@ -16,11 +16,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FuseState, FuseV1Options, getCurrentFuseWire } from '@electron/fuses';
+import { sha256Of } from './speech-model.mjs';
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), '..');
 const appName = 'Personal Assistant';
 const app = join(desktop, 'release', `mac-${process.arch}`, `${appName}.app`);
 const live = process.argv.includes('--live');
+const speechModel = JSON.parse(readFileSync(join(desktop, 'speech-model.json'), 'utf8'));
+const MICROPHONE_SENTENCE =
+  'So you can talk to the assistant. The sound is turned into text on this Mac and is not kept or sent anywhere.';
 
 if (!existsSync(app)) {
   console.error(`No packaged app at ${app}. Run "npm run package" first.`);
@@ -100,11 +104,43 @@ await check('app signature is valid, with the hardened runtime', async () => {
   };
 });
 
-await check('entitlements are the minimum', async () => {
+await check('entitlements are exactly the minimum', async () => {
   const xml = tool('codesign', ['-d', '--entitlements', '-', '--xml', app]).stdout;
   const granted = [...xml.matchAll(/<key>([^<]+)<\/key>\s*<true\/>/g)].map((match) => match[1]).sort();
-  const allowed = ['com.apple.security.cs.allow-jit', 'com.apple.security.cs.disable-library-validation'];
-  return { ok: granted.every((name) => allowed.includes(name)), detail: granted.join(', ') };
+  // The microphone is for the listening window (D-102). No camera, no network server, nothing else.
+  const expected = [
+    'com.apple.security.cs.allow-jit',
+    'com.apple.security.cs.disable-library-validation',
+    'com.apple.security.device.audio-input',
+  ];
+  return { ok: granted.join() === expected.join(), detail: granted.join(', ') };
+});
+
+await check('asks for the microphone with a true sentence', async () => {
+  const plist = tool('plutil', ['-extract', 'NSMicrophoneUsageDescription', 'raw', join(app, 'Contents', 'Info.plist')]);
+  return { ok: plist.stdout.trim() === MICROPHONE_SENTENCE, detail: plist.stdout.trim() || plist.stderr.trim() };
+});
+
+await check('the speech model is exactly the pinned files', async () => {
+  const folder = join(resourcesOf(app), 'speech-model');
+  const found = [];
+  const walk = (dir, prefix) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) walk(join(dir, entry.name), `${prefix}${entry.name}/`);
+      else found.push(`${prefix}${entry.name}`);
+    }
+  };
+  walk(folder, '');
+  const pinned = Object.keys(speechModel.files).sort();
+  const wrong = [];
+  for (const [name, expected] of Object.entries(speechModel.files)) {
+    const file = join(folder, name);
+    if (!existsSync(file) || (await sha256Of(file)) !== expected.sha256) wrong.push(name);
+  }
+  return {
+    ok: found.sort().join() === pinned.join() && wrong.length === 0,
+    detail: `${found.length} files${wrong.length ? `; not matching: ${wrong.join(', ')}` : ''}`,
+  };
 });
 
 await check("bundled Claude engine still carries Anthropic's signature", async () => {
@@ -127,7 +163,7 @@ await check('nothing unexpected in the bundle', async () => {
     }
   };
   walk(join(resourcesOf(app), 'app.asar.unpacked'));
-  const expected = ['app.asar', 'app.asar.unpacked', 'claude-engine', 'font-licenses', 'icon.icns'];
+  const expected = ['app.asar', 'app.asar.unpacked', 'claude-engine', 'font-licenses', 'icon.icns', 'speech-model'];
   const plist = tool('plutil', ['-p', join(app, 'Contents', 'Info.plist')]).stdout;
   return {
     ok:
@@ -154,6 +190,7 @@ await check('self-test passes, ignoring the switches meant for tests', async () 
       ASSISTANT_E2E_BROWSER_FILE: join(decoy, 'browser'),
       ASSISTANT_E2E_GOOGLE_URL: 'http://127.0.0.1:9',
       ASSISTANT_E2E_PROVIDER_URL: 'http://127.0.0.1:9',
+      ASSISTANT_E2E_LISTEN_FILE: join(decoy, 'listen'),
     },
   });
   const report = run.report;
@@ -168,7 +205,15 @@ await check('self-test passes, ignoring the switches meant for tests', async () 
   };
 });
 
-for (const flag of ['--remote-debugging-port=0', '--inspect=0', '--js-flags=--expose-gc', '--no-sandbox', '--load-extension=/tmp']) {
+for (const flag of [
+  '--remote-debugging-port=0',
+  '--inspect=0',
+  '--js-flags=--expose-gc',
+  '--no-sandbox',
+  '--load-extension=/tmp',
+  '--use-fake-device-for-media-stream',
+  '--use-file-for-fake-audio-capture=/tmp/words.wav',
+]) {
   await check(`refuses to start with ${flag}`, async () => {
     const run = launch([...selfTest, flag], { timeoutMs: 20_000 });
     return { ok: run.status === 1 && run.stderr.includes('does not start with'), detail: `exit ${run.status ?? run.signal}` };

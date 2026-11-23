@@ -40,6 +40,10 @@ extraResources:
     to: font-licenses/Excalifont-OFL.txt
   - from: src/renderer/src/assets/fonts/ComicShanns-LICENSE.txt
     to: font-licenses/ComicShanns-LICENSE.txt
+  # The speech model, fetched by npm run speech:model and checked against its
+  # pinned hashes there, by package:verify and by the app before each use.
+  - from: resources/speech-model
+    to: speech-model
 
 mac:
   target:
@@ -58,6 +62,7 @@ mac:
     - claude-engine
   extendInfo:
     NSHumanReadableCopyright: Personal build. Not for redistribution.
+    NSMicrophoneUsageDescription: So you can talk to the assistant. The sound is turned into text on this Mac and is not kept or sent anywhere.
 
 # Switches fixed into the Electron binary itself, so they cannot be changed
 # with a command-line flag or an environment variable.

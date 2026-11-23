@@ -30,6 +30,7 @@ Each rule is beside the test that fails when it is broken. Core tests are in `pa
 | A provider's key goes only to that provider's own address. Environment variables are ignored and redirects are errors. | `native.test.ts`: "ignores addresses and keys left in the environment"; "refuses to follow a redirect…" |
 | Calendar and file content goes only to providers the user allowed. | `providers.test.ts`: "calendar and file content"; `capabilities.test.ts`: "counts the calendar and files as private content, and nothing else" |
 | The window has no Node access, no network and no inline scripts or styles, and cannot navigate away. All styling is classes in `styles.css`. | app tests: "desktop shell" and "navigation lock" |
+| Only the listening window is granted the microphone, sound only. It shows nothing, reaches nothing outside its page, and passes out only text, never an approval. | app tests: "refuses the microphone to the page"; "voice > listening"; `npm run package:verify`: entitlements, speech model hashes |
 | Internal error details never cross a process boundary or reach the model. | `rpc.test.ts`: "never sends internal error details over the wire"; `gateway.test.ts`: failures |
 | The activity log shows tampering; remembered text never enters it. | `audit.test.ts`; `memory.test.ts` |
 | The installed app refuses debuggers, altered code and test switches. | `npm run package:verify` |

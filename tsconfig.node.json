@@ -14,6 +14,7 @@
     "apps/desktop/src/preload/**/*.ts",
     "apps/desktop/tests/**/*.ts",
     "apps/desktop/electron.vite.config.ts",
+    "apps/desktop/listen.vite.config.mts",
     "vitest.config.ts"
   ]
 }

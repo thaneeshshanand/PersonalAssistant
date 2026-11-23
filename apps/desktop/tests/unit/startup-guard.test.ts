@@ -22,6 +22,9 @@ describe('startup guard', () => {
     ['--no-sandbox', 'no-sandbox'],
     ['--disable-web-security', 'disable-web-security'],
     ['--load-extension=/tmp/evil', 'load-extension'],
+    ['--use-fake-device-for-media-stream', 'use-fake-device-for-media-stream'],
+    ['--use-file-for-fake-audio-capture=/tmp/words.wav', 'use-file-for-fake-audio-capture'],
+    ['--use-fake-ui-for-media-stream', 'use-fake-ui-for-media-stream'],
   ])('refuses %s', (argument, name) => {
     expect(forbiddenSwitch([app, '--lang=en', argument], { selfTest: false })).toBe(name);
     expect(forbiddenSwitch([app, argument], { selfTest: true })).toBe(name);

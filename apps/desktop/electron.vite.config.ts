@@ -25,7 +25,11 @@ export default defineConfig({
       // A sandboxed preload cannot require node_modules, so it is self-contained.
       externalizeDeps: false,
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/preload/index.ts') },
+        input: {
+          index: resolve(__dirname, 'src/preload/index.ts'),
+          // The listening window has its own, smaller bridge.
+          listen: resolve(__dirname, 'src/preload/listen.ts'),
+        },
       },
     },
   },

@@ -1,0 +1,15 @@
+{
+  "about": "The speech model that ships with the app (D-103). The only address it is fetched from, at build time, and the SHA-256 every file must have. Changing anything here is a decision.",
+  "name": "whisper-medium-ONNX",
+  "licence": "Apache-2.0, from openai/whisper-medium",
+  "source": "https://huggingface.co/onnx-community/whisper-medium-ONNX/resolve/d3978248a6b5de6df7ec29ddfbde3993845fa806/",
+  "files": {
+    "config.json": { "size": 1389, "sha256": "6f05735b8279a8eaadf51b276909151687cb94dc6d1eb2a32e6e9bfd36ea1c49" },
+    "generation_config.json": { "size": 3780, "sha256": "060a0ba092ee90ee7124d00c00376ded564e6e4edf3f2c4a19a1a35076a1b91c" },
+    "preprocessor_config.json": { "size": 339, "sha256": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d" },
+    "tokenizer.json": { "size": 3930494, "sha256": "7b469ff15eb7816315aa45eec391f5943d639b9d73d110f5c003df5192fd54e3" },
+    "tokenizer_config.json": { "size": 282713, "sha256": "21a4fc0483c14b87f4e0bbc177a9a357479bfa7c95aaf21ad53d71e9c5afafb9" },
+    "onnx/encoder_model_q4f16.onnx": { "size": 180627406, "sha256": "6059784dd6670b28ccb67e0a35c66f4f3b936535f239946839b0615badc4b13f" },
+    "onnx/decoder_model_merged_q4f16.onnx": { "size": 336281436, "sha256": "0d854c7a66b914ed05376ccdb8125f213ed68389710e2b0c21106a8491352acc" }
+  }
+}

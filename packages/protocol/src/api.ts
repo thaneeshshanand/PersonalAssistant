@@ -363,6 +363,34 @@ export const api = {
 
 export type Api = typeof api;
 
+/** The languages offered for listening, by their two-letter codes. */
+export const LISTEN_LANGUAGES = {
+  en: 'English',
+  fr: 'French',
+  de: 'German',
+  es: 'Spanish',
+  it: 'Italian',
+  pt: 'Portuguese',
+  nl: 'Dutch',
+  hi: 'Hindi',
+  ta: 'Tamil',
+  ja: 'Japanese',
+  ko: 'Korean',
+  zh: 'Chinese',
+} as const;
+export const ListenLanguage = z.enum(Object.keys(LISTEN_LANGUAGES) as [keyof typeof LISTEN_LANGUAGES]);
+export type ListenLanguage = z.infer<typeof ListenLanguage>;
+
+/** What the listening window can be doing, and what stopped it, if anything did. */
+export const ListenState = z.object({
+  state: z.enum(['loading', 'listening', 'off']),
+  problem: z.enum(['microphone', 'model']).nullable(),
+});
+export type ListenState = z.infer<typeof ListenState>;
+
+/** The longest text a message can hold, and so the most that can be heard at once. */
+export const MESSAGE_LIMIT = 8000;
+
 /** Events the core pushes to clients. */
 export const events = {
   'core.ready': SystemStatus,
@@ -391,6 +419,10 @@ export const events = {
   'agent.paused': z.object({ paused: z.boolean() }),
   /** Sent by the host, not the core: show this screen (after a notification click). */
   'host.navigate': z.object({ section: z.enum(['today', 'automations']) }),
+  /** Sent by the host: words heard by the listening window. Text only, never sound. */
+  'host.listen.heard': z.object({ text: z.string().min(1).max(MESSAGE_LIMIT) }).strict(),
+  /** Sent by the host: listening started, stopped or could not go on. */
+  'host.listen.state': ListenState,
 } as const;
 
 export type EventTopic = keyof typeof events;
@@ -414,6 +446,10 @@ export const SpeechSettings = z.object({
   voice: z.string().min(1).max(200).nullable(),
   /** 1 is the voice's ordinary pace. */
   speechRate: z.number().min(0.5).max(2),
+  /** Whether the app may listen through the microphone and turn speech into text on this Mac. Off at first. */
+  listenInApp: z.boolean(),
+  /** The language spoken to the assistant. */
+  listenLanguage: ListenLanguage,
 });
 export type SpeechSettings = z.infer<typeof SpeechSettings>;
 
@@ -447,6 +483,13 @@ export const hostApi = {
    * Refused unless the window is in front.
    */
   'host.dictation.start': { params: NoParams, result: z.object({ started: z.literal(true) }) },
+  /**
+   * Starts listening in the app's own listening window, which turns what you
+   * say into text on this Mac (D-102). Refused unless Listen in the app is on
+   * and the window is in front. What is heard arrives as `host.listen.heard`.
+   */
+  'host.listen.start': { params: NoParams, result: ListenState },
+  'host.listen.stop': { params: NoParams, result: ListenState },
 } satisfies Contract;
 
 export type HostApi = typeof hostApi;
