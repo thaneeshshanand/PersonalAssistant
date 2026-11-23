@@ -39,8 +39,6 @@ let userData: string;
 let home: string;
 let pickFile: string;
 let noticesFile: string;
-/** Where the app notes each time it would have started Dictation. */
-let dictationFile: string;
 /** Lines the listening window will "hear" the next time it starts. */
 let listenFile: string;
 // A stand-in for Google's sign-in and Calendar services, and the file in which
@@ -75,7 +73,6 @@ beforeAll(async () => {
   for (const dir of ['workspace', 'outside', 'documents']) mkdirSync(join(home, dir), { recursive: true });
   pickFile = join(userData, 'next-pick.txt');
   noticesFile = join(userData, 'notices.jsonl');
-  dictationFile = join(userData, 'dictation.txt');
   listenFile = join(userData, 'listen.txt');
   browserFile = join(userData, 'browser-url.txt');
   google = await startFakeGoogle();
@@ -94,7 +91,6 @@ beforeAll(async () => {
       ASSISTANT_E2E_HOME: home,
       ASSISTANT_E2E_PICK_FILE: pickFile,
       ASSISTANT_E2E_NOTICES_FILE: noticesFile,
-      ASSISTANT_E2E_DICTATION_FILE: dictationFile,
       ASSISTANT_E2E_LISTEN_FILE: listenFile,
       ASSISTANT_E2E_TICK_MS: '300',
       ASSISTANT_E2E_GOOGLE_URL: google.url,
@@ -1213,169 +1209,41 @@ describe('voice', () => {
     }
   });
 
-  describe('hands-free', () => {
-    const dictations = (): number =>
-      existsSync(dictationFile) ? readFileSync(dictationFile, 'utf8').split('\n').filter(Boolean).length : 0;
-    const handsFree = () => page.getByRole('button', { name: 'Hands-free' });
-    const status = () => page.getByTestId('hands-free-status');
-    const box = () => page.getByLabel('Message');
-    const bringToFront = () =>
-      app.evaluate(({ app: electronApp, BrowserWindow }) => {
-        electronApp.focus({ steal: true });
-        BrowserWindow.getAllWindows()[0]?.focus();
-      });
-    const startDictation = () =>
-      page.evaluate(
-        async () => (await (globalThis as unknown as PageGlobals).assistant.request('host.dictation.start', {})) as Reply,
-      );
-
-    beforeAll(async () => {
-      // Hands-free reads replies whether or not Speak replies is on.
-      await goTo('Settings');
-      await speakReplies().uncheck();
-      await page.getByTestId('voice-settings').getByRole('checkbox', { name: 'Speak replies', checked: false }).waitFor();
-      await goTo('Chat');
-      await bringToFront();
+  const box = () => page.getByLabel('Message');
+  const micButton = () => page.getByTestId('listen-button');
+  const listenStatus = () => page.getByTestId('listening-status');
+  const listenSwitch = () => page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app' });
+  const listenWindow = (): Page | undefined => app.windows().find((window) => window.url().startsWith('app://listen'));
+  const hearNext = (...lines: string[]): void => writeFileSync(listenFile, lines.join('\n'));
+  const chatToFront = () =>
+    app.evaluate(({ app: electronApp, BrowserWindow }) => {
+      electronApp.focus({ steal: true });
+      BrowserWindow.getAllWindows()
+        .find((window) => window.webContents.getURL().startsWith('app://assistant'))
+        ?.focus();
     });
-
-    it('listens again only after the reply has been spoken', async () => {
-      await forget();
-      const before = await replies().count();
-      await handsFree().click();
-      // Nothing is being said, so it listens at once, in the message box.
-      await expect.poll(dictations).toBe(1);
-      await expect.poll(() => status().innerText()).toContain('Listening');
-      expect(await box().evaluate((element) => element === element.ownerDocument.activeElement)).toBe(true);
-
-      // What Dictation types is sent after a pause and a countdown.
-      await box().fill('add todo said aloud');
-      await expect.poll(() => status().innerText(), { timeout: 5_000 }).toContain('Sending in');
-      await expect.poll(() => replies().count(), { timeout: 10_000 }).toBe(before + 1);
-      await expect.poll(async () => (await heard()).said).toEqual(['Added "said aloud" to your list.']);
-
-      // Never while the reply is being read, so that it does not hear itself.
-      await page.waitForTimeout(500);
-      expect(dictations()).toBe(1);
-      await finishSpeaking();
-      await expect.poll(dictations).toBe(2);
-    });
-
-    it('stops hands-free when an approval is waiting', async () => {
-      await box().fill('add 6 todos');
-      await page.getByTestId('approval-card').first().waitFor({ timeout: 15_000 });
-      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
-      expect(await status().count()).toBe(0);
-      expect(dictations()).toBe(2);
-      expect((await heard()).said.join(' ')).not.toContain('Item');
-    });
-
-    it('does not treat a dictated yes as an approval', async () => {
-      const pending = () =>
-        page.evaluate(
-          async () =>
-            (await (globalThis as unknown as PageGlobals).assistant.request('approvals.pending', {})) as {
-              ok: boolean;
-              result: { approvals: unknown[] };
-            },
-        );
-      expect((await pending()).result.approvals).toHaveLength(1);
-      await box().fill('yes');
-      // Longer than the pause and the countdown together.
-      await page.waitForTimeout(6_000);
-      expect((await pending()).result.approvals).toHaveLength(1);
-      expect(await page.getByTestId('approval-card').count()).toBe(1);
-      expect(await box().inputValue()).toBe('yes');
-
-      await box().fill('');
-      await page.getByTestId('approval-card').getByRole('button', { name: 'Deny' }).click();
-      await expect.poll(() => page.getByRole('button', { name: 'Stop', exact: true }).count(), { timeout: 10_000 }).toBe(0);
-      await finishSpeaking();
-    });
-
-    it('stops hands-free on Escape and when the window loses focus', async () => {
-      await bringToFront();
-      const count = dictations();
-      await handsFree().click();
-      await expect.poll(dictations).toBe(count + 1);
-      await page.keyboard.press('Escape');
-      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
-
-      await handsFree().click();
-      await expect.poll(dictations).toBe(count + 2);
-      await page.evaluate(`window.dispatchEvent(new Event('blur'))`);
-      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
-    });
-
-    it('refuses to start dictation while the window is not in front', async () => {
-      const count = dictations();
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
-      try {
-        expect(await startDictation()).toMatchObject({ ok: false, error: { code: 'refused' } });
-      } finally {
-        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.show());
-        await bringToFront();
-      }
-      expect(dictations()).toBe(count);
-    });
-
-    it('refuses to start dictation for a page that is not the app\'s own', async () => {
-      const count = dictations();
-      // Another page, given the same bridge: the doorway still turns it away.
-      const reply = await app.evaluate(async ({ app: electronApp, BrowserWindow }) => {
-        const preload = `${electronApp.getAppPath()}/out/preload/index.js`;
-        const other = new BrowserWindow({
-          show: false,
-          webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false },
-        });
-        try {
-          await other.loadURL('data:text/html,<p>elsewhere</p>');
-          return (await other.webContents.executeJavaScript(
-            `window.assistant.request('host.dictation.start', {})`,
-          )) as unknown;
-        } finally {
-          other.destroy();
-        }
-      });
-      expect(reply).toMatchObject({ ok: false, error: { code: 'forbidden' } });
-      expect(dictations()).toBe(count);
-    });
-  });
+  const showChat = (visible: boolean) =>
+    app.evaluate(({ BrowserWindow }, show) => {
+      const chat = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith('app://assistant'));
+      if (show) chat?.show();
+      else chat?.hide();
+    }, visible);
+  const request = (method: string, params: object = {}) =>
+    page.evaluate(
+      async ([name, p]) => (await (globalThis as unknown as PageGlobals).assistant.request(name, p)) as Reply,
+      [method, params] as const,
+    );
+  const startListening = async (): Promise<void> => {
+    await chatToFront();
+    await micButton().click();
+    await expect.poll(() => micButton().getAttribute('aria-pressed')).toBe('true');
+  };
+  const stopListening = async (): Promise<void> => {
+    if ((await micButton().getAttribute('aria-pressed')) === 'true') await micButton().click();
+    await expect.poll(() => micButton().getAttribute('aria-pressed')).toBe('false');
+  };
 
   describe('listening', () => {
-    const box = () => page.getByLabel('Message');
-    const micButton = () => page.getByTestId('listen-button');
-    const status = () => page.getByTestId('listening-status');
-    const listenSwitch = () => page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app' });
-    const listenWindow = (): Page | undefined => app.windows().find((window) => window.url().startsWith('app://listen'));
-    const hearNext = (...lines: string[]): void => writeFileSync(listenFile, lines.join('\n'));
-    const chatToFront = () =>
-      app.evaluate(({ app: electronApp, BrowserWindow }) => {
-        electronApp.focus({ steal: true });
-        BrowserWindow.getAllWindows()
-          .find((window) => window.webContents.getURL().startsWith('app://assistant'))
-          ?.focus();
-      });
-    const showChat = (visible: boolean) =>
-      app.evaluate(({ BrowserWindow }, show) => {
-        const chat = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith('app://assistant'));
-        if (show) chat?.show();
-        else chat?.hide();
-      }, visible);
-    const request = (method: string, params: object = {}) =>
-      page.evaluate(
-        async ([name, p]) => (await (globalThis as unknown as PageGlobals).assistant.request(name, p)) as Reply,
-        [method, params] as const,
-      );
-    const startListening = async (): Promise<void> => {
-      await chatToFront();
-      await micButton().click();
-      await expect.poll(() => micButton().getAttribute('aria-pressed')).toBe('true');
-    };
-    const stopListening = async (): Promise<void> => {
-      if ((await micButton().getAttribute('aria-pressed')) === 'true') await micButton().click();
-      await expect.poll(() => micButton().getAttribute('aria-pressed')).toBe('false');
-    };
-
     it('does not open the listening window until listening is switched on', async () => {
       await goTo('Chat');
       await chatToFront();
@@ -1417,7 +1285,7 @@ describe('voice', () => {
       hearNext('add todo buy oat milk', 'and bread');
       await startListening();
       await expect.poll(() => box().inputValue()).toBe('Please add todo buy oat milk and bread');
-      expect(await status().innerText()).toContain('Listening');
+      expect(await listenStatus().innerText()).toContain('Listening');
       await page.waitForTimeout(1500);
       expect(await replies().count()).toBe(before);
       expect(await page.locator('[data-testid="message"][data-role="user"]').count()).toBe(sent);
@@ -1560,6 +1428,152 @@ describe('voice', () => {
       await expect.poll(() => listenWindow()).toBeUndefined();
       await goTo('Chat');
       expect(await micButton().count()).toBe(0);
+      // Hands-free listens in the app, so without it hands-free is not offered.
+      expect(await page.getByRole('button', { name: 'Hands-free' }).count()).toBe(0);
+    });
+  });
+
+  describe('hands-free', () => {
+    const handsFree = () => page.getByRole('button', { name: 'Hands-free' });
+    const status = () => page.getByTestId('hands-free-status');
+    /** True once the listening stand-in has taken the lines it was given, which it does on each start. */
+    const consumed = (): boolean => !existsSync(listenFile) || readFileSync(listenFile, 'utf8') === '';
+
+    beforeAll(async () => {
+      // Hands-free reads replies whether or not Speak replies is on.
+      await goTo('Settings');
+      await speakReplies().uncheck();
+      await page.getByTestId('voice-settings').getByRole('checkbox', { name: 'Speak replies', checked: false }).waitFor();
+      // And it listens in the app, so that has to be on.
+      await listenSwitch().check();
+      await page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app', checked: true }).waitFor();
+      await goTo('Chat');
+      await chatToFront();
+    });
+
+    it('listens again only after the reply has been spoken', async () => {
+      await forget();
+      const before = await replies().count();
+      hearNext('add todo said aloud');
+      await handsFree().click();
+      // Nothing is being said, so it listens at once, and what is heard goes into the box.
+      await expect.poll(consumed).toBe(true);
+      // Sent after a short countdown.
+      await expect.poll(() => status().innerText(), { timeout: 5_000 }).toContain('Sending in');
+      await expect.poll(() => replies().count(), { timeout: 10_000 }).toBe(before + 1);
+      await expect.poll(async () => (await heard()).said).toEqual(['Added "said aloud" to your list.']);
+
+      // Never while the reply is being read, so that it does not hear itself.
+      hearNext('add 6 todos');
+      await page.waitForTimeout(800);
+      expect(consumed()).toBe(false);
+      await finishSpeaking();
+      await expect.poll(consumed).toBe(true);
+    });
+
+    it('stops hands-free when an approval is waiting', async () => {
+      // "add 6 todos", heard above, asks for approval.
+      await page.getByTestId('approval-card').first().waitFor({ timeout: 15_000 });
+      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
+      expect(await status().count()).toBe(0);
+      await expect.poll(() => micButton().getAttribute('aria-pressed')).toBe('false');
+      expect((await heard()).said.join(' ')).not.toContain('Item');
+    });
+
+    it('does not treat a heard yes as an approval', async () => {
+      const pending = () =>
+        page.evaluate(
+          async () =>
+            (await (globalThis as unknown as PageGlobals).assistant.request('approvals.pending', {})) as {
+              ok: boolean;
+              result: { approvals: unknown[] };
+            },
+        );
+      expect((await pending()).result.approvals).toHaveLength(1);
+      hearNext('yes');
+      await startListening();
+      await expect.poll(() => box().inputValue()).toBe('yes');
+      // Longer than the countdown.
+      await page.waitForTimeout(5_000);
+      expect((await pending()).result.approvals).toHaveLength(1);
+      expect(await page.getByTestId('approval-card').count()).toBe(1);
+      expect(await box().inputValue()).toBe('yes');
+
+      await stopListening();
+      await box().fill('');
+      await page.getByTestId('approval-card').getByRole('button', { name: 'Deny' }).click();
+      await expect.poll(() => page.getByRole('button', { name: 'Stop', exact: true }).count(), { timeout: 10_000 }).toBe(0);
+      await finishSpeaking();
+    });
+
+    it('waits while you are still speaking', async () => {
+      await chatToFront();
+      const before = await replies().count();
+      hearNext();
+      await handsFree().click();
+      await expect.poll(() => status().innerText()).toContain('Listening');
+      // The first words arrive, and you go on speaking.
+      await listenWindow()!.evaluate(`(() => {
+        window.listening.heard('add todo patient');
+        window.listening.state({ state: 'hearing', problem: null });
+      })()`);
+      await expect.poll(() => status().innerText()).toContain('Hearing you');
+      await page.waitForTimeout(4_500);
+      expect(await replies().count()).toBe(before);
+      // You pause: now it counts down and sends.
+      await listenWindow()!.evaluate(`window.listening.state({ state: 'listening', problem: null })`);
+      await expect.poll(() => status().innerText(), { timeout: 5_000 }).toContain('Sending in');
+      await expect.poll(() => replies().count(), { timeout: 10_000 }).toBe(before + 1);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
+      await finishSpeaking();
+    });
+
+    it('stops hands-free on Escape, when the window loses focus and when it is hidden', async () => {
+      await chatToFront();
+      await handsFree().click();
+      await expect.poll(() => status().innerText()).toContain('Listening');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
+
+      await handsFree().click();
+      await expect.poll(() => status().innerText()).toContain('Listening');
+      await page.evaluate(`window.dispatchEvent(new Event('blur'))`);
+      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
+
+      // Hidden, the host stops listening, and hands-free ends with it.
+      await chatToFront();
+      await handsFree().click();
+      await expect.poll(() => status().innerText()).toContain('Listening');
+      await showChat(false);
+      await showChat(true);
+      await chatToFront();
+      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it("refuses to start listening for a page that is not the app's own", async () => {
+      hearNext('planted words');
+      // Another page, given the same bridge: the doorway still turns it away.
+      const reply = await app.evaluate(async ({ app: electronApp, BrowserWindow }) => {
+        const preload = `${electronApp.getAppPath()}/out/preload/index.js`;
+        const other = new BrowserWindow({
+          show: false,
+          webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false },
+        });
+        try {
+          await other.loadURL('data:text/html,<p>elsewhere</p>');
+          return (await other.webContents.executeJavaScript(`window.assistant.request('host.listen.start', {})`)) as unknown;
+        } finally {
+          other.destroy();
+        }
+      });
+      expect(reply).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+      expect(consumed()).toBe(false);
+      hearNext();
+    });
+
+    it('no longer has a way to start macOS Dictation', async () => {
+      expect(await request('host.dictation.start')).toMatchObject({ ok: false, error: { code: 'unknown_method' } });
     });
   });
 

@@ -383,7 +383,8 @@ export type ListenLanguage = z.infer<typeof ListenLanguage>;
 
 /** What the listening window can be doing, and what stopped it, if anything did. */
 export const ListenState = z.object({
-  state: z.enum(['loading', 'listening', 'off']),
+  /** `hearing`: listening, and someone is speaking now. */
+  state: z.enum(['loading', 'listening', 'hearing', 'off']),
   problem: z.enum(['microphone', 'model']).nullable(),
 });
 export type ListenState = z.infer<typeof ListenState>;
@@ -477,12 +478,6 @@ export const hostApi = {
     params: SpeechSettings.partial().strict(),
     result: HostSettings,
   },
-  /**
-   * Starts macOS Dictation in the window, for hands-free talk. The system
-   * listens and types into the message box; the app never gets the microphone.
-   * Refused unless the window is in front.
-   */
-  'host.dictation.start': { params: NoParams, result: z.object({ started: z.literal(true) }) },
   /**
    * Starts listening in the app's own listening window, which turns what you
    * say into text on this Mac (D-102). Refused unless Listen in the app is on

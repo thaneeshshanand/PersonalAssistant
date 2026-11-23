@@ -82,7 +82,12 @@ class Capture {
 
   private take(samples: Float32Array): void {
     this.frames.push(samples);
+    const before = this.endpointer.speaking;
     const stretch = this.endpointer.push(loudness(samples));
+    // Saying when speech starts and stops lets hands-free wait while you talk.
+    if (this.endpointer.speaking !== before) {
+      window.listening.state({ state: this.endpointer.speaking ? 'hearing' : 'listening', problem: null });
+    }
     if (stretch) {
       this.transcribe(stretch);
     } else if (!this.endpointer.speaking && this.frames.length > MARGIN_FRAMES) {

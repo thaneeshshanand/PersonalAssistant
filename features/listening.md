@@ -1,6 +1,6 @@
 # Listening: on-device speech to text inside the app
 
-Status: steps 1 and 2 built 23 Nov 2026 (whisper-medium chosen, D-102 to D-105); step 3, hands-free on listening, to do. Written 20 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md), which is built.
+Status: built 23 Nov 2026 (whisper-medium chosen; D-102 to D-106). Not yet checked by ear; see "Checking it by ear" below and the roadmap. Written 20 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md), which is built.
 
 ## What the owner asked for
 

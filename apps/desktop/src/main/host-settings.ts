@@ -34,7 +34,6 @@ function readSettings(preferencesFile: string): HostSettings {
  */
 export function createHostHandler(options: {
   preferencesFile: string;
-  startDictation: () => void;
   listening: Listening;
 }): RpcHandler {
   const read = (): HostSettings => readSettings(options.preferencesFile);
@@ -69,10 +68,6 @@ export function createHostHandler(options: {
       // Switched off: the listening window and the model it holds go at once.
       if (!now.listenInApp) options.listening.close();
       return now;
-    },
-    'host.dictation.start': () => {
-      options.startDictation();
-      return { started: true as const };
     },
     'host.listen.start': () => {
       const { listenInApp, listenLanguage } = read();

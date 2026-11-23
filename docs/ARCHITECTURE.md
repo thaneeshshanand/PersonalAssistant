@@ -85,7 +85,7 @@ apps/desktop/src/
   main/           index.ts (startup, window, menu bar), ipc.ts (the doorway),
                   security.ts (content policy, navigation locks), origin.ts,
                   core-process.ts, supervisor.ts, secrets.ts, host-settings.ts,
-                  preferences.ts, appearance.ts, dictation.ts, listening.ts (the listening
+                  preferences.ts, appearance.ts, listening.ts (the listening
                   window), notifications.ts, menu.ts, tray-icon.ts,
                   startup-guard.ts, self-test.ts
   core-host/      entry.ts (the core process's entry point)

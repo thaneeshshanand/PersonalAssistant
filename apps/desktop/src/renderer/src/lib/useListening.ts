@@ -52,8 +52,11 @@ export function useListening(options: { onHeard: (text: string) => void; onError
   return {
     on,
     loading: state.state === 'loading',
-    listening: state.state === 'listening',
+    listening: state.state === 'listening' || state.state === 'hearing',
+    /** Someone is speaking now; what they say arrives once they pause. */
+    hearing: state.state === 'hearing',
     toggle: () => (on ? stop() : start()),
+    start,
     stop,
   };
 }

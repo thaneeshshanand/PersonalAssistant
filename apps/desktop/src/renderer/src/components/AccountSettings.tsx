@@ -277,7 +277,7 @@ function VoiceSettings({
             </button>
           </div>
           <p className="meta mt-3">
-            To talk, press the dictation key or choose Edit, Start Dictation, then send what you said. Dictation is
+            macOS Dictation also works in the message box: press the dictation key, then send what you said. It is
             switched on in System Settings, Keyboard.
           </p>
         </div>

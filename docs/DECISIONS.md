@@ -457,12 +457,12 @@ Costs: what is read aloud can be heard by anyone nearby. Where Dictation handles
 Speak replies (off at first), the voice and the speed are the app's own settings (D-079), under Settings, Voice. They travel over the host-only list as `host.settings.setSpeech`, which takes only those three, each checked, and the agent can reach none of it. They are kept in `preferences.json` beside the chosen look. A change now merges into that file instead of rewriting it, and only settings that have been chosen are written. A setting in the file that cannot be understood counts as never chosen, and the others still count. A voice that is no longer on the Mac falls back to the system's default voice, without an error.
 
 ### D-100 · The app may start Dictation, but never holds the microphone
-20 Nov 2026 · In force
+20 Nov 2026 · Replaced by D-106
 For hands-free talk the window asks the main process to start macOS Dictation (`host.dictation.start`, a host-only request with no parameters). The main process does what Edit, Start Dictation does, and only while the app's window is visible and in front, so the words can only land in the app's own message box. macOS does the listening and types; the app receives text, never sound, and the window still cannot be granted the microphone (D-078). App tests use a stand-in that notes each start instead, honoured only when running from source.
 Turned down: listening inside the app, which would need the microphone in the window.
 
 ### D-101 · Hands-free never answers an approval, and is never stored
-20 Nov 2026 · In force
+20 Nov 2026 · Replaced by D-106
 Hands-free, offered in the chat once you have sent a message, reads each reply aloud and then starts Dictation; what you said is sent when it has stood still for two seconds and a three-second countdown has run, and typing or Escape stops the send. It listens only when nothing is being read and no reply is under way, so it does not hear itself. Sending ends Dictation by taking the keyboard from the message box.
 It ends on the switch, Escape, an approval being asked for, pausing, the window losing focus, a refused start and thirty seconds with no words. Approvals stay a click: Dictation only types into the message box, and while a reply is waiting on an approval nothing can be sent. It is off whenever the app starts and is not a setting.
 Costs: a sentence that Dictation mis-heard is sent after the pause unless you stop it.
@@ -499,6 +499,12 @@ Costs: about 2 GB of memory while the listening window is open, and a few second
 `@huggingface/transformers` 4.3.2, fixed exactly, Apache-2.0, as a development dependency: it is bundled into the listening page at build time. It brings `onnxruntime-web` (MIT), which it fixes to the pre-release `1.31.0-dev.20260914-8d85527a0`; that runtime's WebAssembly file ships inside the archive. It also installs `onnxruntime-node` and `sharp`, with their native parts, for development only; neither is bundled or shipped. Left alone, the library fetches its runtime from a CDN and keeps copies in browser storage. Both are switched off, and the two runtime files are copied into the page's own folder.
 The model is fetched only by `npm run speech:model`, from the one address in `apps/desktop/speech-model.json` (`huggingface.co/onnx-community/whisper-medium-ONNX` at revision `d3978248a6b5de6df7ec29ddfbde3993845fa806`). Redirects are followed only to Hugging Face's own download hosts, and a file is kept only if its size and SHA-256 match the pinned ones. The app itself never downloads anything. Changing the model, its address or its hashes is a decision.
 `npm run speech:check` plays a recording made with a Mac voice into the built app through Chromium's stand-in microphone and checks the words that arrive in the message box. It is local only, not on GitHub, since it needs the model, the Mac's voices and its graphics chip. Running from source with a recording named, the app lets Chromium's audio service read it.
+### D-106 · Hands-free listens in the app; the end of speech is heard
+23 Nov 2026 · In force
+Replaces D-100 and D-101. Hands-free now starts listening in the app (D-102) instead of Dictation, and is offered only while Listen in the app is on. `host.dictation.start` and the code behind it are gone, so the app no longer starts Dictation at all; the dictation key still works in the message box as a feature of macOS, with no help from the app.
+The end of what you say is heard, not guessed: the listening window says when speech starts and when it has paused (D-103), and the words of each stretch arrive in the message box. The three-second countdown to sending starts once words have arrived and you have paused, and starting to speak again, typing or Escape stops it. The two-second wait for the message box to stand still is gone. Listening is stopped before sending, and starts again only after the reply has been read aloud, so the assistant does not hear itself.
+Everything else in D-101 holds. Approvals stay a click: what is heard only goes into the message box, hands-free ends when an approval is asked for, and while one is waiting nothing can be sent. It also ends on the switch, Escape, pausing, the window losing focus or being hidden, listening stopping for any other reason, and thirty seconds with no words. It is off whenever the app starts and is not a setting.
+Costs: a sentence the model mis-heard is sent after the countdown unless you stop it, and any voice the microphone picks up counts as yours.
 
 ## The look
 

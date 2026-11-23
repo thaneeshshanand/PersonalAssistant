@@ -62,19 +62,19 @@ export function ChatPage({ paused }: { paused: boolean }) {
     stopSpeaking();
   };
 
-  const handsFree = useHandsFree({
-    busy: live !== null || speaking,
-    held: approvals.length > 0 || paused,
-    draft,
-    box,
-    send: () => send(),
-    onError: setError,
-  });
-  // What is heard is added to the message box. It is never sent by itself and never answers an approval.
+  // What is heard is added to the message box. Only hands-free sends it, after a countdown; it never answers an approval.
   const listening = useListening({
     onHeard: (text) =>
       setDraft((current) => (current.trim() === '' ? text : `${current.trimEnd()} ${text}`).slice(0, MESSAGE_LIMIT)),
     onError: setError,
+  });
+
+  const handsFree = useHandsFree({
+    busy: live !== null || speaking,
+    held: approvals.length > 0 || paused,
+    draft,
+    listen: listening,
+    send: () => send(),
   });
 
   // Hands-free reads every reply aloud, whatever Speak replies says.
@@ -328,7 +328,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
         </p>
       )}
 
-      {listening.on && (
+      {listening.on && !handsFree.on && (
         <p className="meta shrink-0 px-11 pb-1.5" role="status" data-testid="listening-status">
           {listening.loading ? 'Getting ready to listen.' : 'Listening. Click the microphone or press Escape to stop.'}
         </p>
@@ -341,7 +341,9 @@ export function ChatPage({ paused }: { paused: boolean }) {
             : handsFree.typing
               ? 'Hands-free is waiting for you to send what you typed.'
               : handsFree.listening
-                ? 'Listening. Speak, then pause.'
+                ? listening.hearing
+                  ? 'Hearing you.'
+                  : 'Listening. Speak, then pause.'
                 : 'Hands-free: listening starts again after the reply.'}
         </p>
       )}
@@ -405,14 +407,14 @@ export function ChatPage({ paused }: { paused: boolean }) {
               <Icon name="microphone" />
             </button>
           )}
-          {(talked || handsFree.on) && !listening.on && (
+          {listenInApp && (talked || handsFree.on) && (handsFree.on || !listening.on) && (
             <button
               type="button"
               onClick={handsFree.toggle}
               aria-pressed={handsFree.on}
               disabled={paused && !handsFree.on}
               className={`btn h-11.5 px-4 ${handsFree.on ? 'btn-primary' : ''}`}
-              title={`Reads each reply aloud, then listens. What you say is sent ${COUNTDOWN_SECONDS} seconds after you pause.`}
+              title={`Reads each reply aloud, then listens on this Mac. What you say is sent ${COUNTDOWN_SECONDS} seconds after you pause.`}
             >
               Hands-free
             </button>
