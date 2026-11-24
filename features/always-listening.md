@@ -1,6 +1,6 @@
 # Always listening: a wake word, automatic sending, spoken confirmation
 
-Status: step 1 measured by machine on 24 Nov 2026, waiting for the owner's runs by ear and acceptance. Written 23 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md), [listening.md](listening.md) and [natural-voice.md](natural-voice.md), which are built. It changes rules those three set, so read the "Decisions this replaces" section before writing anything.
+Status: step 1 done and accepted by the owner on 24 Nov 2026; step 2 next. Written 23 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md), [listening.md](listening.md) and [natural-voice.md](natural-voice.md), which are built. It changes rules those three set, so read the "Decisions this replaces" section before writing anything.
 
 ## What the owner asked for
 
@@ -154,7 +154,11 @@ What the owner still has to run, by ear (`run.ts live <model> <minutes> [phrase]
 - **The extra spellings cost nothing measured:** with them, still no false wake in the hour of synthetic talk and still 2 of 60 near misses (2 of 57 across a room), the same two "Hey, assistance…". Real talk may hold "he is assistant…"; the owner's hour of talk will say.
 - Requests as base hears them ("add by multiple to my list" for "add buy milk") are worse than the phrase. In the product the request is read again by medium; the trial's `request` command measures that.
 
-Still to run: across the room, an hour of ordinary talk, an hour of television or a podcast, and the name.
+Not run: across the room, an hour of ordinary talk, an hour of television or a podcast. The name stays "Hey Assistant" until the owner renames it in Settings.
+
+### The owner's decision (24 Nov 2026)
+
+The owner chose to go ahead on these results without the remaining runs by ear. Accepted: Whisper base as the wake engine, no openWakeWord, the costs measured above and the limits in "What the owner still has to accept". The extra spellings the owner's "hey" is heard as count as the phrase. False wakes from real talk and television, and waking from across a room, remain unproven and go on the roadmap's "Not yet proven" list with the feature.
 
 ## Step 2: the core
 
