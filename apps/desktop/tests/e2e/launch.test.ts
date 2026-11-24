@@ -1822,10 +1822,17 @@ describe('voice', () => {
     });
 
     it('listens again only after the natural voice has finished', async () => {
+      // Set up here rather than left from earlier tests: hands-free reads
+      // replies whatever Speak replies says, it needs Listen in the app, and
+      // its button appears only once something has been sent in this chat.
       await goTo('Settings');
       await speakReplies().uncheck();
-      await goTo('Chat');
+      await page.getByTestId('voice-settings').getByRole('checkbox', { name: 'Speak replies', checked: false }).waitFor();
+      await listenSwitch().check();
+      await page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app', checked: true }).waitFor();
+      await ask('list todos');
       await chatToFront();
+      await handsFree().waitFor();
       clearSpoken();
       await forget();
       const before = await replies().count();

@@ -425,7 +425,7 @@ Costs: the Keychain treats each rebuild as a new app and asks for the login pass
 
 ### D-082 · The Claude engine ships beside the code archive, untouched
 18 Nov 2026 · M9 · In force
-As `Resources/claude-engine/claude`, byte for byte as published and still carrying Anthropic's signature. It is about 350 MB of the app's 1.1 GB; since 23 Nov 2026 the speech model is most of the rest (D-105).
+As `Resources/claude-engine/claude`, byte for byte as published and still carrying Anthropic's signature. It is about 350 MB of the app's 1.4 GB; since 23 Nov 2026 the speech model (about 520 MB, D-105) and the voice model (about 330 MB, D-107) are most of the rest.
 
 ### D-083 · Only the SQLite library sits outside the checksummed archive
 18 Nov 2026 · M9 · Replaced by D-105
