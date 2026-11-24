@@ -32,3 +32,6 @@ apps/desktop/resources/speech-model/
 
 # Recordings of your own voice stay out of the repository
 voice/
+
+# The voice model too (npm run speech:model)
+apps/desktop/resources/voice-model/

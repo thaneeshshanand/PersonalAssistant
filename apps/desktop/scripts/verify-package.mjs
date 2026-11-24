@@ -16,13 +16,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FuseState, FuseV1Options, getCurrentFuseWire } from '@electron/fuses';
-import { sha256Of } from './speech-model.mjs';
+import { MODELS, sha256Of } from './speech-model.mjs';
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), '..');
 const appName = 'Personal Assistant';
 const app = join(desktop, 'release', `mac-${process.arch}`, `${appName}.app`);
 const live = process.argv.includes('--live');
-const speechModel = JSON.parse(readFileSync(join(desktop, 'speech-model.json'), 'utf8'));
 const MICROPHONE_SENTENCE =
   'So you can talk to the assistant. The sound is turned into text on this Mac and is not kept or sent anywhere.';
 
@@ -121,27 +120,31 @@ await check('asks for the microphone with a true sentence', async () => {
   return { ok: plist.stdout.trim() === MICROPHONE_SENTENCE, detail: plist.stdout.trim() || plist.stderr.trim() };
 });
 
-await check('the speech model is exactly the pinned files', async () => {
-  const folder = join(resourcesOf(app), 'speech-model');
-  const found = [];
-  const walk = (dir, prefix) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) walk(join(dir, entry.name), `${prefix}${entry.name}/`);
-      else found.push(`${prefix}${entry.name}`);
+for (const model of MODELS) {
+  const manifest = JSON.parse(readFileSync(join(desktop, model.manifest), 'utf8'));
+  const label = model.folder === 'speech-model' ? 'the speech model' : 'the voice model';
+  await check(`${label} is exactly the pinned files`, async () => {
+    const folder = join(resourcesOf(app), model.folder);
+    const found = [];
+    const walk = (dir, prefix) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) walk(join(dir, entry.name), `${prefix}${entry.name}/`);
+        else found.push(`${prefix}${entry.name}`);
+      }
+    };
+    walk(folder, '');
+    const pinned = Object.keys(manifest.files).sort();
+    const wrong = [];
+    for (const [name, expected] of Object.entries(manifest.files)) {
+      const file = join(folder, name);
+      if (!existsSync(file) || (await sha256Of(file)) !== expected.sha256) wrong.push(name);
     }
-  };
-  walk(folder, '');
-  const pinned = Object.keys(speechModel.files).sort();
-  const wrong = [];
-  for (const [name, expected] of Object.entries(speechModel.files)) {
-    const file = join(folder, name);
-    if (!existsSync(file) || (await sha256Of(file)) !== expected.sha256) wrong.push(name);
-  }
-  return {
-    ok: found.sort().join() === pinned.join() && wrong.length === 0,
-    detail: `${found.length} files${wrong.length ? `; not matching: ${wrong.join(', ')}` : ''}`,
-  };
-});
+    return {
+      ok: found.sort().join() === pinned.join() && wrong.length === 0,
+      detail: `${found.length} files${wrong.length ? `; not matching: ${wrong.join(', ')}` : ''}`,
+    };
+  });
+}
 
 await check("bundled Claude engine still carries Anthropic's signature", async () => {
   const engine = join(resourcesOf(app), 'claude-engine', 'claude');
@@ -163,7 +166,7 @@ await check('nothing unexpected in the bundle', async () => {
     }
   };
   walk(join(resourcesOf(app), 'app.asar.unpacked'));
-  const expected = ['app.asar', 'app.asar.unpacked', 'claude-engine', 'font-licenses', 'icon.icns', 'speech-model'];
+  const expected = ['app.asar', 'app.asar.unpacked', 'claude-engine', 'font-licenses', 'icon.icns', 'speech-model', 'voice-model'];
   const plist = tool('plutil', ['-p', join(app, 'Contents', 'Info.plist')]).stdout;
   return {
     ok:

@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Fetches the speech model into resources/speech-model:  npm run speech:model
+// Fetches the speech model into resources/speech-model and the voice model
+// into resources/voice-model:  npm run speech:model
 //
-// The model is too large for git. It comes from the one address in
-// speech-model.json, redirects only within Hugging Face's own download hosts,
-// and every file must match its pinned SHA-256 before it is kept. A file that
-// is already there and matches is left alone. The app itself never downloads.
+// The models are too large for git. Each comes from the one address in its
+// manifest (speech-model.json, voice-model.json), redirects only within
+// Hugging Face's own download hosts, and every file must match its pinned
+// SHA-256 before it is kept. A file that is already there and matches is left
+// alone. The app itself never downloads.
 
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
@@ -13,8 +15,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), '..');
-const manifest = (await import(join(desktop, 'speech-model.json'), { with: { type: 'json' } })).default;
-const target = join(desktop, 'resources', 'speech-model');
+/** Each manifest and the folder its files go to. */
+export const MODELS = [
+  { manifest: 'speech-model.json', folder: 'speech-model' },
+  { manifest: 'voice-model.json', folder: 'voice-model' },
+];
 
 // Hugging Face answers a large file with a redirect to its own storage hosts.
 const DOWNLOAD_HOSTS = [/^huggingface\.co$/, /^cdn-lfs[\w-]*\.(huggingface\.co|hf\.co)$/, /^cas-bridge\.xethub\.hf\.co$/];
@@ -39,7 +44,7 @@ async function fetchChecked(url, hops = 0) {
   return response;
 }
 
-async function download(name, expected) {
+async function download(manifest, target, name, expected) {
   const file = join(target, name);
   if (existsSync(file) && statSync(file).size === expected.size && (await sha256Of(file)) === expected.sha256) {
     console.log(`ok    ${name}`);
@@ -72,6 +77,10 @@ async function download(name, expected) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  for (const [name, expected] of Object.entries(manifest.files)) await download(name, expected);
-  console.log(`The speech model is in ${target}`);
+  for (const model of MODELS) {
+    const manifest = (await import(join(desktop, model.manifest), { with: { type: 'json' } })).default;
+    const target = join(desktop, 'resources', model.folder);
+    for (const [name, expected] of Object.entries(manifest.files)) await download(manifest, target, name, expected);
+    console.log(`${manifest.name} is in ${target}`);
+  }
 }

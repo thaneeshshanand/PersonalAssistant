@@ -44,6 +44,9 @@ extraResources:
   # pinned hashes there, by package:verify and by the app before each use.
   - from: resources/speech-model
     to: speech-model
+  # The voice model, the same way (D-107).
+  - from: resources/voice-model
+    to: voice-model
 
 mac:
   target:

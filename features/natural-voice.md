@@ -76,6 +76,26 @@ Build nothing permanent until this passes. A throwaway page built like the liste
 
 Write what was measured into this file, then the decisions, then build.
 
+### What step 1 measured (23 Nov 2026, Apple M2 Pro, macOS 26.6, Electron 45.4.1)
+
+A throwaway hidden window, sandboxed, its own in-memory session, every permission refused, `onBeforeRequest` cancelling anything not under `app://speak/`, every file served with `LISTEN_CSP`. The sentence: "Your dentist appointment is on Thursday at half past three, so leave a little early." (15 words, 88 tokens, 5.3 seconds of speech), voice `af_heart`.
+
+1. **The library runs it.** `@huggingface/transformers` 4.3.2 loads `StyleTextToSpeech2Model` and `AutoTokenizer` from the app's own files with `env.allowRemoteModels = false`. `onnxruntime-web` directly was not needed. The library has no `q8f16` data type; that file was loaded by name.
+2. **The phonemizer fits the policy.** `phonemizer` 1.2.1 is eSpeak NG compiled to plain JavaScript (Emscripten's wasm2js), its data built in, so it needs not even `'wasm-unsafe-eval'`. It has no dependencies and no install scripts. Under `LISTEN_CSP` there was no refused script, no policy report and no request outside the page. Its XMLHttpRequest code is Emscripten's lazy-file loader, never reached. Phonemes for the sentence took 73 to 82 ms.
+3. **The model file.** Time to make the 5.3 seconds of speech, after the model was loaded:
+
+   | File | Size | WebAssembly | WebGPU |
+   |---|---|---|---|
+   | `model_quantized.onnx` | 92 MB | 10.3 s | 11.2 s, then 9.7 s |
+   | `model_q8f16.onnx` | 86 MB | 10.1 s | 87 s, and 50 seconds of noise: broken |
+   | `model_fp16.onnx` | 163 MB | 7.6 s | 0.95 s, then 0.48 s |
+
+   WebAssembly runs on one thread here (no cross-origin isolation), slower than speech, so it is out. Only `model_fp16.onnx` on WebGPU is fast enough. Loading it takes about 0.65 s. A cold start, loading the model and making a short first sentence ("Sure, I can do that."), took 1.6 s; once loaded, a sentence takes about half a second, and the next is made while one plays. The app grows by about 166 MB (the model and six voices).
+4. **Sound plays from the hidden window** with `autoplayPolicy: 'no-user-gesture-required'` and `backgroundThrottling: false`: the `AudioContext` ran, and 5.35 s of sound ended after 5.46 s. The page asked for two permission checks (`background-sync`, `media`, from the audio output); both were refused and sound played anyway, so every permission can stay refused.
+5. **Speeds.** The model's own speed input gives 6.7 s, 5.35 s, 4.7 s and 3.48 s at 0.8, 1, 1.25 and 1.5.
+
+`kokoro-js` 1.2.1 was read (its published `dist/kokoro.js`, and its source on GitHub): in a page it fetches each voice from `https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/<id>.bin` and keeps it in the Cache API, and it asks for `@huggingface/transformers` `^3.5.1`. Not used. The tokenizer is one character per token, wrapped in `$` (id 0); the style is row `min(max(tokens - 2, 0), 509)` of the voice's 510 by 256 floats; the output is `waveform`, 24000 samples a second.
+
 ## Step 2: the model, pinned and packaged
 
 - `apps/desktop/voice-model.json`: a second manifest in the shape of `speech-model.json`: the source at the pinned revision, and the size and SHA-256 of every file.
