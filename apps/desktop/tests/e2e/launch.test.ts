@@ -2057,6 +2057,14 @@ describe('voice', () => {
       }
     });
 
+    it('changes the wake phrase while listening only after a yes in the native dialog', async () => {
+      writeFileSync(confirmFile, 'no');
+      expect(await setSpeech({ wakePhrase: 'And The' })).toMatchObject({ ok: true, result: { wakePhrase: 'Hey Assistant' } });
+      writeFileSync(confirmFile, 'yes');
+      expect(await setSpeech({ wakePhrase: 'Hey Juniper' })).toMatchObject({ ok: true, result: { wakePhrase: 'Hey Juniper' } });
+      expect(await setSpeech({ wakePhrase: 'Hey Assistant' })).toMatchObject({ ok: true, result: { wakePhrase: 'Hey Assistant' } });
+    });
+
     it('stops on pause and starts again after it', async () => {
       await request('agent.setPaused', { paused: true });
       await expect.poll(async () => (await eventsSeen('host.voice.state')).at(-1)).toMatchObject({ state: 'off' });

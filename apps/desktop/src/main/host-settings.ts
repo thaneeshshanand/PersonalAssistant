@@ -88,6 +88,15 @@ export function createHostHandler(options: {
         }
         // Only a yes in the native dialog switches it on; a no leaves it off.
         if (!(await options.confirmAlwaysListen())) delete change.alwaysListen;
+      } else if (
+        change.wakePhrase !== undefined &&
+        change.wakePhrase !== before.wakePhrase &&
+        before.alwaysListen &&
+        change.alwaysListen !== false
+      ) {
+        // The phrase decides what heard in the background may leave the
+        // listening page, so while it is listening a new one asks too (D-112).
+        if (!(await options.confirmAlwaysListen())) delete change.wakePhrase;
       }
       // Only what was sent is written: the shape refuses anything else.
       try {
