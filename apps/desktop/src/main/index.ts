@@ -12,10 +12,13 @@ import {
   Tray,
   type Session,
 } from 'electron';
-import { applySavedAppearance, createHostHandler, openedAtLogin } from './host-settings';
+import { events, type HostSettings, type VoiceState } from '@assistant/protocol';
+import { applySavedAppearance, createHostHandler, openedAtLogin, readSettings } from './host-settings';
 import { EVENT_CHANNEL, forwardEvent, registerIpc } from './ipc';
 import { createListening, type Listening } from './listening';
 import { createSpeaking, type Speaking } from './speaking';
+import { savePreferences } from './preferences';
+import { VoiceSession } from './voice-session';
 import { installApplicationMenu } from './menu';
 import { showNotice } from './notifications';
 import { rendererEntryUrl } from './origin';
@@ -27,6 +30,7 @@ import { superviseCore, type CoreSupervisor } from './supervisor';
 import { TRAY_ICON_1X, TRAY_ICON_2X } from './tray-icon';
 import speechModel from '../../speech-model.json';
 import voiceModel from '../../voice-model.json';
+import wakeModel from '../../wake-model.json';
 
 const APP_NAME = 'PersonalAssistant';
 
@@ -36,6 +40,11 @@ let supervisor: CoreSupervisor | null = null;
 let uiSession: Session | null = null;
 let listening: Listening | null = null;
 let speaking: Speaking | null = null;
+let voice: VoiceSession | null = null;
+/** What the voice session listens for, from the saved settings. */
+let voiceSettings: { phrase: string; language: HostSettings['listenLanguage'] } | null = null;
+let voiceShown: VoiceState['state'] = 'off';
+let paused = false;
 let quitting = false;
 
 // `--self-test` checks a built app and quits; `--self-test=live` also asks the model one question.
@@ -95,6 +104,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {});
   app.on('before-quit', () => {
     quitting = true;
+    voice?.disable();
     listening?.close();
     speaking?.close();
     supervisor?.stop();
@@ -148,9 +158,10 @@ function start(): void {
       }),
     onEvent: (topic, payload) => {
       if (topic === 'agent.paused') {
-        const paused = (payload as { paused?: unknown }).paused === true;
-        refreshTrayMenu(paused);
+        paused = (payload as { paused?: unknown }).paused === true;
+        refreshTrayMenu();
         // Pausing stops listening and speaking too, whatever the window is doing.
+        voice?.setPaused(paused);
         if (paused) {
           listening?.stop();
           speaking?.stop();
@@ -158,8 +169,12 @@ function start(): void {
       }
       // Sent each time a core comes up, including after a restart.
       if (topic === 'core.ready') {
-        refreshTrayMenu((payload as { agent?: { paused?: unknown } }).agent?.paused === true);
+        paused = (payload as { agent?: { paused?: unknown } }).agent?.paused === true;
+        voice?.setPaused(paused);
+        refreshTrayMenu();
       }
+      // The voice session follows the turn it started, and its approvals (D-113).
+      if (voice) followForVoice(voice, topic, payload);
       forwardEvent(mainWindow, topic, payload);
     },
   });
@@ -171,15 +186,27 @@ function start(): void {
   listening = createListening({
     getChatWindow: () => mainWindow,
     toChat: (topic, payload) => forwardEvent(mainWindow, topic, payload),
+    toSession: (heard) => voice?.heard(heard),
+    toSessionState: (state) => {
+      if (state.problem !== null) console.error(`[main] Always listening stopped: ${state.problem}`);
+    },
     pageRoot: join(__dirname, '../listen'),
     // Shipped beside the code archive; when running from source, fetched by npm run speech:model.
     modelRoot: app.isPackaged
       ? join(process.resourcesPath, 'speech-model')
       : join(app.getAppPath(), 'resources', 'speech-model'),
     manifest: speechModel,
+    wakeModelRoot: app.isPackaged
+      ? join(process.resourcesPath, 'wake-model')
+      : join(app.getAppPath(), 'resources', 'wake-model'),
+    wakeManifest: wakeModel,
   });
   speaking = createSpeaking({
-    toChat: (topic, payload) => forwardEvent(mainWindow, topic, payload),
+    toChat: (topic, payload) => {
+      // The natural voice is heard by the microphone too: the session keeps it off meanwhile.
+      voice?.speaking('voice', payload.speaking);
+      forwardEvent(mainWindow, topic, payload);
+    },
     pageRoot: join(__dirname, '../speak'),
     // Shipped beside the code archive; when running from source, fetched by npm run speech:model.
     modelRoot: app.isPackaged
@@ -187,10 +214,18 @@ function start(): void {
       : (testVoiceModelDir() ?? join(app.getAppPath(), 'resources', 'voice-model')),
     manifest: voiceModel,
   });
+  voice = createVoiceSession();
   registerIpc(
     () => mainWindow,
     () => supervisor!.current(),
-    createHostHandler({ preferencesFile, listening, speaking }),
+    createHostHandler({
+      preferencesFile,
+      listening,
+      speaking,
+      confirmAlwaysListen,
+      onSpeechChanged: (settings) => followSettings(settings),
+      onPageSpeaking: (on) => voice?.speaking('page', on),
+    }),
   );
 
   if (selfTest) {
@@ -219,8 +254,114 @@ function start(): void {
 
   installApplicationMenu({ open: () => showWindow() });
   createTray();
+  const settings = readSettings(preferencesFile);
   // Started by macOS at login, the assistant waits in the menu bar until wanted.
+  // With always listening on, its chat is loaded but hidden, ready to take a request.
   if (!openedAtLogin()) showWindow();
+  else if (settings.alwaysListen && uiSession) openWindow(false);
+  followSettings(settings);
+
+  /** Stop listening, from the menu bar: always listening is switched off, as in Settings. */
+  stopListening = () => {
+    try {
+      savePreferences(preferencesFile, { alwaysListen: false });
+    } catch {
+      // Not saved: it still stops now, and asks again at the next start.
+    }
+    followSettings(readSettings(preferencesFile));
+  };
+}
+
+let stopListening: (() => void) | null = null;
+
+/** The voice session, reaching the rest of the app only through these actions (D-113). */
+function createVoiceSession(): VoiceSession {
+  return new VoiceSession({
+    listen: (mode) => {
+      if (!listening || !voiceSettings) return;
+      const { phrase, language } = voiceSettings;
+      void listening
+        .startForSession({ language, wake: mode === 'wake' ? { phrase } : null })
+        .catch((error: unknown) => console.error('[main] Always listening could not start:', error));
+    },
+    mute: () => listening?.stopForSession(),
+    release: () => listening?.close(),
+    beep: () => shell.beep(),
+    show: (state) => {
+      voiceShown = state.state;
+      refreshTrayMenu();
+      forwardEvent(mainWindow, 'host.voice.state', state);
+    },
+    // The chat section is chosen; the window is neither shown nor focused.
+    toChat: () => forwardEvent(mainWindow, 'host.navigate', { section: 'chat' }),
+    send: (text) => forwardEvent(mainWindow, 'host.listen.heard', { text, send: true }),
+    resolveSpoken: (id, decision) => {
+      void askCore('approvals.resolveSpoken', { id, decision }).catch(() => {});
+    },
+  });
+}
+
+/** Starts, restarts or stops the voice session to match the saved settings. */
+function followSettings(settings: HostSettings): void {
+  if (!voice) return;
+  const wanted = settings.alwaysListen ? { phrase: settings.wakePhrase, language: settings.listenLanguage } : null;
+  const changed =
+    wanted === null || voiceSettings === null || wanted.phrase !== voiceSettings.phrase || wanted.language !== voiceSettings.language;
+  if (!changed) return;
+  voice.disable();
+  voiceSettings = wanted;
+  if (wanted) {
+    voice.setPaused(paused);
+    voice.enable({ english: wanted.language === 'en' });
+  }
+  refreshTrayMenu();
+}
+
+/** The core events the voice session follows, checked again here. */
+function followForVoice(session: VoiceSession, topic: string, payload: unknown): void {
+  if (topic === 'chat.event') {
+    const event = events['chat.event'].safeParse(payload);
+    if (event.success && event.data.type === 'turn_finished') session.turnFinished();
+  } else if (topic === 'approval.requested') {
+    const request = events['approval.requested'].safeParse(payload);
+    if (request.success) session.approvalRequested(request.data);
+  } else if (topic === 'approval.resolved') {
+    const resolved = events['approval.resolved'].safeParse(payload);
+    if (resolved.success) session.approvalResolved(resolved.data.id);
+  }
+}
+
+/**
+ * Asks, in a native dialog the page cannot answer, before the microphone is
+ * kept open (D-112). Tests cannot click it, so a build run from source can
+ * read the answer from a file instead; an installed build always asks.
+ */
+async function confirmAlwaysListen(): Promise<boolean> {
+  const answerFile = app.isPackaged ? undefined : process.env['ASSISTANT_E2E_CONFIRM_FILE'];
+  if (answerFile !== undefined) {
+    try {
+      return readFileSync(answerFile, 'utf8').trim() === 'yes';
+    } catch {
+      return false;
+    }
+  }
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    message: 'Listen whenever the assistant is running?',
+    detail:
+      'The microphone stays open while the assistant runs, even with its window closed, and macOS shows its orange dot. ' +
+      'What it hears stays on this Mac, and only words after the wake phrase are used. ' +
+      'Any voice that says the wake phrase counts as yours: a recording, a call or a visitor could ask for a small change and confirm it aloud. ' +
+      'Anything bigger still needs a click.',
+    buttons: ['Keep Listening Off', 'Listen Always'],
+    defaultId: 0,
+    cancelId: 0,
+  };
+  const result =
+    mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()
+      ? await dialog.showMessageBox(mainWindow, options)
+      : await dialog.showMessageBox(options);
+  return result.response === 1;
 }
 
 /** Tests point the voice model at an empty folder to see the app manage without it. Source runs only. */
@@ -379,16 +520,25 @@ function createTray(): void {
   icon.setTemplateImage(true);
   tray = new Tray(icon);
   tray.setToolTip('Assistant');
-  refreshTrayMenu(false);
+  refreshTrayMenu();
 }
 
-/** Rebuilds the menu bar menu so the Pause item reflects the current state. */
-function refreshTrayMenu(paused: boolean): void {
+/** What the menu bar says while always listening is on: waiting for the phrase, or taking words now. */
+function listeningTitle(): string {
+  if (voiceShown === 'off') return '';
+  return voiceShown === 'waiting' || voiceShown === 'replying' || voiceShown === 'needs-click' ? 'listening' : 'awake';
+}
+
+/** Rebuilds the menu bar menu so the Pause and listening items reflect the current state. */
+function refreshTrayMenu(): void {
   if (!tray) return;
-  tray.setTitle(paused ? 'paused' : '');
+  tray.setTitle(paused ? 'paused' : listeningTitle());
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open Assistant', click: () => showWindow() },
+      ...(voiceSettings !== null
+        ? [{ label: 'Stop Listening', click: () => stopListening?.() } as Electron.MenuItemConstructorOptions]
+        : []),
       {
         label: 'Pause Assistant',
         type: 'checkbox',

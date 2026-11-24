@@ -35,3 +35,6 @@ voice/
 
 # The voice model too (npm run speech:model)
 apps/desktop/resources/voice-model/
+
+# And the wake model (npm run speech:model)
+apps/desktop/resources/wake-model/

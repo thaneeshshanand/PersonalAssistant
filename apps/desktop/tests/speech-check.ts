@@ -6,8 +6,10 @@
 // switches on Listen in the app, presses the microphone and compares what
 // lands in the message box with what was said. Then the natural voice (D-107)
 // reads a reply aloud; the sound it plays is copied out of the speaking
-// window, and the listening model must hear the same words in it. Throwaway
-// data; nothing real is touched. You will hear the reply once.
+// window, and the listening model must hear the same words in it. Last, with
+// always listening on (D-111), the real wake model must pass on only what
+// follows the wake phrase. Throwaway data; nothing real is touched. You will
+// hear the reply once.
 
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -178,6 +180,64 @@ async function hear(scratch: string, run: string, wav: string, sentences: string
   return !failed;
 }
 
+/** Always listening, with the real wake model: only the words after the phrase reach the chat. */
+async function wake(scratch: string): Promise<boolean> {
+  const wav = join(scratch, 'wake.wav');
+  const aiff = join(scratch, 'wake.aiff');
+  execFileSync('say', [
+    '-v',
+    'Samantha',
+    '-o',
+    aiff,
+    '[[slnc 1500]] The assistant said nothing. [[slnc 2500]] Hey Assistant, remind me to call Priya on Thursday. [[slnc 4000]]',
+  ]);
+  execFileSync('afconvert', ['-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', aiff, wav]);
+  const confirm = join(scratch, 'confirm.txt');
+  writeFileSync(confirm, 'yes');
+  const app = await electron.launch({
+    args: [appDir, '--use-mock-keychain', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`],
+    cwd: appDir,
+    env: { ...launchEnv(scratch, 'wake'), ASSISTANT_E2E_CONFIRM_FILE: confirm },
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.locator('[data-testid="core-status"][data-phase="running"]').waitFor({ timeout: 30_000 });
+    await page.evaluate(`(async () => {
+      globalThis.__heard = [];
+      window.assistant.onEvent((topic, payload) => { if (topic === 'host.listen.heard') globalThis.__heard.push(payload); });
+      await window.assistant.request('host.settings.setSpeech', { listenInApp: true });
+      await window.assistant.request('host.settings.setSpeech', { alwaysListen: true });
+    })()`);
+    // The window is hidden: always listening does not need it in front.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.isVisible())?.hide());
+    const started = Date.now();
+    let heard: Array<{ text: string; send: boolean }> = [];
+    while (Date.now() - started < 60_000) {
+      heard = (await page.evaluate('globalThis.__heard')) as typeof heard;
+      if (heard.length > 0) break;
+      await page.waitForTimeout(250);
+    }
+    const first = heard[0];
+    console.log(`heard in ${((Date.now() - started) / 1000).toFixed(1)} s: ${JSON.stringify(first ?? null)}`);
+    // Only the request, sent at once: nothing of the first sentence and nothing of the phrase.
+    const expected = words('remind me to call Priya on Thursday');
+    const got = words(first?.text ?? '');
+    const score = expected.filter((word) => got.includes(word)).length / expected.length;
+    const ok =
+      first !== undefined &&
+      first.send &&
+      !got.includes('hey') &&
+      !got.includes('assistant') &&
+      !got.includes('nothing') &&
+      score >= 0.85;
+    console.log(`${Math.round(score * 100)}% of the words were heard`);
+    if (!ok) console.log('expected only "remind me to call Priya on Thursday", sent at once');
+    return ok;
+  } finally {
+    await app.close();
+  }
+}
+
 async function main(): Promise<number> {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'assistant-speech-check-')));
   try {
@@ -194,7 +254,10 @@ async function main(): Promise<number> {
     console.log(`said: ${natural.said}\nfirst sound ${natural.firstSoundMs} ms after sending`);
     const spoken = await hear(scratch, 'natural', natural.wav, [natural.said]);
 
-    const ok = listened && spoken;
+    console.log('Always listening hears the wake phrase:');
+    const woke = await wake(scratch);
+
+    const ok = listened && spoken && woke;
     console.log(ok ? 'ok' : 'FAIL');
     return ok ? 0 : 1;
   } finally {

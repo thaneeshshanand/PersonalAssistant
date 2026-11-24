@@ -421,6 +421,31 @@ export const SpeakPageState = z
   .object({ seq: z.number().int().min(0), ...SpeakState.shape })
   .strict();
 
+/**
+ * What the voice session is doing (D-113). `approvalId` names the request
+ * being confirmed aloud, or the one that needs a click; `again` is the second
+ * time of asking.
+ */
+export const VoiceState = z
+  .object({
+    state: z.enum(['off', 'waiting', 'request', 'replying', 'follow-up', 'confirming', 'needs-click']),
+    approvalId: z.string().min(1).max(64).nullable(),
+    again: z.boolean(),
+  })
+  .strict();
+export type VoiceState = z.infer<typeof VoiceState>;
+
+/**
+ * The name that wakes the assistant: two to four words of letters, such as
+ * "Hey Assistant" (D-111). Kept plain, so that it can be compared with what
+ * the wake model hears.
+ */
+export const WakePhrase = z
+  .string()
+  .trim()
+  .max(60)
+  .regex(/^\p{L}[\p{L}']*(?: \p{L}[\p{L}']*){1,3}$/u);
+
 /** What the listening window can be doing, and what stopped it, if anything did. */
 export const ListenState = z.object({
   /** `hearing`: listening, and someone is speaking now. */
@@ -459,9 +484,19 @@ export const events = {
   }),
   'agent.paused': z.object({ paused: z.boolean() }),
   /** Sent by the host, not the core: show this screen (after a notification click). */
-  'host.navigate': z.object({ section: z.enum(['today', 'automations']) }),
-  /** Sent by the host: words heard by the listening window. Text only, never sound. */
-  'host.listen.heard': z.object({ text: z.string().min(1).max(MESSAGE_LIMIT) }).strict(),
+  'host.navigate': z.object({ section: z.enum(['today', 'automations', 'chat']) }),
+  /**
+   * Sent by the host: words heard by the listening window. Text only, never
+   * sound. `send` is true when the voice session heard a request (D-113): the
+   * chat sends it at once, marked spoken. Otherwise it goes into the box.
+   */
+  'host.listen.heard': z.object({ text: z.string().min(1).max(MESSAGE_LIMIT), send: z.boolean() }).strict(),
+  /**
+   * Sent by the host: what the voice session is doing (D-113). While
+   * `confirming`, the chat reads the waiting request's own title, which it has
+   * from `approval.requested`; while `needs-click`, one fixed sentence.
+   */
+  'host.voice.state': VoiceState,
   /** Sent by the host: listening started, stopped or could not go on. */
   'host.listen.state': ListenState,
   /** Sent by the host: the natural voice started or finished speaking, or its model failed. */
@@ -497,6 +532,12 @@ export const SpeechSettings = z.object({
   listenInApp: z.boolean(),
   /** The language spoken to the assistant. */
   listenLanguage: ListenLanguage,
+  /**
+   * Listen for the wake phrase whenever the app runs, window open or not
+   * (D-112). Off at first, and switched on only after a native dialog.
+   */
+  alwaysListen: z.boolean(),
+  wakePhrase: WakePhrase,
 });
 export type SpeechSettings = z.infer<typeof SpeechSettings>;
 
@@ -548,6 +589,12 @@ export const hostApi = {
   },
   /** Stops the voice model at once and drops whatever was waiting. */
   'host.speak.stop': { params: NoParams, result: SpeakState },
+  /**
+   * The chat says when it starts and stops reading aloud, with either voice,
+   * so the voice session keeps the microphone off meanwhile (D-113). Getting
+   * this wrong can only open the microphone early or late; it approves nothing.
+   */
+  'host.voice.speaking': { params: z.object({ speaking: z.boolean() }).strict(), result: z.null() },
 } satisfies Contract;
 
 export type HostApi = typeof hostApi;

@@ -42,6 +42,8 @@ let noticesFile: string;
 /** Lines the listening window will "hear" the next time it starts. */
 let listenFile: string;
 let speakFile: string;
+/** The answer the native "listen always" dialog gives: yes, or anything else for no. */
+let confirmFile: string;
 // A stand-in for Google's sign-in and Calendar services, and the file in which
 // the app notes the sign-in page it would have opened in the browser.
 let google: FakeGoogle;
@@ -76,6 +78,7 @@ beforeAll(async () => {
   noticesFile = join(userData, 'notices.jsonl');
   listenFile = join(userData, 'listen.txt');
   speakFile = join(userData, 'speak.jsonl');
+  confirmFile = join(userData, 'confirm.txt');
   browserFile = join(userData, 'browser-url.txt');
   google = await startFakeGoogle();
   providers = await startFakeProviders();
@@ -95,6 +98,7 @@ beforeAll(async () => {
       ASSISTANT_E2E_NOTICES_FILE: noticesFile,
       ASSISTANT_E2E_LISTEN_FILE: listenFile,
       ASSISTANT_E2E_SPEAK_FILE: speakFile,
+      ASSISTANT_E2E_CONFIRM_FILE: confirmFile,
       ASSISTANT_E2E_TICK_MS: '300',
       ASSISTANT_E2E_GOOGLE_URL: google.url,
       ASSISTANT_E2E_BROWSER_FILE: browserFile,
@@ -1989,6 +1993,90 @@ describe('voice', () => {
       rmSync(data, { recursive: true, force: true });
       rmSync(ownHome, { recursive: true, force: true });
     }
+  });
+  describe('always listening', () => {
+    type Event = [string, unknown];
+    /** Every event the page receives from here on, kept in the page for the test to read. */
+    const watchEvents = () =>
+      page.evaluate(() => {
+        const globals = globalThis as unknown as { __events: Event[]; assistant: { onEvent(l: (t: string, p: unknown) => void): void } };
+        globals.__events = [];
+        globals.assistant.onEvent((topic, payload) => globals.__events.push([topic, payload]));
+      });
+    const eventsSeen = (topic: string) =>
+      page.evaluate((name) => (globalThis as unknown as { __events: Event[] }).__events.filter(([t]) => t === name).map(([, p]) => p), topic);
+    const chatVisible = () =>
+      app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().some((window) => window.webContents.getURL().startsWith('app://assistant') && window.isVisible()),
+      );
+    const settings = async () => (await request('host.settings.get')) as { ok: boolean; result: { alwaysListen: boolean } };
+
+    beforeAll(async () => {
+      await stopListening().catch(() => undefined);
+      await watchEvents();
+    });
+
+    it('cannot be switched on without Listen in the app, or without a yes in the native dialog', async () => {
+      expect(await setSpeech({ listenInApp: false })).toMatchObject({ ok: true });
+      writeFileSync(confirmFile, 'yes');
+      expect(await setSpeech({ alwaysListen: true })).toMatchObject({ ok: false, error: { code: 'refused' } });
+      expect((await settings()).result.alwaysListen).toBe(false);
+
+      expect(await setSpeech({ listenInApp: true })).toMatchObject({ ok: true });
+      writeFileSync(confirmFile, 'no');
+      expect(await setSpeech({ alwaysListen: true })).toMatchObject({ ok: true, result: { alwaysListen: false } });
+      expect(listenWindow()).toBeUndefined();
+      // A wake phrase must be two to four plain words.
+      for (const wakePhrase of ['Assistant', 'Hey there my good assistant', 'Hey <b>you</b>', '']) {
+        expect(await setSpeech({ wakePhrase }), wakePhrase).toMatchObject({ ok: false, error: { code: 'invalid_params' } });
+      }
+    });
+
+    it('in wake mode passes on only what follows the phrase, chooses the chat and leaves the window hidden', async () => {
+      await goTo('Settings');
+      writeFileSync(confirmFile, 'yes');
+      expect(await setSpeech({ alwaysListen: true })).toMatchObject({ ok: true, result: { alwaysListen: true } });
+      await expect.poll(() => eventsSeen('host.voice.state')).toContainEqual({ state: 'waiting', approvalId: null, again: false });
+      await showChat(false);
+      try {
+        // Heard in the background, the window not in front: no phrase, nothing passed on.
+        hearNext('add todo buy milk', 'The assistant said add todo buy milk');
+        await page.waitForTimeout(600);
+        expect(await eventsSeen('host.listen.heard')).toEqual([]);
+        expect(await eventsSeen('host.navigate')).toEqual([]);
+
+        hearNext('Hey Assistant, add todo buy milk');
+        await expect.poll(() => eventsSeen('host.listen.heard')).toEqual([{ text: 'add todo buy milk', send: true }]);
+        expect(await eventsSeen('host.navigate')).toEqual([{ section: 'chat' }]);
+        expect(await chatVisible()).toBe(false);
+        // The microphone is off while the request is answered.
+        await expect.poll(async () => (await eventsSeen('host.voice.state')).at(-1)).toMatchObject({ state: 'replying' });
+      } finally {
+        await showChat(true);
+        await box().fill('');
+      }
+    });
+
+    it('stops on pause and starts again after it', async () => {
+      await request('agent.setPaused', { paused: true });
+      await expect.poll(async () => (await eventsSeen('host.voice.state')).at(-1)).toMatchObject({ state: 'off' });
+      await request('agent.setPaused', { paused: false });
+      await expect.poll(async () => (await eventsSeen('host.voice.state')).at(-1)).toMatchObject({ state: 'waiting' });
+    });
+
+    it('lets the microphone and the models go when switched off, with no dialog', async () => {
+      writeFileSync(confirmFile, 'no');
+      expect(await setSpeech({ alwaysListen: false })).toMatchObject({ ok: true, result: { alwaysListen: false } });
+      await expect.poll(async () => (await eventsSeen('host.voice.state')).at(-1)).toMatchObject({ state: 'off' });
+      await expect.poll(() => listenWindow()).toBeUndefined();
+      // Off again, listening is the chat's once more: only while the window is in front.
+      await showChat(false);
+      try {
+        expect(await request('host.listen.start')).toMatchObject({ ok: false, error: { code: 'refused' } });
+      } finally {
+        await showChat(true);
+      }
+    });
   });
 });
 

@@ -1,11 +1,17 @@
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import { Endpointer, loudness, type Stretch } from './endpoint';
+import { matchWake, restAfter } from './wake';
 
 /**
  * The listening window's page. It never shows anything. On "start" it opens
  * the microphone, cuts what it hears into stretches of speech, turns each into
  * text with the speech model on this Mac's graphics chip, and hands back the
  * text. Sound never leaves this page (D-102).
+ *
+ * In wake mode (D-111) each stretch is first read by the small wake model.
+ * Anything that does not begin with the wake phrase is dropped here and never
+ * leaves the page. When it does, the same sound is read again by the speech
+ * model and only what followed the phrase is handed back.
  */
 
 // The model and the runtime come only from the app's own files. Without these
@@ -19,6 +25,9 @@ const onnx = env.backends.onnx as { wasm?: { wasmPaths?: string } };
 if (onnx.wasm) onnx.wasm.wasmPaths = '/ort/';
 
 const MODEL = 'speech-model';
+const WAKE_MODEL = 'wake-model';
+/** Only the first words of a stretch matter for waking, and a small model can repeat one word for seconds. */
+const WAKE_TOKENS = 24;
 const SAMPLE_RATE = 16_000;
 const FRAME = 512;
 const FRAME_MS = (FRAME / SAMPLE_RATE) * 1000;
@@ -27,7 +36,51 @@ const MARGIN_FRAMES = 6;
 const MESSAGE_LIMIT = 8000;
 
 let model: Promise<AutomaticSpeechRecognitionPipeline> | null = null;
+let wakeModel: Promise<AutomaticSpeechRecognitionPipeline> | null = null;
 let capture: Capture | null = null;
+
+const loadWakeModel = (): Promise<AutomaticSpeechRecognitionPipeline> => {
+  wakeModel ??= pipeline('automatic-speech-recognition', WAKE_MODEL, {
+    device: 'webgpu',
+    dtype: { encoder_model: 'q4f16', decoder_model_merged: 'q4f16' },
+  }).catch((error: unknown) => {
+    wakeModel = null;
+    throw error;
+  });
+  return wakeModel;
+};
+
+const textOf = (output: unknown): string => {
+  const result = output as { text: string } | Array<{ text: string }>;
+  return (Array.isArray(result) ? result.map((part) => part.text).join(' ') : result.text).trim();
+};
+
+/** Turns one stretch of sound into what is handed back, or null for nothing. */
+type Reader = (audio: Float32Array) => Promise<{ text: string; woke: boolean } | null>;
+
+/** Today's listening: every stretch, read by the speech model. */
+function speechReader(asr: AutomaticSpeechRecognitionPipeline, language: string): Reader {
+  return async (audio) => {
+    const text = textOf(await asr(audio, { language, task: 'transcribe' }));
+    return text === '' ? null : { text, woke: false };
+  };
+}
+
+/** Wake mode: only what follows the wake phrase ever leaves the page. */
+function wakeReader(wake: AutomaticSpeechRecognitionPipeline, language: string, phrase: string): Reader {
+  return async (audio) => {
+    const first = textOf(await wake(audio, { language, task: 'transcribe', max_new_tokens: WAKE_TOKENS }));
+    const matched = matchWake(first, phrase);
+    if (!matched) return null;
+    if (matched.rest === '') return { text: '', woke: true };
+    // The request is read again by the better model; the phrase is taken off
+    // what it heard, or as many words as the wake model said it took.
+    const full = textOf(await (await loadModel())(audio, { language, task: 'transcribe' }));
+    const again = matchWake(full, phrase);
+    const rest = again ? again.rest : restAfter(full.split(/\s+/).filter(Boolean), matched.pieces);
+    return { text: rest, woke: true };
+  };
+}
 
 const loadModel = (): Promise<AutomaticSpeechRecognitionPipeline> => {
   model ??= pipeline('automatic-speech-recognition', MODEL, {
@@ -51,11 +104,10 @@ class Capture {
     private readonly stream: MediaStream,
     private readonly context: AudioContext,
     private readonly node: ScriptProcessorNode,
-    private readonly asr: AutomaticSpeechRecognitionPipeline,
-    private readonly language: string,
+    private readonly read: Reader,
   ) {}
 
-  static async open(asr: AutomaticSpeechRecognitionPipeline, language: string): Promise<Capture> {
+  static async open(read: Reader): Promise<Capture> {
     // Raw sound, as the model was measured with (D-103). Nothing is being
     // played while it listens, so there is no echo to cancel.
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -67,7 +119,7 @@ class Capture {
     // A script processor rather than an audio worklet: a worklet would need a
     // second script file and a wider content policy, for no gain at this size.
     const node = context.createScriptProcessor(FRAME, 1, 1);
-    const capture = new Capture(stream, context, node, asr, language);
+    const capture = new Capture(stream, context, node, read);
     node.onaudioprocess = (event) => capture.take(new Float32Array(event.inputBuffer.getChannelData(0)));
     source.connect(node);
     node.connect(context.destination);
@@ -110,9 +162,8 @@ class Capture {
     pieces.forEach((piece, index) => audio.set(piece, index * FRAME));
     this.queue = this.queue.then(async () => {
       try {
-        const output = await this.asr(audio, { language: this.language, task: 'transcribe' });
-        const text = (Array.isArray(output) ? output.map((part) => part.text).join(' ') : output.text).trim();
-        if (text !== '') window.listening.heard(text.slice(0, MESSAGE_LIMIT));
+        const heard = await this.read(audio);
+        if (heard) window.listening.heard(heard.text.slice(0, MESSAGE_LIMIT));
       } catch {
         // One stretch the model could not read is skipped; listening goes on.
       }
@@ -131,18 +182,22 @@ class Capture {
   }
 }
 
-async function start(language: string): Promise<void> {
+async function start(language: string, wake: { phrase: string } | null): Promise<void> {
   if (capture) return;
   window.listening.state({ state: 'loading', problem: null });
-  let asr: AutomaticSpeechRecognitionPipeline;
+  let read: Reader;
   try {
-    asr = await loadModel();
+    // In wake mode only the small model is loaded at first; the speech model
+    // loads for the first request and the sound waits for it.
+    read = wake
+      ? wakeReader(await loadWakeModel(), language, wake.phrase)
+      : speechReader(await loadModel(), language);
   } catch {
     window.listening.state({ state: 'off', problem: 'model' });
     return;
   }
   try {
-    capture = await Capture.open(asr, language);
+    capture = await Capture.open(read);
   } catch {
     window.listening.state({ state: 'off', problem: 'microphone' });
     return;
@@ -164,7 +219,7 @@ async function stop(): Promise<void> {
 
 window.listening.onCommand((command) => {
   if (command.kind === 'start') {
-    void (stopping ?? Promise.resolve()).then(() => start(command.language));
+    void (stopping ?? Promise.resolve()).then(() => start(command.language, command.wake));
   } else {
     void stop();
   }

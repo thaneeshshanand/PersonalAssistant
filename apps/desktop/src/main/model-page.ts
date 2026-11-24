@@ -68,6 +68,8 @@ export interface ModelPageOptions {
   modelRoot: string;
   manifest: ModelManifest;
   checkModel: () => Promise<boolean>;
+  /** Further models the same page may read, each under its own prefix and checked on its own (D-111). */
+  more?: Array<{ modelPrefix: string; modelRoot: string; manifest: ModelManifest; checkModel: () => Promise<boolean> }>;
 }
 
 /** The page's own session. Permissions are left to the caller, which must set all three handlers. */
@@ -80,11 +82,12 @@ export function modelPageSession(options: ModelPageOptions): Session {
     if (url.host !== options.host) return new Response('Not found', { status: 404 });
     const path = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
     let file: string | null;
-    if (path.startsWith(options.modelPrefix)) {
-      const name = path.slice(options.modelPrefix.length);
+    const models = [options, ...(options.more ?? [])];
+    const model = models.find((candidate) => path.startsWith(candidate.modelPrefix));
+    if (model) {
+      const name = path.slice(model.modelPrefix.length);
       // Only the files the manifest names, and only once all of them matched their hashes.
-      file =
-        Object.hasOwn(options.manifest.files, name) && (await options.checkModel()) ? join(options.modelRoot, name) : null;
+      file = Object.hasOwn(model.manifest.files, name) && (await model.checkModel()) ? join(model.modelRoot, name) : null;
     } else {
       file = within(options.pageRoot, path);
     }

@@ -122,7 +122,7 @@ await check('asks for the microphone with a true sentence', async () => {
 
 for (const model of MODELS) {
   const manifest = JSON.parse(readFileSync(join(desktop, model.manifest), 'utf8'));
-  const label = model.folder === 'speech-model' ? 'the speech model' : 'the voice model';
+  const label = { 'speech-model': 'the speech model', 'voice-model': 'the voice model', 'wake-model': 'the wake model' }[model.folder];
   await check(`${label} is exactly the pinned files`, async () => {
     const folder = join(resourcesOf(app), model.folder);
     const found = [];
@@ -166,7 +166,7 @@ await check('nothing unexpected in the bundle', async () => {
     }
   };
   walk(join(resourcesOf(app), 'app.asar.unpacked'));
-  const expected = ['app.asar', 'app.asar.unpacked', 'claude-engine', 'font-licenses', 'icon.icns', 'speech-model', 'voice-model'];
+  const expected = ['app.asar', 'app.asar.unpacked', 'claude-engine', 'font-licenses', 'icon.icns', 'speech-model', 'voice-model', 'wake-model'];
   const plist = tool('plutil', ['-p', join(app, 'Contents', 'Info.plist')]).stdout;
   return {
     ok:

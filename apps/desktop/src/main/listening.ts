@@ -8,7 +8,8 @@ import {
   type IpcMainEvent,
   type Session,
 } from 'electron';
-import { events, ListenState, RpcError, type ListenLanguage } from '@assistant/protocol';
+import { events, ListenState, MESSAGE_LIMIT, RpcError, type ListenLanguage } from '@assistant/protocol';
+import { matchWake } from '../listen/wake';
 import { modelCheck, modelPageSession, type ModelManifest } from './model-page';
 import { APP_SCHEME } from './origin';
 
@@ -22,6 +23,13 @@ import { APP_SCHEME } from './origin';
  * It does not exist until listening is first started with Listen in the app
  * switched on, and it is closed again when that is switched off or after a
  * while unused, which also frees the memory the speech model takes.
+ *
+ * Two things can own it. The chat, as before: listening only while the
+ * window is in front, and what is heard goes into the message box. Or the
+ * voice session, when always listening is on (D-112): it does not follow the
+ * window, and what is heard goes to the session in the main process, which
+ * decides what reaches the chat. In wake mode only what followed the wake
+ * phrase is taken from the page (D-111).
  */
 
 export const LISTEN_HOST = 'listen';
@@ -29,25 +37,50 @@ const LISTEN_ORIGIN = `${APP_SCHEME}://${LISTEN_HOST}`;
 const LISTEN_URL = `${LISTEN_ORIGIN}/index.html`;
 const LISTEN_PARTITION = 'assistant-listen';
 const MODEL_PREFIX = '/speech-model/';
+const WAKE_MODEL_PREFIX = '/wake-model/';
 const IDLE_CLOSE_MS = 10 * 60_000;
+const STAND_IN_POLL_MS = 100;
+
+/** What the voice session asks for: wake mode with its phrase, or every stretch. */
+export interface SessionListen {
+  language: ListenLanguage;
+  wake: { phrase: string } | null;
+}
+
+/** What the page hands back: text, and whether it followed the wake phrase. */
+export interface Heard {
+  text: string;
+  woke: boolean;
+}
 
 export interface Listening {
   start(language: ListenLanguage): Promise<ListenState>;
   stop(): ListenState;
   /** Closes the window and lets the model go. */
   close(): void;
+  /** Listening for the voice session (D-112), whether the window is in front or not. */
+  startForSession(mode: SessionListen): Promise<void>;
+  /** Stops the microphone for the session; the window and its models stay. */
+  stopForSession(): void;
 }
 
 export interface ListeningOptions {
   getChatWindow: () => BrowserWindow | null;
   /** Passes a host event to the chat window; it checks the shape again. */
   toChat: (topic: 'host.listen.heard' | 'host.listen.state', payload: unknown) => void;
+  /** What the session hears, already checked here. */
+  toSession: (heard: Heard) => void;
+  /** How listening is going while the session owns it. */
+  toSessionState: (state: ListenState) => void;
   pageRoot: string;
   modelRoot: string;
   manifest: ModelManifest;
+  wakeModelRoot: string;
+  wakeManifest: ModelManifest;
 }
 
 const OFF: ListenState = { state: 'off', problem: null };
+
 
 export function createListening(options: ListeningOptions): Listening {
   // Tests cannot speak, so a build run from source can be given lines to
@@ -59,15 +92,22 @@ export function createListening(options: ListeningOptions): Listening {
   let window: BrowserWindow | null = null;
   let loaded: Promise<void> | null = null;
   const checkModel = modelCheck(options.modelRoot, options.manifest);
+  const checkWakeModel = modelCheck(options.wakeModelRoot, options.wakeManifest);
   let current: ListenState = OFF;
   /** Text is taken only between a start and the page saying it has stopped. */
   let accepting = false;
   let idle: ReturnType<typeof setTimeout> | null = null;
   let watched: BrowserWindow | null = null;
+  /** Who listening is for: the chat (as before) or the voice session. */
+  let owner: 'chat' | 'session' | null = null;
+  /** In wake mode, the phrase; text that does not follow it is never taken. */
+  let wakePhrase: string | null = null;
+  let standInPoll: ReturnType<typeof setInterval> | null = null;
 
   const report = (next: ListenState): void => {
     current = next;
-    options.toChat('host.listen.state', next);
+    if (owner === 'session') options.toSessionState(next);
+    else options.toChat('host.listen.state', next);
   };
 
   const isListeningPage = (event: IpcMainEvent): boolean =>
@@ -78,16 +118,61 @@ export function createListening(options: ListeningOptions): Listening {
     event.senderFrame === window.webContents.mainFrame &&
     event.senderFrame.url === LISTEN_URL;
 
+  // Each message from the page is one string of message size, nothing else.
+  const isText = (text: unknown): text is string => typeof text === 'string' && text.length <= MESSAGE_LIMIT;
   const onHeard = (event: IpcMainEvent, text: unknown): void => {
-    if (!isListeningPage(event) || !accepting) return;
-    hear(text);
+    if (!isListeningPage(event) || !accepting || !isText(text)) return;
+    // In wake mode the page passes on only what followed the phrase, and ''
+    // for the phrase alone (D-111). In every other mode, empty text is nothing.
+    const wakeMode = owner === 'session' && wakePhrase !== null;
+    if (!wakeMode && text === '') return;
+    take({ text, woke: wakeMode });
   };
 
-  /** The one way text reaches the chat window: a string of message size, nothing else. */
+  /**
+   * Where heard text goes. For the chat: only plain text, into the message box.
+   * For the session: in wake mode only what followed the phrase, so nothing
+   * else heard in the background leaves this file.
+   */
+  const take = (heard: Heard): void => {
+    if (owner === 'session') {
+      if (wakePhrase !== null && !heard.woke) return;
+      if (wakePhrase === null && (heard.woke || heard.text === '')) return;
+      options.toSession(heard);
+      return;
+    }
+    if (owner === 'chat' && !heard.woke) hear(heard.text);
+  };
+
+  /** The one way text reaches the chat window from here: a string of message size, nothing else. */
   const hear = (text: unknown): void => {
-    const parsed = events['host.listen.heard'].safeParse({ text });
+    const parsed = events['host.listen.heard'].safeParse({ text, send: false });
     if (!parsed.success) return;
     options.toChat('host.listen.heard', parsed.data);
+  };
+
+  /** The stand-in, for the session: each line written to the file is heard as the page would hear it. */
+  const standInLine = (line: string): void => {
+    if (wakePhrase === null) {
+      take({ text: line, woke: false });
+      return;
+    }
+    const matched = matchWake(line, wakePhrase);
+    if (matched) take({ text: matched.rest, woke: true });
+  };
+  const readStandIn = (): string[] => {
+    if (standInFile === undefined) return [];
+    try {
+      const lines = readFileSync(standInFile, 'utf8').split('\n').filter((line) => line.trim() !== '');
+      if (lines.length > 0) writeFileSync(standInFile, '');
+      return lines;
+    } catch {
+      return [];
+    }
+  };
+  const stopStandInPoll = (): void => {
+    if (standInPoll) clearInterval(standInPoll);
+    standInPoll = null;
   };
 
   const onState = (event: IpcMainEvent, state: unknown): void => {
@@ -95,7 +180,9 @@ export function createListening(options: ListeningOptions): Listening {
     // Exactly the known fields, nothing extra.
     const parsed = ListenState.strict().safeParse(state);
     if (!parsed.success) return;
-    if (parsed.data.state === 'off') {
+    // For the session, only its own start and stop decide whether text is
+    // taken: the "off" that ends one mode can arrive after the next has begun.
+    if (parsed.data.state === 'off' && owner !== 'session') {
       accepting = false;
       unwatch();
       scheduleIdleClose();
@@ -116,6 +203,14 @@ export function createListening(options: ListeningOptions): Listening {
       modelRoot: options.modelRoot,
       manifest: options.manifest,
       checkModel,
+      more: [
+        {
+          modelPrefix: WAKE_MODEL_PREFIX,
+          modelRoot: options.wakeModelRoot,
+          manifest: options.wakeManifest,
+          checkModel: checkWakeModel,
+        },
+      ],
     });
     // The microphone, sound only, for this page's top frame in the listening
     // window. Every other permission, and every other asker, is refused.
@@ -196,6 +291,7 @@ export function createListening(options: ListeningOptions): Listening {
     loaded = null;
     accepting = false;
     unwatch();
+    stopStandInPoll();
     if (wasOn) report(OFF);
   }
 
@@ -221,7 +317,78 @@ export function createListening(options: ListeningOptions): Listening {
     idle = setTimeout(close, IDLE_CLOSE_MS);
   }
 
+  /** The model files and macOS's permission; throws when listening cannot go ahead. */
+  async function ready(wake: boolean): Promise<void> {
+    if (standInFile !== undefined) return;
+    if (!(await checkModel()) || (wake && !(await checkWakeModel()))) {
+      report({ state: 'off', problem: 'model' });
+      throw new RpcError(
+        'unavailable',
+        app.isPackaged
+          ? 'A speech model that came with the app is missing or damaged. Reinstall the app.'
+          : 'A speech model is missing or does not match its hashes. Run npm run speech:model.',
+      );
+    }
+    const fakeMicrophone = !app.isPackaged && app.commandLine.hasSwitch('use-fake-device-for-media-stream');
+    if (
+      !fakeMicrophone &&
+      process.platform === 'darwin' &&
+      systemPreferences.getMediaAccessStatus('microphone') !== 'granted'
+    ) {
+      const allowed = await systemPreferences.askForMediaAccess('microphone');
+      if (!allowed) {
+        report({ state: 'off', problem: 'microphone' });
+        throw new RpcError(
+          'refused',
+          'macOS has not allowed the assistant to use the microphone. Allow it in System Settings, Privacy & Security, Microphone.',
+        );
+      }
+    }
+  }
+
+  async function startForSession(mode: SessionListen): Promise<void> {
+    if (owner === 'chat' && current.state !== 'off') stop();
+    owner = 'session';
+    wakePhrase = mode.wake?.phrase ?? null;
+    if (idle) clearTimeout(idle);
+    idle = null;
+    if (current.state !== 'off' && accepting) {
+      // Already listening for the session: a change of mode starts over.
+      window?.webContents.send('listen:command', { kind: 'stop' });
+    }
+    await ready(mode.wake !== null);
+    await openWindow();
+    if (owner !== 'session' || !window || window.isDestroyed()) return;
+    accepting = true;
+    if (standInFile !== undefined) {
+      report({ state: 'listening', problem: null });
+      stopStandInPoll();
+      standInPoll = setInterval(() => {
+        if (owner !== 'session' || !accepting) return;
+        for (const line of readStandIn()) standInLine(line);
+      }, STAND_IN_POLL_MS);
+      return;
+    }
+    report({ state: 'loading', problem: null });
+    window.webContents.send('listen:command', { kind: 'start', language: mode.language, wake: mode.wake });
+  }
+
+  function stopForSession(): void {
+    if (owner !== 'session') return;
+    stopStandInPoll();
+    accepting = false;
+    if (current.state === 'off') return;
+    if (standInFile !== undefined || !window || window.isDestroyed()) {
+      report(OFF);
+      return;
+    }
+    window.webContents.send('listen:command', { kind: 'stop' });
+  }
+
   async function start(language: ListenLanguage): Promise<ListenState> {
+    if (owner === 'session') {
+      throw new RpcError('refused', 'Always listening is on; the assistant is already listening.');
+    }
     const chat = options.getChatWindow();
     if (!chat || chat.isDestroyed() || !chat.isVisible() || !chat.isFocused()) {
       throw new RpcError('refused', 'Listening starts only while the assistant window is in front.');
@@ -229,6 +396,8 @@ export function createListening(options: ListeningOptions): Listening {
     if (idle) clearTimeout(idle);
     idle = null;
     if (current.state !== 'off') return current;
+    owner = 'chat';
+    wakePhrase = null;
 
     if (standInFile === undefined) {
       if (!(await checkModel())) {
@@ -281,12 +450,13 @@ export function createListening(options: ListeningOptions): Listening {
     }
 
     report({ state: 'loading', problem: null });
-    window.webContents.send('listen:command', { kind: 'start', language });
+    window.webContents.send('listen:command', { kind: 'start', language, wake: null });
     return current;
   }
 
   function stop(): ListenState {
     unwatch();
+    if (owner === 'session') return current;
     if (current.state === 'off') return current;
     if (standInFile !== undefined || !window || window.isDestroyed()) {
       accepting = false;
@@ -305,8 +475,10 @@ export function createListening(options: ListeningOptions): Listening {
     idle = null;
     const closing = window;
     dropWindow();
+    owner = null;
+    wakePhrase = null;
     if (closing && !closing.isDestroyed()) closing.destroy();
   }
 
-  return { start, stop, close };
+  return { start, stop, close, startForSession, stopForSession };
 }

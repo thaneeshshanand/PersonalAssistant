@@ -1,0 +1,411 @@
+import type { VoiceState } from '@assistant/protocol';
+import type { Heard } from './listening';
+
+/**
+ * The voice session (D-113): what always listening does, from hearing the
+ * wake phrase to the follow-up after a reply. It lives in the main process
+ * because the chat page's timers cannot be trusted while its window is hidden.
+ *
+ * It owns the microphone. It is off while anything is being read aloud, so
+ * the app does not hear itself, and while the assistant is paused. It never
+ * approves anything itself: a spoken yes is only passed to the core, which
+ * refuses it for any request not marked for a spoken answer (D-109), and the
+ * words that count as yes or no are a fixed list matched here, never in a page.
+ *
+ * Everything outside it (the listening window, the chat, the menu bar, the
+ * core) is reached through the actions it is given, and time through the
+ * timers it is given, so all of it can be tested without Electron.
+ */
+
+/** After the phrase alone, or after a reply: how long the next words count without the phrase. */
+export const REQUEST_WINDOW_MS = 8_000;
+/** How long a spoken confirmation waits for its answer once it has been read out. */
+export const ANSWER_WINDOW_MS = 8_000;
+/** If the chat never says it has read the confirmation out, listen for the answer anyway after this. */
+export const READ_BACK_CAP_MS = 15_000;
+/** After a reply ends, how long to wait for the chat to start reading it aloud. */
+export const REPLY_START_GRACE_MS = 2_000;
+/** The microphone stays off at most this long for one stretch of reading aloud. */
+export const SPEAKING_CAP_MS = 120_000;
+/** A turn that never ends (refused, or lost) returns the session to waiting after this. */
+export const REPLY_CAP_MS = 6 * 60_000;
+/** Without a request for this long, the speech model is let go by reopening the listening window (D-113). */
+export const RELEASE_AFTER_MS = 10 * 60_000;
+
+const APPROVE = new Set(['yes', 'yes please', 'confirm', 'confirmed']);
+const DENY = new Set(['no', 'cancel', 'stop']);
+/** A request that is only one of these is dropped and never reaches the chat. */
+const NEVER_MIND = new Set(['cancel', 'never mind', 'nevermind']);
+
+/** Lower case, letters and single spaces only: "Yes, please." is "yes please". */
+function plain(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N} ]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The whole answer must be one of the fixed words; anything else is no answer (D-113). */
+export function answerOf(text: string): 'approve' | 'deny' | null {
+  const said = plain(text);
+  if (APPROVE.has(said)) return 'approve';
+  if (DENY.has(said)) return 'deny';
+  return null;
+}
+
+export function isNeverMind(text: string): boolean {
+  return NEVER_MIND.has(plain(text));
+}
+
+export interface VoiceSessionActions {
+  /** Listen in wake mode (only what follows the phrase) or to every stretch. */
+  listen(mode: 'wake' | 'speech'): void;
+  /** The microphone off; the listening window and its models stay. */
+  mute(): void;
+  /** Close the listening window, letting the speech model's memory go. */
+  release(): void;
+  beep(): void;
+  show(state: VoiceState): void;
+  /** Select the chat section, without showing or focusing the window. */
+  toChat(): void;
+  /** Hand a heard request to the chat, to be sent at once as spoken. */
+  send(text: string): void;
+  resolveSpoken(id: string, decision: 'approve' | 'deny'): void;
+}
+
+export interface Timers {
+  set(callback: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
+export const realTimers: Timers = {
+  set: (callback, ms) => setTimeout(callback, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+type State = VoiceState['state'];
+
+export class VoiceSession {
+  readonly #actions: VoiceSessionActions;
+  readonly #timers: Timers;
+  #enabled = false;
+  #paused = false;
+  #english = true;
+  #state: State = 'off';
+  #approvalId: string | null = null;
+  #again = false;
+  /** Confirming: the request is still being read out, so nothing is heard yet. */
+  #readingBack = false;
+  /** Replying: the turn has ended and the session waits for the reading aloud to end. */
+  #replyEnded = false;
+  #pageSpeaking = false;
+  #voiceSpeaking = false;
+  #mic: 'off' | 'wake' | 'speech' = 'off';
+  /** The speech model has been used since the listening window was last opened. */
+  #usedSpeech = false;
+  #timer: unknown = null;
+  #speakingCap: unknown = null;
+  #releaseTimer: unknown = null;
+
+  constructor(actions: VoiceSessionActions, timers: Timers = realTimers) {
+    this.#actions = actions;
+    this.#timers = timers;
+  }
+
+  get state(): State {
+    return this.#enabled && !this.#paused ? this.#state : 'off';
+  }
+
+  /** Always listening switched on, or the app started with it on. */
+  enable(options: { english: boolean }): void {
+    this.#english = options.english;
+    if (this.#enabled) return;
+    this.#enabled = true;
+    this.#go('waiting');
+  }
+
+  /** Always listening switched off, or Stop listening. */
+  disable(): void {
+    if (!this.#enabled) return;
+    this.#enabled = false;
+    this.#clearAll();
+    this.#state = 'off';
+    this.#approvalId = null;
+    this.#mic = 'off';
+    this.#actions.mute();
+    this.#actions.release();
+    this.#usedSpeech = false;
+    this.#publish();
+  }
+
+  setPaused(paused: boolean): void {
+    if (paused === this.#paused) return;
+    this.#paused = paused;
+    if (!this.#enabled) return;
+    if (paused) {
+      this.#clearAll();
+      this.#state = 'waiting';
+      this.#approvalId = null;
+      this.#applyMic();
+      this.#publish();
+    } else {
+      this.#go('waiting');
+    }
+  }
+
+  /** What the listening window heard, already checked by the listening module. */
+  heard(heard: Heard): void {
+    if (!this.#active()) return;
+    const text = heard.text.trim();
+    switch (this.#state) {
+      case 'waiting': {
+        if (!heard.woke) return;
+        if (text === '') {
+          this.#actions.beep();
+          this.#actions.toChat();
+          this.#go('request');
+          return;
+        }
+        this.#usedSpeech = true;
+        if (isNeverMind(text)) return;
+        this.#actions.toChat();
+        this.#request(text);
+        return;
+      }
+      case 'request':
+      case 'follow-up': {
+        if (text === '') return;
+        if (isNeverMind(text)) {
+          this.#go('waiting');
+          return;
+        }
+        this.#actions.toChat();
+        this.#request(text);
+        return;
+      }
+      case 'confirming': {
+        if (this.#readingBack || this.#approvalId === null || text === '') return;
+        const answer = answerOf(text);
+        if (answer !== null) {
+          this.#answer(answer);
+          return;
+        }
+        if (!this.#again) {
+          // Asked once more; a second answer that is not on the list is a no.
+          this.#again = true;
+          this.#startReadBack();
+          this.#applyMic();
+          this.#publish();
+          return;
+        }
+        this.#answer('deny');
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  /** The chat (`page`) or the natural voice (`voice`) started or stopped reading aloud. */
+  speaking(source: 'page' | 'voice', on: boolean): void {
+    const before = this.#speakingNow();
+    if (source === 'page') this.#pageSpeaking = on;
+    else this.#voiceSpeaking = on;
+    const now = this.#speakingNow();
+    if (now === before) return;
+    if (now) {
+      this.#clear('speakingCap');
+      this.#speakingCap = this.#timers.set(() => {
+        this.#speakingCap = null;
+        this.#pageSpeaking = false;
+        this.#voiceSpeaking = false;
+        this.#stoppedSpeaking();
+      }, SPEAKING_CAP_MS);
+      this.#applyMic();
+      return;
+    }
+    this.#clear('speakingCap');
+    this.#stoppedSpeaking();
+  }
+
+  /** A turn has ended: its reply is complete, failed or was stopped. */
+  turnFinished(): void {
+    if (!this.#active() || this.#state !== 'replying') return;
+    this.#replyEnded = true;
+    if (this.#speakingNow()) return;
+    // The chat may not have started reading the reply yet.
+    this.#setTimer(() => {
+      if (this.#state === 'replying' && !this.#speakingNow()) this.#go('follow-up');
+    }, REPLY_START_GRACE_MS);
+  }
+
+  /** The core asked for approval. Only a request made by a spoken turn is the session's business. */
+  approvalRequested(request: { id: string; spokenAnswer: boolean }): void {
+    if (!this.#active() || this.#state !== 'replying') return;
+    this.#approvalId = request.id;
+    this.#again = false;
+    // Confirmation words exist in English only, so elsewhere a confirmation is a click.
+    if (request.spokenAnswer && this.#english) {
+      this.#state = 'confirming';
+      this.#startReadBack();
+    } else {
+      // Only one fixed sentence is read for it; then it waits for a click.
+      this.#state = 'needs-click';
+      this.#clear('timer');
+      this.#setTimer(() => {
+        if (this.#state === 'needs-click') this.#toReplying();
+      }, READ_BACK_CAP_MS);
+    }
+    this.#applyMic();
+    this.#publish();
+  }
+
+  /** The request was answered some other way: clicked, expired or cancelled. */
+  approvalResolved(id: string): void {
+    if (this.#approvalId !== id) return;
+    if (this.#state === 'confirming' || this.#state === 'needs-click') this.#toReplying();
+    else this.#approvalId = null;
+  }
+
+  #request(text: string): void {
+    this.#usedSpeech = true;
+    this.#actions.send(text);
+    this.#toReplying();
+  }
+
+  #toReplying(): void {
+    this.#approvalId = null;
+    this.#again = false;
+    this.#readingBack = false;
+    this.#replyEnded = false;
+    this.#state = 'replying';
+    this.#clear('timer');
+    this.#setTimer(() => {
+      if (this.#state === 'replying') this.#go('waiting');
+    }, REPLY_CAP_MS);
+    this.#applyMic();
+    this.#publish();
+  }
+
+  #answer(decision: 'approve' | 'deny'): void {
+    const id = this.#approvalId;
+    if (id === null) return;
+    this.#actions.resolveSpoken(id, decision);
+    this.#toReplying();
+  }
+
+  #startReadBack(): void {
+    this.#readingBack = true;
+    this.#clear('timer');
+    // If the chat never says it read the request out, listen for the answer anyway.
+    this.#setTimer(() => this.#readBackDone(), READ_BACK_CAP_MS);
+  }
+
+  #readBackDone(): void {
+    if (this.#state !== 'confirming' || !this.#readingBack) return;
+    this.#readingBack = false;
+    this.#clear('timer');
+    // Silence is no answer, and no answer is a no.
+    this.#setTimer(() => {
+      if (this.#state === 'confirming' && !this.#readingBack) this.#answer('deny');
+    }, ANSWER_WINDOW_MS);
+    this.#applyMic();
+  }
+
+  #stoppedSpeaking(): void {
+    if (!this.#active()) {
+      this.#applyMic();
+      return;
+    }
+    if (this.#state === 'confirming' && this.#readingBack) {
+      this.#readBackDone();
+      return;
+    }
+    if (this.#state === 'needs-click') {
+      this.#toReplying();
+      return;
+    }
+    if (this.#state === 'replying' && this.#replyEnded) {
+      this.#go('follow-up');
+      return;
+    }
+    this.#applyMic();
+  }
+
+  #go(state: 'waiting' | 'request' | 'follow-up'): void {
+    this.#state = state;
+    this.#approvalId = null;
+    this.#again = false;
+    this.#readingBack = false;
+    this.#replyEnded = false;
+    this.#clear('timer');
+    if (state !== 'waiting') {
+      this.#clear('releaseTimer');
+      this.#setTimer(() => {
+        if (this.#state === state) this.#go('waiting');
+      }, REQUEST_WINDOW_MS);
+    } else if (this.#usedSpeech && this.#releaseTimer === null) {
+      this.#releaseTimer = this.#timers.set(() => {
+        this.#releaseTimer = null;
+        if (!this.#active() || this.#state !== 'waiting') return;
+        this.#usedSpeech = false;
+        this.#mic = 'off';
+        this.#actions.release();
+        this.#applyMic();
+      }, RELEASE_AFTER_MS);
+    }
+    this.#applyMic();
+    this.#publish();
+  }
+
+  #active(): boolean {
+    return this.#enabled && !this.#paused;
+  }
+
+  #speakingNow(): boolean {
+    return this.#pageSpeaking || this.#voiceSpeaking;
+  }
+
+  /** The microphone as the state wants it: off whenever anything is read aloud. */
+  #applyMic(): void {
+    let wanted: 'off' | 'wake' | 'speech' = 'off';
+    if (this.#active() && !this.#speakingNow()) {
+      if (this.#state === 'waiting') wanted = 'wake';
+      else if (this.#state === 'request' || this.#state === 'follow-up') wanted = 'speech';
+      else if (this.#state === 'confirming' && !this.#readingBack) wanted = 'speech';
+    }
+    if (wanted === this.#mic) return;
+    this.#mic = wanted;
+    if (wanted === 'off') this.#actions.mute();
+    else this.#actions.listen(wanted);
+  }
+
+  #publish(): void {
+    this.#actions.show({ state: this.state, approvalId: this.state === 'off' ? null : this.#approvalId, again: this.#again });
+  }
+
+  #setTimer(callback: () => void, ms: number): void {
+    this.#clear('timer');
+    this.#timer = this.#timers.set(() => {
+      this.#timer = null;
+      callback();
+    }, ms);
+  }
+
+  #clear(which: 'timer' | 'speakingCap' | 'releaseTimer'): void {
+    const handle = which === 'timer' ? this.#timer : which === 'speakingCap' ? this.#speakingCap : this.#releaseTimer;
+    if (handle !== null) this.#timers.clear(handle);
+    if (which === 'timer') this.#timer = null;
+    else if (which === 'speakingCap') this.#speakingCap = null;
+    else this.#releaseTimer = null;
+  }
+
+  #clearAll(): void {
+    this.#clear('timer');
+    this.#clear('speakingCap');
+    this.#clear('releaseTimer');
+    this.#readingBack = false;
+    this.#replyEnded = false;
+  }
+}

@@ -1,0 +1,312 @@
+import type { VoiceState } from '@assistant/protocol';
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  ANSWER_WINDOW_MS,
+  answerOf,
+  READ_BACK_CAP_MS,
+  RELEASE_AFTER_MS,
+  REPLY_START_GRACE_MS,
+  REQUEST_WINDOW_MS,
+  SPEAKING_CAP_MS,
+  VoiceSession,
+  type Timers,
+} from '../../src/main/voice-session';
+
+/** Timers the test moves by hand. */
+class Clock implements Timers {
+  now = 0;
+  #next = 0;
+  #pending = new Map<number, { at: number; callback: () => void }>();
+  set(callback: () => void, ms: number): unknown {
+    const id = (this.#next += 1);
+    this.#pending.set(id, { at: this.now + ms, callback });
+    return id;
+  }
+  clear(handle: unknown): void {
+    this.#pending.delete(handle as number);
+  }
+  advance(ms: number): void {
+    const until = this.now + ms;
+    for (;;) {
+      const due = [...this.#pending.entries()].filter(([, timer]) => timer.at <= until).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      this.#pending.delete(due[0]);
+      this.now = due[1].at;
+      due[1].callback();
+    }
+    this.now = until;
+  }
+}
+
+let clock: Clock;
+let log: string[];
+let states: VoiceState[];
+let session: VoiceSession;
+
+beforeEach(() => {
+  clock = new Clock();
+  log = [];
+  states = [];
+  session = new VoiceSession(
+    {
+      listen: (mode) => log.push(`listen:${mode}`),
+      mute: () => log.push('mute'),
+      release: () => log.push('release'),
+      beep: () => log.push('beep'),
+      show: (state) => states.push(state),
+      toChat: () => log.push('chat'),
+      send: (text) => log.push(`send:${text}`),
+      resolveSpoken: (id, decision) => log.push(`resolve:${id}:${decision}`),
+    },
+    clock,
+  );
+  session.enable({ english: true });
+});
+
+const last = (): VoiceState => states.at(-1)!;
+/** Hears a request after the phrase, which the session sends. */
+const ask = (text = 'add buy milk'): void => session.heard({ text, woke: true });
+/** The reply has been read aloud and the turn is over. */
+const replyRead = (): void => {
+  session.turnFinished();
+  session.speaking('page', true);
+  session.speaking('page', false);
+};
+
+describe('the voice session: waking', () => {
+  it('waits in wake mode once switched on', () => {
+    expect(log).toEqual(['listen:wake']);
+    expect(last()).toEqual({ state: 'waiting', approvalId: null, again: false });
+  });
+
+  it('sends what followed the phrase at once, and turns the microphone off for the reply', () => {
+    ask();
+    expect(log).toEqual(['listen:wake', 'chat', 'send:add buy milk', 'mute']);
+    expect(session.state).toBe('replying');
+  });
+
+  it('beeps on the phrase alone and takes the next words without it for 8 seconds', () => {
+    session.heard({ text: '', woke: true });
+    expect(log.slice(1)).toEqual(['beep', 'chat', 'listen:speech']);
+    expect(session.state).toBe('request');
+    session.heard({ text: 'what is on today', woke: false });
+    expect(log.slice(-2)).toEqual(['send:what is on today', 'mute']);
+  });
+
+  it('goes back to waiting for the phrase after 8 seconds of silence', () => {
+    session.heard({ text: '', woke: true });
+    clock.advance(REQUEST_WINDOW_MS);
+    expect(session.state).toBe('waiting');
+    expect(log.at(-1)).toBe('listen:wake');
+  });
+
+  it('never takes text in wake mode that did not follow the phrase', () => {
+    session.heard({ text: 'add buy milk', woke: false });
+    expect(log).toEqual(['listen:wake']);
+  });
+
+  it('drops a request that is only "never mind"', () => {
+    ask('Never mind.');
+    expect(log).toEqual(['listen:wake']);
+    session.heard({ text: '', woke: true });
+    session.heard({ text: 'cancel', woke: false });
+    expect(log.filter((entry) => entry.startsWith('send'))).toEqual([]);
+    expect(session.state).toBe('waiting');
+  });
+});
+
+describe('the voice session: replies and follow-ups', () => {
+  it('listens again only after the reply has been read, then takes a follow-up without the phrase', () => {
+    ask();
+    session.turnFinished();
+    session.speaking('page', true);
+    expect(log.at(-1)).toBe('mute');
+    session.speaking('page', false);
+    expect(session.state).toBe('follow-up');
+    expect(log.at(-1)).toBe('listen:speech');
+    session.heard({ text: 'and eggs', woke: false });
+    expect(log.slice(-2)).toEqual(['send:and eggs', 'mute']);
+  });
+
+  it('returns to the phrase 8 seconds after a reply with no follow-up', () => {
+    ask();
+    replyRead();
+    clock.advance(REQUEST_WINDOW_MS);
+    expect(session.state).toBe('waiting');
+  });
+
+  it('starts the follow-up when a reply is not read aloud at all', () => {
+    ask();
+    session.turnFinished();
+    clock.advance(REPLY_START_GRACE_MS);
+    expect(session.state).toBe('follow-up');
+  });
+
+  it('keeps the microphone off while anything is read aloud, by either voice', () => {
+    session.speaking('voice', true);
+    expect(log.at(-1)).toBe('mute');
+    session.speaking('page', true);
+    session.speaking('voice', false);
+    expect(log.at(-1)).toBe('mute');
+    session.speaking('page', false);
+    expect(log.at(-1)).toBe('listen:wake');
+  });
+
+  it('does not keep the microphone off for ever if the end of speaking is never heard', () => {
+    session.speaking('page', true);
+    clock.advance(SPEAKING_CAP_MS);
+    expect(log.at(-1)).toBe('listen:wake');
+  });
+});
+
+describe('the voice session: spoken confirmation', () => {
+  const confirm = (): void => {
+    ask();
+    session.approvalRequested({ id: 'request-1', spokenAnswer: true });
+  };
+  /** The chat reads the request out. */
+  const readOut = (): void => {
+    session.speaking('page', true);
+    session.speaking('page', false);
+  };
+
+  it('listens for the answer only once the request has been read out', () => {
+    confirm();
+    expect(last()).toEqual({ state: 'confirming', approvalId: 'request-1', again: false });
+    expect(log.at(-1)).toBe('mute');
+    readOut();
+    expect(log.at(-1)).toBe('listen:speech');
+  });
+
+  it('passes a yes to the core, and the reply follows', () => {
+    confirm();
+    readOut();
+    session.heard({ text: 'Yes.', woke: false });
+    expect(log.slice(-2)).toEqual(['resolve:request-1:approve', 'mute']);
+    expect(session.state).toBe('replying');
+  });
+
+  it('passes a no to the core', () => {
+    confirm();
+    readOut();
+    session.heard({ text: 'No', woke: false });
+    expect(log).toContain('resolve:request-1:deny');
+  });
+
+  it('asks once more after a stray sentence, and takes a second one as no', () => {
+    confirm();
+    readOut();
+    session.heard({ text: 'I think so, maybe', woke: false });
+    expect(last()).toMatchObject({ state: 'confirming', again: true });
+    expect(log.at(-1)).toBe('mute');
+    readOut();
+    session.heard({ text: 'Sure, go ahead', woke: false });
+    expect(log).toContain('resolve:request-1:deny');
+    expect(log).not.toContain('resolve:request-1:approve');
+  });
+
+  it('takes silence as no', () => {
+    confirm();
+    readOut();
+    clock.advance(ANSWER_WINDOW_MS);
+    expect(log).toContain('resolve:request-1:deny');
+  });
+
+  it('listens for the answer even if the chat never reads the request out', () => {
+    confirm();
+    clock.advance(READ_BACK_CAP_MS);
+    expect(log.at(-1)).toBe('listen:speech');
+  });
+
+  it('ignores what is heard while the request is still being read out', () => {
+    confirm();
+    session.heard({ text: 'yes', woke: false });
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+  });
+
+  it('never answers a request that needs a click, and listens to nothing while it waits', () => {
+    ask();
+    session.approvalRequested({ id: 'request-2', spokenAnswer: false });
+    expect(last()).toEqual({ state: 'needs-click', approvalId: 'request-2', again: false });
+    readOut();
+    session.heard({ text: 'yes', woke: false });
+    session.heard({ text: 'yes', woke: true });
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+    expect(session.state).toBe('replying');
+    expect(log.at(-1)).toBe('mute');
+  });
+
+  it('treats a spoken confirmation as needing a click in a language without confirmation words', () => {
+    session.disable();
+    session.enable({ english: false });
+    ask();
+    session.approvalRequested({ id: 'request-3', spokenAnswer: true });
+    expect(session.state).toBe('needs-click');
+  });
+
+  it('stops confirming when the request is answered with a click', () => {
+    confirm();
+    session.approvalResolved('request-1');
+    expect(session.state).toBe('replying');
+    readOut();
+    session.heard({ text: 'yes', woke: false });
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+  });
+
+  it('is not the session\'s business when a typed message asks for approval', () => {
+    session.approvalRequested({ id: 'typed', spokenAnswer: false });
+    expect(session.state).toBe('waiting');
+  });
+
+  it('accepts only the fixed words as an answer', () => {
+    for (const yes of ['yes', 'Yes.', 'Yes, please.', 'confirm', 'Confirmed!']) expect(answerOf(yes), yes).toBe('approve');
+    for (const no of ['no', 'No.', 'cancel', 'Stop.']) expect(answerOf(no), no).toBe('deny');
+    for (const neither of ['yeah', 'sure', 'yes no', 'yes, and delete the others', 'okay', '', 'not yes']) {
+      expect(answerOf(neither), neither).toBeNull();
+    }
+  });
+});
+
+describe('the voice session: pause, switching off and memory', () => {
+  it('stops at once on pause and waits again after', () => {
+    ask();
+    session.setPaused(true);
+    expect(session.state).toBe('off');
+    session.heard({ text: '', woke: true });
+    expect(log.filter((entry) => entry === 'beep')).toEqual([]);
+    session.setPaused(false);
+    expect(session.state).toBe('waiting');
+    expect(log.at(-1)).toBe('listen:wake');
+  });
+
+  it('does not answer a confirmation that was waiting when paused', () => {
+    ask();
+    session.approvalRequested({ id: 'request-1', spokenAnswer: true });
+    session.setPaused(true);
+    clock.advance(READ_BACK_CAP_MS + ANSWER_WINDOW_MS);
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+  });
+
+  it('lets the microphone and the models go when switched off', () => {
+    session.disable();
+    expect(log.slice(-2)).toEqual(['mute', 'release']);
+    expect(last().state).toBe('off');
+    session.heard({ text: 'add milk', woke: true });
+    expect(log.filter((entry) => entry.startsWith('send'))).toEqual([]);
+  });
+
+  it('lets the speech model go after 10 minutes without a request, and listens on', () => {
+    ask();
+    replyRead();
+    clock.advance(REQUEST_WINDOW_MS);
+    log.length = 0;
+    clock.advance(RELEASE_AFTER_MS);
+    expect(log).toEqual(['release', 'listen:wake']);
+  });
+
+  it('does not reopen the listening window when the speech model was never used', () => {
+    log.length = 0;
+    clock.advance(RELEASE_AFTER_MS * 2);
+    expect(log).toEqual([]);
+  });
+});

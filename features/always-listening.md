@@ -1,6 +1,6 @@
 # Always listening: a wake word, automatic sending, spoken confirmation
 
-Status: step 1 done and accepted by the owner on 24 Nov 2026; step 2 (the core) built 24 Nov 2026; step 3 next. Written 23 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md), [listening.md](listening.md) and [natural-voice.md](natural-voice.md), which are built. It changes rules those three set, so read the "Decisions this replaces" section before writing anything.
+Status: step 1 done and accepted by the owner on 24 Nov 2026; step 2 (the core) and step 3 (the main process and the listening page) built 24 Nov 2026; step 4 next. Written 23 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md), [listening.md](listening.md) and [natural-voice.md](natural-voice.md), which are built. It changes rules those three set, so read the "Decisions this replaces" section before writing anything.
 
 ## What the owner asked for
 

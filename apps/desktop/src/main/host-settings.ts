@@ -14,7 +14,10 @@ export function applySavedAppearance(preferencesFile: string): void {
   nativeTheme.themeSource = loadAppearance(preferencesFile);
 }
 
-function readSettings(preferencesFile: string): HostSettings {
+/** The wake phrase until it is renamed in Settings (D-111). */
+export const DEFAULT_WAKE_PHRASE = 'Hey Assistant';
+
+export function readSettings(preferencesFile: string): HostSettings {
   const saved = loadPreferences(preferencesFile);
   return {
     packaged: app.isPackaged,
@@ -28,8 +31,12 @@ function readSettings(preferencesFile: string): HostSettings {
     speechRate: saved.speechRate ?? 1,
     listenInApp: saved.listenInApp ?? false,
     listenLanguage: saved.listenLanguage ?? 'en',
+    // Never on without Listen in the app, whatever the file says.
+    alwaysListen: (saved.alwaysListen ?? false) && (saved.listenInApp ?? false),
+    wakePhrase: saved.wakePhrase ?? DEFAULT_WAKE_PHRASE,
   };
 }
+
 
 /**
  * Settings that belong to the application rather than the core. Like the
@@ -39,6 +46,15 @@ export function createHostHandler(options: {
   preferencesFile: string;
   listening: Listening;
   speaking: Speaking;
+  /**
+   * The native dialog that must say yes before always listening is switched
+   * on (D-112). Shown by the main process, so a page cannot answer it.
+   */
+  confirmAlwaysListen: () => Promise<boolean>;
+  /** Told of every change to the speech settings, so the voice session can follow. */
+  onSpeechChanged: (settings: HostSettings) => void;
+  /** The chat window says when it starts and stops reading aloud. */
+  onPageSpeaking: (speaking: boolean) => void;
 }): RpcHandler {
   const read = (): HostSettings => readSettings(options.preferencesFile);
   return createDispatcher(hostApi, {
@@ -61,7 +77,18 @@ export function createHostHandler(options: {
       nativeTheme.themeSource = appearance;
       return read();
     },
-    'host.settings.setSpeech': (change) => {
+    'host.settings.setSpeech': async (requested) => {
+      const before = read();
+      const change = { ...requested };
+      // Listening off takes always listening with it.
+      if (change.listenInApp === false) change.alwaysListen = false;
+      if (change.alwaysListen === true && !before.alwaysListen) {
+        if (!(change.listenInApp ?? before.listenInApp)) {
+          throw new RpcError('refused', 'Switch on Listen in the app first.');
+        }
+        // Only a yes in the native dialog switches it on; a no leaves it off.
+        if (!(await options.confirmAlwaysListen())) delete change.alwaysListen;
+      }
       // Only what was sent is written: the shape refuses anything else.
       try {
         savePreferences(options.preferencesFile, change);
@@ -73,7 +100,12 @@ export function createHostHandler(options: {
       if (!now.listenInApp) options.listening.close();
       // Likewise the speaking window, once the Mac voices are chosen.
       if (now.speaker !== 'model') options.speaking.close();
+      options.onSpeechChanged(now);
       return now;
+    },
+    'host.voice.speaking': ({ speaking }) => {
+      options.onPageSpeaking(speaking);
+      return null;
     },
     'host.listen.start': () => {
       const { listenInApp, listenLanguage } = read();

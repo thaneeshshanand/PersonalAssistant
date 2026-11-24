@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Fetches the speech model into resources/speech-model and the voice model
-// into resources/voice-model:  npm run speech:model
+// Fetches the speech model into resources/speech-model, the voice model into
+// resources/voice-model and the wake model into resources/wake-model:
+//   npm run speech:model
 //
 // The models are too large for git. Each comes from the one address in its
-// manifest (speech-model.json, voice-model.json), redirects only within
+// manifest (speech-model.json, voice-model.json, wake-model.json), redirects only within
 // Hugging Face's own download hosts, and every file must match its pinned
 // SHA-256 before it is kept. A file that is already there and matches is left
 // alone. The app itself never downloads.
@@ -19,6 +20,7 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const MODELS = [
   { manifest: 'speech-model.json', folder: 'speech-model' },
   { manifest: 'voice-model.json', folder: 'voice-model' },
+  { manifest: 'wake-model.json', folder: 'wake-model' },
 ];
 
 // Hugging Face answers a large file with a redirect to its own storage hosts.

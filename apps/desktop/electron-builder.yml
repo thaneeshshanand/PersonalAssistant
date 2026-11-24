@@ -47,6 +47,9 @@ extraResources:
   # The voice model, the same way (D-107).
   - from: resources/voice-model
     to: voice-model
+  # The wake model, the same way (D-111).
+  - from: resources/wake-model
+    to: wake-model
 
 mac:
   target:
