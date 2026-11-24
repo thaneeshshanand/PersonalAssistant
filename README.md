@@ -10,6 +10,7 @@ The documents:
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is not yet proven, not built, or on hold
 - [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md): connecting Google Calendar
 - [docs/PLAN.md](docs/PLAN.md): the original plan, kept as it was written
+- [features/](features): the brief each later feature was built from ([voice](features/voice.md), [listening](features/listening.md)), kept as written with a status line
 - [CLAUDE.md](CLAUDE.md): the rules for working in this repository
 
 ## Status
@@ -59,11 +60,12 @@ npm run speech:model # fetch the speech model (once, about 520 MB) and check it 
 npm run speech:check # play a recording to the built app's listening window and check the words (local only)
 ```
 
-Every push to the main branch runs the type check, the unit tests, the headless core check and an audit of what ships, on GitHub ([.github/workflows/checks.yml](.github/workflows/checks.yml)). The app tests need a Mac and a screen, so they are run here before each commit.
+Every push to the main branch runs the type check, the unit tests, the headless core check and an audit of what ships, on GitHub ([.github/workflows/checks.yml](.github/workflows/checks.yml)). The app tests need a Mac and a screen, so they are run here before each commit. Leave the Mac alone while they run, about a minute: hands-free ends when the app's window is no longer in front, so using another app makes those tests fail.
 
 ## Installing the app
 
 ```bash
+npm run speech:model   # once; the app carries the speech model
 npm run package
 ```
 
@@ -74,9 +76,10 @@ Things to know about this build:
 - **It is signed for this Mac only** ("ad hoc"), because no Developer ID certificate is installed. It runs here, but another Mac would refuse it. To sign it properly, install a Developer ID certificate and remove the `identity` line in `apps/desktop/electron-builder.yml`.
 - **macOS may ask for your login password after each rebuild**, to let the new build read the Keychain item that protects its secrets. That is a consequence of ad hoc signing: every build looks like a different app to the Keychain. Choose "Always Allow".
 - **Start at login** is a switch in Settings, in the installed app only.
-- The app is about 610 MB, of which 355 MB is the Claude engine it carries.
+- The app is about 1.1 GB, of which about 350 MB is the Claude engine it carries and about 520 MB the speech model.
+- **macOS asks for the microphone** the first time you start listening, under the app's own name. Nothing is heard unless Listen in the app is switched on.
 
-`npm run package:verify` checks the result: the switches fixed into the binary, the signatures, what is in the bundle, and that the app refuses debugger and sandbox switches, cannot be run as plain Node.js, ignores `NODE_OPTIONS` and the switches meant for tests, and will not start from a copy whose code was altered. It works by running the app's own `--self-test`, always against a throwaway data folder and a stand-in keychain, so it never touches real data.
+`npm run package:verify` checks the result: the switches fixed into the binary, the signatures, that the entitlements are exactly the three expected, what is in the bundle, the speech model against its pinned hashes, and that the app refuses debugger and sandbox switches, cannot be run as plain Node.js, ignores `NODE_OPTIONS` and the switches meant for tests, and will not start from a copy whose code was altered. It works by running the app's own `--self-test`, always against a throwaway data folder and a stand-in keychain, so it never touches real data.
 
 ## Layout
 
@@ -85,6 +88,7 @@ packages/protocol   request, response and event schemas; RPC plumbing
 packages/core       headless core; must never import Electron
 apps/desktop        Electron shell: main process, preload bridge, React UI
 docs/               architecture, security, decisions, roadmap, the original plan
+features/           the brief each later feature was built from
 CLAUDE.md           rules for working here, read by Claude Code at the start of every session
 ```
 
@@ -94,7 +98,9 @@ CLAUDE.md           rules for working here, read by Claude Code at the start of 
 |---|---|
 | Database (SQLCipher-encrypted) | `~/Library/Application Support/PersonalAssistant/core/assistant.db` |
 | Secrets (ciphertext; key held in the login Keychain) | `~/Library/Application Support/PersonalAssistant/secrets.enc.json` |
+| The chosen look and the voice settings | `~/Library/Application Support/PersonalAssistant/preferences.json` |
 | Development runs | `~/Library/Application Support/PersonalAssistant-dev/` |
+| The speech model (not personal data) | inside the installed app; from source, `apps/desktop/resources/speech-model`, which is not in git |
 
 Nothing in those directories is ever readable by the agent, and none of it belongs in this repository.
 
@@ -115,5 +121,6 @@ It also understands `write file notes/a.md some text`, `replace file notes/a.md 
 - It reaches one workspace folder and whatever else you share through the macOS folder dialog, and nothing beyond.
 - It cannot change its own permissions, approve its own requests, schedule its own work or read a secret.
 - Everything it does is written to a log that shows tampering, and its data is encrypted on disk.
+- Only a hidden listening window can hear the microphone, and only once you switch listening on. Speech becomes text on this Mac, and a spoken word never answers an approval.
 
 The full list of guarantees, who they hold against and where they stop is in [docs/SECURITY.md](docs/SECURITY.md).

@@ -403,7 +403,7 @@ Memory refuses text that mentions passwords, keys, tokens, PINs and the like. It
 
 ### D-105 · Only the SQLite library and the speech model sit outside the checksummed archive
 23 Nov 2026 · In force
-Replaces D-083. A native library has to be a real file, so the SQLite driver's binary stays outside the archive as before. The speech model (about 517 MB) sits beside the archive as `Resources/speech-model`: it is data, read in pieces by the listening window, and inside the archive it would make the archive's checksum slow to check. It is guarded by its own hashes instead. `npm run speech:model` keeps a file only if it matches, `npm run package:verify` checks the shipped files and that there are no others, and the main process checks every file against its hash once per run before serving any of it. The speech runtime (a WebAssembly file and its loader) is inside the archive. Everything else bundled is still a development dependency, and Electron is still fixed to an exact version.
+Replaces D-083. A native library has to be a real file, so the SQLite driver's binary stays outside the archive as before. The speech model (about 520 MB) sits beside the archive as `Resources/speech-model`: it is data, read in pieces by the listening window, and inside the archive it would make the archive's checksum slow to check. It is guarded by its own hashes instead. `npm run speech:model` keeps a file only if it matches, `npm run package:verify` checks the shipped files and that there are no others, and the main process checks every file against its hash once per run before serving any of it. The speech runtime (a WebAssembly file and its loader) is inside the archive. Everything else bundled is still a development dependency, and Electron is still fixed to an exact version.
 
 ### D-078 · The window is treated as hostile
 18 Nov 2026 · M0, M9 · Replaced by D-102 (the chat window is unchanged; a second window was added)
@@ -425,7 +425,7 @@ Costs: the Keychain treats each rebuild as a new app and asks for the login pass
 
 ### D-082 · The Claude engine ships beside the code archive, untouched
 18 Nov 2026 · M9 · In force
-As `Resources/claude-engine/claude`, byte for byte as published and still carrying Anthropic's signature. It is 355 MB of the app's 610 MB.
+As `Resources/claude-engine/claude`, byte for byte as published and still carrying Anthropic's signature. It is about 350 MB of the app's 1.1 GB; since 23 Nov 2026 the speech model is most of the rest (D-105).
 
 ### D-083 · Only the SQLite library sits outside the checksummed archive
 18 Nov 2026 · M9 · Replaced by D-105
@@ -454,7 +454,7 @@ Costs: what is read aloud can be heard by anyone nearby. Where Dictation handles
 
 ### D-099 · Voice settings are app settings
 20 Nov 2026 · In force
-Speak replies (off at first), the voice and the speed are the app's own settings (D-079), under Settings, Voice. They travel over the host-only list as `host.settings.setSpeech`, which takes only those three, each checked, and the agent can reach none of it. They are kept in `preferences.json` beside the chosen look. A change now merges into that file instead of rewriting it, and only settings that have been chosen are written. A setting in the file that cannot be understood counts as never chosen, and the others still count. A voice that is no longer on the Mac falls back to the system's default voice, without an error.
+Speak replies (off at first), the voice and the speed are the app's own settings (D-079), under Settings, Voice. They travel over the host-only list as `host.settings.setSpeech`, which takes only those three, each checked, and the agent can reach none of it. Since 23 Nov 2026 the same request also carries Listen in the app (off at first) and the language you speak (D-102), checked and kept the same way. They are kept in `preferences.json` beside the chosen look. A change now merges into that file instead of rewriting it, and only settings that have been chosen are written. A setting in the file that cannot be understood counts as never chosen, and the others still count. A voice that is no longer on the Mac falls back to the system's default voice, without an error.
 
 ### D-100 · The app may start Dictation, but never holds the microphone
 20 Nov 2026 · Replaced by D-106
@@ -499,6 +499,7 @@ Costs: about 2 GB of memory while the listening window is open, and a few second
 `@huggingface/transformers` 4.3.2, fixed exactly, Apache-2.0, as a development dependency: it is bundled into the listening page at build time. It brings `onnxruntime-web` (MIT), which it fixes to the pre-release `1.31.0-dev.20260914-8d85527a0`; that runtime's WebAssembly file ships inside the archive. It also installs `onnxruntime-node` and `sharp`, with their native parts, for development only; neither is bundled or shipped. Left alone, the library fetches its runtime from a CDN and keeps copies in browser storage. Both are switched off, and the two runtime files are copied into the page's own folder.
 The model is fetched only by `npm run speech:model`, from the one address in `apps/desktop/speech-model.json` (`huggingface.co/onnx-community/whisper-medium-ONNX` at revision `d3978248a6b5de6df7ec29ddfbde3993845fa806`). Redirects are followed only to Hugging Face's own download hosts, and a file is kept only if its size and SHA-256 match the pinned ones. The app itself never downloads anything. Changing the model, its address or its hashes is a decision.
 `npm run speech:check` plays a recording made with a Mac voice into the built app through Chromium's stand-in microphone and checks the words that arrive in the message box. It is local only, not on GitHub, since it needs the model, the Mac's voices and its graphics chip. Running from source with a recording named, the app lets Chromium's audio service read it.
+
 ### D-106 · Hands-free listens in the app; the end of speech is heard
 23 Nov 2026 · In force
 Replaces D-100 and D-101. Hands-free now starts listening in the app (D-102) instead of Dictation, and is offered only while Listen in the app is on. `host.dictation.start` and the code behind it are gone, so the app no longer starts Dictation at all; the dictation key still works in the message box as a feature of macOS, with no help from the app.

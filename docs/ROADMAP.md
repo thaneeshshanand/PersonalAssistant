@@ -47,7 +47,8 @@ From the original plan, checked against the code on 20 November 2026:
 Found during the build:
 
 - **Deleting conversations.** Until it exists, something you told the assistant in chat stays in that conversation's stored history even after the matching memory is erased (D-075).
-- **A Developer ID signature and notarisation.** Would let the app run on another Mac, stop the Keychain asking after each rebuild, and let macOS refuse a changed copy of the SQLite library (D-081, D-083).
+- **A Developer ID signature and notarisation.** Would let the app run on another Mac, stop the Keychain asking after each rebuild, and let macOS refuse a changed copy of the SQLite library (D-081, D-105).
+- **Tidying times as the speech model writes them.** It wrote some spoken times as bare digits, such as "945". Nothing corrects them before they reach the message box (D-103).
 - **A provider per level.** The routing cannot say "quick requests to one provider, deep ones to another" (D-054).
 - **Keeping Electron current.** Its updates carry browser security fixes. It is fixed to an exact version, so updating is a deliberate step: check for a new stable release about once a month.
 

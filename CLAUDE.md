@@ -9,10 +9,11 @@ A security-first personal assistant for the Mac: todos, reminders, birthdays, Go
 - [docs/DECISIONS.md](docs/DECISIONS.md): why. If something looks odd, look for its entry before changing it.
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is not yet proven, not built, or on hold. M10 (cloud host) is on hold.
 - [docs/PLAN.md](docs/PLAN.md) is the original plan, frozen. Do not update it and do not trust it over the others.
+- [features/](features) holds the brief each later feature was built from. Each is kept as written, with a status line; where one differs from the documents above, the documents above are right.
 
 ## Rules that must hold
 
-Each rule is beside the test that fails when it is broken. Core tests are in `packages/core/tests` (`rpc.test.ts` is in `packages/protocol/tests`), app tests in `apps/desktop/tests/e2e/launch.test.ts`. Never weaken or delete one of these tests to get a change through.
+Each rule is beside the test that fails when it is broken. Core tests are in `packages/core/tests` (`rpc.test.ts` is in `packages/protocol/tests`), app tests in `apps/desktop/tests/e2e/launch.test.ts`, with the app's unit tests in `apps/desktop/tests/unit`. Never weaken or delete one of these tests to get a change through.
 
 | Rule | Guard |
 |---|---|
@@ -53,7 +54,7 @@ For a new tool, capability, provider, or anything that reaches outside the app:
 npm run typecheck && npm test && npm run test:e2e
 ```
 
-Chain with `&&`, never `;`, so a failure stops the commit. For anything visual also run `npm run screens` (and `npm run screens -- 880x560` for the smallest window) and look at both looks in `test-results/`. For packaging also run `npm run package && npm run package:verify`. The other commands are in the README.
+Chain with `&&`, never `;`, so a failure stops the commit. Leave the Mac alone while the app tests run, about a minute: listening and hands-free end when the app's window is no longer in front, so clicking into another app fails the "voice > hands-free" tests. For anything visual also run `npm run screens` (and `npm run screens -- 880x560` for the smallest window) and look at both looks in `test-results/`. For packaging also run `npm run package && npm run package:verify`; the package needs the speech model, fetched once with `npm run speech:model`. The other commands are in the README.
 
 ## How the work goes
 
@@ -61,7 +62,7 @@ Chain with `&&`, never `;`, so a failure stops the commit. For anything visual a
 - **Plan first near the boundary.** For the gateway, rules, paths, tools, engines, the main process, the bridge, or build settings: plan before writing. Then commit, run a security review of that commit before pushing (`/security-review` in Claude Code, which looks at what is committed here but not yet on `origin`), and push only once it is clean. No pull request will catch it later.
 - **The reason goes in with the change.** A decision is written in `docs/DECISIONS.md` in the same commit. Entries are replaced, never deleted.
 - **Keep the documents true.** A feature: README. Structure: ARCHITECTURE. Anything security-relevant: SECURITY. A choice: DECISIONS. Work started or finished: ROADMAP.
-- **A dependency is a decision.** Adding one needs an entry. The provider libraries and Electron stay fixed to exact versions.
+- **A dependency is a decision.** Adding one needs an entry. The provider libraries, the speech library and Electron stay fixed to exact versions, and the speech model to the address and hashes in `apps/desktop/speech-model.json`.
 - **Prove before extending.** Work down "Not yet proven" in the roadmap before adding features.
 - **Never touch real data.** Runs from source use `PersonalAssistant-dev`; tests use throwaway folders and stand-ins for Google and the providers. Nothing may read or write `~/Library/Application Support/PersonalAssistant`.
 - One copy of the app runs per data folder. If `npm run dev` says "Port 5173 is in use", an older copy is still running.
