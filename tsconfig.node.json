@@ -18,5 +18,7 @@
     "apps/desktop/speak.vite.config.mts",
     "apps/desktop/model-page.vite.mts",
     "vitest.config.ts"
-  ]
+  ],
+  // The wake trial is throwaway measurement for features/always-listening.md, step 1.
+  "exclude": ["apps/desktop/tests/wake-trial/**"]
 }

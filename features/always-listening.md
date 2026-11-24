@@ -1,6 +1,6 @@
 # Always listening: a wake word, automatic sending, spoken confirmation
 
-Status: not built. Written 23 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md), [listening.md](listening.md) and [natural-voice.md](natural-voice.md), which are built. It changes rules those three set, so read the "Decisions this replaces" section before writing anything.
+Status: step 1 measured by machine on 24 Nov 2026, waiting for the owner's runs by ear and acceptance. Written 23 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md), [listening.md](listening.md) and [natural-voice.md](natural-voice.md), which are built. It changes rules those three set, so read the "Decisions this replaces" section before writing anything.
 
 ## What the owner asked for
 
@@ -104,6 +104,46 @@ A throwaway measurement in the manner of `npm run speech:check`, on this Mac, be
 5. Whether a hidden chat window still sends a message and still speaks, with the Mac voices and with the natural voice. If not, say what has to move to the main process.
 
 Write the numbers into this file under a new heading, as natural-voice.md did. Then stop for the owner to accept the costs above and the engine.
+
+### What step 1 measured by machine (24 Nov 2026, Apple M2 Pro, macOS 26.6.2, Electron 45.4.1)
+
+The trial is in `apps/desktop/tests/wake-trial` and is not product code. A hidden window like the listening window, sandboxed, its own in-memory session, nothing outside its page, the listening page's policy. It cuts sound into stretches with the real `Endpointer`, reads each with a small Whisper on WebGPU, and checks the start of the text. `synth.ts` makes recordings with the Mac's own voices, `run.ts` measures, `hidden.ts` checks the hidden chat window. **Every recording here is a synthetic voice.** The owner's runs below are the ones that decide.
+
+The models, `onnx-community`, `q4f16` like medium, through the pinned `@huggingface/transformers` 4.3.2:
+
+| Model | Revision | Encoder, decoder |
+|---|---|---|
+| `whisper-tiny-ONNX` | `ea7c447ab3780e36818661384dea74a8e6b82fc6` | 6.3 MB, 45.9 MB |
+| `whisper-base-ONNX` | `e2227b9835949f10a62424b0a84b5ed5b62e1267` | 14.1 MB, 68.3 MB |
+
+The English-only `whisper-tiny.en-ONNX` and `whisper-base.en-ONNX` were fetched too and do not run: their exports want a `cache_position` input the pinned library does not give. They are out, which also keeps the wake phrase possible in any listening language.
+
+How a stretch is matched: lower case, letters only, then each word of the phrase against the same word heard, allowed to differ by a quarter of its letters (so "hey" must be heard exactly, "assistant" may lose two). One filler may come first ("oh", "okay", "so"). The rest of the stretch is the request.
+
+1. **False wakes.** About an hour of ordinary prose (the repository's own documents, so "assistant" comes up often), twenty voices, a pause between paragraphs: 183 stretches, **no false wake** for tiny or base, for "Hey Assistant" and for "Hey Juniper". Sixty sentences built to sound like the phrase ("Hey, assist him with that", "Hey, assistance is on its way", "Hey Siri", "The assistant said no"): tiny woke on **11**, base on **2**, both "Hey, assistance…", which no engine can tell from the phrase. Across a room: tiny 9 of 57, base 2 of 57. An hour of television or a podcast was not measured: it needs real recordings, and is the owner's run.
+2. **Missed wakes**, fifty tries, half the phrase alone and half with a request, twenty voices:
+
+   | Phrase | Where | tiny | base |
+   |---|---|---|---|
+   | Hey Assistant | near | 33 of 50 | 33 of 50 |
+   | Hey Assistant | across a room (14 dB quieter, echoes, hum) | 30 | 29 |
+   | Hey Juniper | near | 18 | 34 |
+   | Hey Juniper | across a room | 5 | 27 |
+
+   Most misses are one voice missing every time ("here assistant", "pay a system", "Okay, see you soon"), so these say more about the Mac's voices than about the owner's. A rare name is read as a common word by tiny ("Junior", "Julie") and costs base nothing. At 24 dB quieter only 6 of 50 tries made a stretch at all: the `Endpointer` never hears speech below its floor of -45 dB, whatever the model.
+   Tiny once read 2.4 seconds of a near miss as "assistant" over four hundred times, taking 3.4 s. Wake mode needs a limit on tokens: with `max_new_tokens: 24` the longest read was 0.3 s and nothing else changed.
+3. **Cost.** Reading a short wake stretch: tiny about 0.2 s, base about 0.25 s. A long stretch of continuous talk (up to 25 s) with the limit: tiny 0.31 s median, base 0.39 s. Left listening for two and a half minutes on Chromium's stand-in microphone: quiet room 0.3% of one core and an energy impact of about 3 (Activity Monitor's column); continuous talk 0.6% and about 6, with brief peaks of 12 to 17 while a stretch is read. Battery was not measured directly; `powermetrics` needs the owner's password.
+   **Memory**, macOS's footprint for all of the app's processes, the graphics process included: empty window 87 MB; tiny loaded 0.98 GB (graphics 358 MB, page 539 MB); base loaded 1.24 GB (470 MB, 685 MB); with medium as well about 3.75 GB and 3.9 GB. **Disposing of medium inside the page gave back nothing**; the memory went only when the page went. So medium cannot share a page with the wake model and still be let go after 10 minutes: step 3 needs medium in a window of its own, or the page reloaded on idle.
+4. **Delay from the end of a request to its text**, medium reading the same stretch after the small model: about **1.5 s** with medium loaded (the spacing of 21 queued requests), **4.2 s** when medium first had to load. Medium also misheard some synthetic requests ("add exit red to my list").
+5. **A hidden chat window.** The app's window closed (hidden, the app in the menu bar), a message put in the box and Enter pressed with no click: the scripted reply came in about 40 ms and was read aloud by the Mac voices (51 ms) and the natural voice (470 ms), and the window stayed hidden. After six minutes hidden, when Chromium slows a background page the most, the same: reply in about 50 ms, the Mac voices after 70 ms, the natural voice after 526 ms. (For the natural voice this checks that speaking started, not the sound; natural-voice.md step 1 showed a hidden window plays sound.) Nothing has to move to the main process for sending or speaking. The timers do: the chat window is throttled while hidden, which is why the voice session's timers belong in main, as planned.
+
+What the owner still has to run, by ear (`run.ts live <model> <minutes> [phrase]` with the real microphone. `WAKE_MODELS` is a folder holding each model under its name: from `https://huggingface.co/onnx-community/<model>/resolve/<revision>/` the five `.json` files of the medium model's manifest and `onnx/encoder_model_q4f16.onnx` and `onnx/decoder_model_merged_q4f16.onnx`. Step 3 pins them properly.):
+
+- an hour of ordinary talk in the room and an hour of television or a podcast, counting wakes;
+- fifty tries of the chosen phrase at normal distance and fifty across the room;
+- the name: "Hey Assistant" is easily woken by "Hey, assistance". A name that is not an ordinary word wakes less by mistake, if the model hears it.
+
+**Recommendation from the machine runs:** base, not tiny. It is woken a fifth as often by near misses, misses no more, holds up across a room, and costs 0.25 GB more and 50 ms more a stretch. Not openWakeWord: the small Whisper is good enough to try by ear, so no new dependency is needed yet.
 
 ## Step 2: the core
 
