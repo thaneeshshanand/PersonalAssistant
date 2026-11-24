@@ -6,19 +6,61 @@
 // and the others, q4f16), WAKE_AUDIO a folder of 16 kHz mono WAV recordings.
 // The page is built with: npx vite build -c tests/wake-trial/vite.config.mts
 //
-//   scan <model> <file.wav> [phrase]     every stretch heard, and whether it woke
+//   scan <model> <file.wav> [phrase]     every stretch heard, and whether it woke (a path to a file anywhere works too)
 //   request <model> <file.wav> [cold]    as scan, then the words after a wake read by Whisper medium
 //   cost <model> <file.wav> <seconds>    wake mode left running on Chromium's stand-in microphone
-//   live <model> <minutes> [phrase]      the real microphone: wakes as they happen (for the owner)
+//   live <model> <minutes> [phrase]      the real microphone: wakes as they happen (for the owner).
+//                                        What it hears is also saved to voice/ in the repository,
+//                                        which git ignores, so it can be scanned again; WAKE_NO_RECORD=1 to not.
+//
+// WAKE_ALSO="he assistant,hay assistant" makes other spellings count as the phrase too.
 //   memory                               memory with each model loaded, and with medium as well
 
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { closeSync, mkdirSync, openSync, writeSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core';
 
 const here = import.meta.dirname;
 const PHRASE = process.env['WAKE_PHRASE'] ?? 'Hey Assistant';
 const MAX_TOKENS = Number(process.env['WAKE_MAX_TOKENS'] ?? '0') || undefined;
+const ALSO = (process.env['WAKE_ALSO'] ?? '').split(',').map((p) => p.trim()).filter(Boolean);
+const VOICE = join(here, '..', '..', '..', '..', 'voice');
+
+/** A WAV file written as the sound arrives; the sizes are put in at the end. */
+function recorder(): { add(base64: string): void; close(): string } {
+  mkdirSync(VOICE, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const file = join(VOICE, `wake-trial-${stamp}.wav`);
+  const fd = openSync(file, 'w');
+  writeSync(fd, Buffer.alloc(44));
+  let size = 0;
+  return {
+    add(base64) {
+      const bytes = Buffer.from(base64, 'base64');
+      writeSync(fd, bytes);
+      size += bytes.length;
+    },
+    close() {
+      const head = Buffer.alloc(44);
+      head.write('RIFF', 0);
+      head.writeUInt32LE(36 + size, 4);
+      head.write('WAVEfmt ', 8);
+      head.writeUInt32LE(16, 16);
+      head.writeUInt16LE(1, 20);
+      head.writeUInt16LE(1, 22);
+      head.writeUInt32LE(16_000, 24);
+      head.writeUInt32LE(32_000, 28);
+      head.writeUInt16LE(2, 32);
+      head.writeUInt16LE(16, 34);
+      head.write('data', 36);
+      head.writeUInt32LE(size, 40);
+      writeSync(fd, head, 0, 44, 0);
+      closeSync(fd);
+      return file;
+    },
+  };
+}
 
 interface Heard {
   at: number;
@@ -31,8 +73,8 @@ interface Heard {
   requestMs?: number;
 }
 
-async function open(extra: string[] = []): Promise<{ app: ElectronApplication; page: Page }> {
-  const app = await electron.launch({ args: [join(here, 'main.cjs'), ...extra], env: process.env as Record<string, string> });
+async function open(extra: string[] = [], env: Record<string, string> = {}): Promise<{ app: ElectronApplication; page: Page }> {
+  const app = await electron.launch({ args: [join(here, 'main.cjs'), ...extra], env: { ...(process.env as Record<string, string>), ...env } });
   const page = await app.firstWindow();
   await page.waitForFunction(() => document.title === 'ready', null, { timeout: 30_000 });
   return { app, page };
@@ -107,14 +149,16 @@ async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   const audio = (name: string): string => `app://trial/audio/${name}`;
   if (command === 'scan' || command === 'request') {
-    const [name, file, third] = args as [string, string, string?];
-    const { app, page } = await open();
+    const [name, given, third] = args as [string, string, string?];
+    // A path names its own folder; a bare name is in WAKE_AUDIO.
+    const file = given.includes('/') ? basename(given) : given;
+    const { app, page } = await open([], given.includes('/') ? { WAKE_AUDIO: dirname(resolve(given)) } : {});
     try {
       console.log(`loaded ${name} in ${await load(page, model(name))} ms`);
       const options =
         command === 'request'
-          ? { model: model(name), phrase: PHRASE, requestModel: 'speech-model', coldRequest: third === 'cold', maxTokens: MAX_TOKENS }
-          : { model: model(name), phrase: third ?? PHRASE, maxTokens: MAX_TOKENS };
+          ? { model: model(name), phrase: PHRASE, requestModel: 'speech-model', coldRequest: third === 'cold', maxTokens: MAX_TOKENS, also: ALSO }
+          : { model: model(name), phrase: third ?? PHRASE, maxTokens: MAX_TOKENS, also: ALSO };
       const heard: Heard[] = await page.evaluate(([url, o]) => (globalThis as any).trial.scan(url, o), [audio(file), options] as const);
       summary(heard);
       if (process.env['WAKE_JSON']) console.log(JSON.stringify(heard));
@@ -147,21 +191,37 @@ async function main(): Promise<void> {
     }
   } else if (command === 'live') {
     const [name, minutes, phrase] = args as [string, string, string?];
-    const { app, page } = await open();
+    // For checking the trial itself: a recording played as the microphone.
+    const fake = process.env['WAKE_FAKE_MIC'];
+    const { app, page } = await open(fake ? ['--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${resolve(fake)}`] : []);
     try {
       await load(page, model(name));
       console.log(`listening for ${minutes} minutes for "${phrase ?? PHRASE}"`);
-      const running = page.evaluate(([s, o]) => (globalThis as any).trial.live(s, o), [Number(minutes) * 60, { model: model(name), phrase: phrase ?? PHRASE, maxTokens: MAX_TOKENS }] as const);
+      const recording = process.env['WAKE_NO_RECORD'] ? null : recorder();
+      const running = page.evaluate(([s, o]) => (globalThis as any).trial.live(s, o), [Number(minutes) * 60, { model: model(name), phrase: phrase ?? PHRASE, maxTokens: MAX_TOKENS, also: ALSO, record: recording !== null }] as const);
       let shown = 0;
+      const show = (log: Heard[]): void => {
+        for (const h of log.slice(shown)) console.log(`${new Date().toLocaleTimeString()} ${h.woke ? 'WAKE' : '    '} ${JSON.stringify(h.text)}`);
+        shown = log.length;
+      };
+      const save = async (): Promise<void> => {
+        if (recording) recording.add(await page.evaluate(() => (globalThis as any).trial.takeAudio()));
+      };
+      let busy = false;
       const timer = setInterval(() => {
-        void page.evaluate(() => (globalThis as any).liveLog ?? []).then((log: Heard[]) => {
-          for (const h of log.slice(shown)) console.log(`${new Date().toLocaleTimeString()} ${h.woke ? 'WAKE' : '    '} ${JSON.stringify(h.text)}`);
-          shown = log.length;
-        }, () => undefined);
+        if (busy) return;
+        busy = true;
+        void Promise.all([page.evaluate(() => (globalThis as any).liveLog ?? []).then(show), save()])
+          .catch(() => undefined)
+          .finally(() => (busy = false));
       }, 1000);
       const heard: Heard[] = await running;
       clearInterval(timer);
+      while (busy) await new Promise((r) => setTimeout(r, 50));
+      await save();
+      show(heard);
       console.log(`${heard.length} stretches, ${heard.filter((h) => h.woke).length} woke`);
+      if (recording) console.log(`what was heard is in ${recording.close()}; scan it again with: run.ts scan ${name} <that file>`);
     } finally {
       await app.close();
     }

@@ -82,7 +82,7 @@ const FILLERS = new Set(['oh', 'um', 'uh', 'so', 'okay', 'ok', 'and']);
  * short word like "hey" must be heard exactly. A filler may come first ("oh,
  * hey assistant"). Returns the words after it, or null.
  */
-function wake(text: string, phrase: string, tolerance: number): string[] | null {
+function wakeOne(text: string, phrase: string, tolerance: number): string[] | null {
   const said = normal(text);
   const target = normal(phrase);
   const from = said.length > 0 && FILLERS.has(said[0]!) && !FILLERS.has(target[0]!) ? 1 : 0;
@@ -91,6 +91,15 @@ function wake(text: string, phrase: string, tolerance: number): string[] | null 
     (word, index) => distance(said[from + index]!, word) <= Math.floor(word.length * tolerance),
   );
   return matches ? said.slice(from + target.length) : null;
+}
+
+/** The phrase, or any of the extra spellings it may be heard as ("he assistant"). */
+function wake(text: string, phrase: string, tolerance: number, also: string[] = []): string[] | null {
+  for (const each of [phrase, ...also]) {
+    const rest = wakeOne(text, each, tolerance);
+    if (rest) return rest;
+  }
+  return null;
 }
 
 interface Heard {
@@ -117,6 +126,8 @@ interface ScanOptions {
   coldRequest?: boolean;
   /** Most tokens the small model may give for one stretch. */
   maxTokens?: number;
+  /** Other spellings that also count as the phrase. */
+  also?: string[];
 }
 
 /** Cuts sound into stretches and reads them in order, as the listening page does. */
@@ -157,7 +168,7 @@ class Scanner {
       const started = performance.now();
       const text = await read(this.options.model, audio, this.options.maxTokens).catch(() => '');
       const ms = Math.round(performance.now() - started);
-      const rest = wake(text, this.options.phrase, this.options.tolerance ?? 0.25);
+      const rest = wake(text, this.options.phrase, this.options.tolerance ?? 0.25, this.options.also);
       const heard: Heard = { at, seconds: audio.length / SAMPLE_RATE, text, woke: rest !== null, rest: (rest ?? []).join(' '), ms };
       const requestModel = this.options.requestModel;
       if (rest && rest.length > 0 && requestModel) {
@@ -204,7 +215,7 @@ async function scan(url: string, options: ScanOptions): Promise<Heard[]> {
 }
 
 /** Listens to the microphone (or Chromium's stand-in) in real time for a while. */
-async function live(seconds: number, options: ScanOptions): Promise<Heard[]> {
+async function live(seconds: number, options: ScanOptions & { record?: boolean }): Promise<Heard[]> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     video: false,
@@ -214,7 +225,12 @@ async function live(seconds: number, options: ScanOptions): Promise<Heard[]> {
   const node = context.createScriptProcessor(FRAME, 1, 1);
   const scanner = new Scanner(options);
   const log = (globalThis as unknown as { liveLog: Heard[] }).liveLog = scanner.heard;
-  node.onaudioprocess = (event) => scanner.take(new Float32Array(event.inputBuffer.getChannelData(0)));
+  recorded = [];
+  node.onaudioprocess = (event) => {
+    const frame = new Float32Array(event.inputBuffer.getChannelData(0));
+    if (options.record) recorded.push(frame);
+    scanner.take(frame);
+  };
   source.connect(node);
   node.connect(context.destination);
   await context.resume();
@@ -227,5 +243,20 @@ async function live(seconds: number, options: ScanOptions): Promise<Heard[]> {
   return log;
 }
 
-Object.assign(globalThis, { trial: { load, unload, scan, live, wake } });
+/** What the microphone gave since the last call, as 16-bit samples in base64, for the driver to save. */
+let recorded: Float32Array[] = [];
+function takeAudio(): string {
+  const frames = recorded;
+  recorded = [];
+  const bytes = new Uint8Array(frames.length * FRAME * 2);
+  const view = new DataView(bytes.buffer);
+  frames.forEach((frame, f) =>
+    frame.forEach((sample, i) => view.setInt16((f * FRAME + i) * 2, Math.round(Math.max(-1, Math.min(1, sample)) * 32767), true)),
+  );
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(binary);
+}
+
+Object.assign(globalThis, { trial: { load, unload, scan, live, wake, takeAudio } });
 document.title = 'ready';
