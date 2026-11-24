@@ -145,6 +145,17 @@ What the owner still has to run, by ear (`run.ts live <model> <minutes> [phrase]
 
 **Recommendation from the machine runs:** base, not tiny. It is woken a fifth as often by near misses, misses no more, holds up across a room, and costs 0.25 GB more and 50 ms more a stretch. Not openWakeWord: the small Whisper is good enough to try by ear, so no new dependency is needed yet.
 
+### What the owner measured by ear (24 Nov 2026, this Mac, base, "Hey Assistant")
+
+`run.ts live` now keeps what it hears in `voice/`, which git ignores, so a run can be scored again without saying it twice. `WAKE_ALSO` adds spellings that also count as the phrase.
+
+- **First run, close by, about five minutes of tries.** Tries said quickly ran together into one stretch ("He assistant, he assistant, he assistant…"), because a stretch ends only after 1.2 s of quiet; only the first of each counts. Requests said after a long pause came as a stretch of their own, which the design already takes as the request (the next stretch within 8 seconds). Not kept: it ran before the recording was added.
+- **Second run, close by, a breath between tries, kept.** Sixty tries in 5 min 11 s. Read again from the recording: **50 of 60** with the plain match, **56 of 60** when "he is assistant", "here assistant", "here is assistant", "here you assistant", "he assistant" and "hay assistant" also count. Whisper base writes the owner's "hey" as "he is" or "here" about one try in ten. The four still missed were heard as "He is a student", "any assistant", "Hey, that's a stupid" and "Hey, I'm still". No false wake from the owner's words between tries.
+- **The extra spellings cost nothing measured:** with them, still no false wake in the hour of synthetic talk and still 2 of 60 near misses (2 of 57 across a room), the same two "Hey, assistance…". Real talk may hold "he is assistant…"; the owner's hour of talk will say.
+- Requests as base hears them ("add by multiple to my list" for "add buy milk") are worse than the phrase. In the product the request is read again by medium; the trial's `request` command measures that.
+
+Still to run: across the room, an hour of ordinary talk, an hour of television or a podcast, and the name.
+
 ## Step 2: the core
 
 This is a boundary change: plan first, commit, run `/security-review` on the commit, push only when clean.

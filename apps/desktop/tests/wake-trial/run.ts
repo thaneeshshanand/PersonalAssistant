@@ -198,6 +198,13 @@ async function main(): Promise<void> {
       await load(page, model(name));
       console.log(`listening for ${minutes} minutes for "${phrase ?? PHRASE}"`);
       const recording = process.env['WAKE_NO_RECORD'] ? null : recorder();
+      // Stopped with Ctrl-C, the recording is still finished properly.
+      if (recording) {
+        process.once('SIGINT', () => {
+          console.log(`\nstopped; what was heard is in ${recording.close()}`);
+          process.exit(130);
+        });
+      }
       const running = page.evaluate(([s, o]) => (globalThis as any).trial.live(s, o), [Number(minutes) * 60, { model: model(name), phrase: phrase ?? PHRASE, maxTokens: MAX_TOKENS, also: ALSO, record: recording !== null }] as const);
       let shown = 0;
       const show = (log: Heard[]): void => {
