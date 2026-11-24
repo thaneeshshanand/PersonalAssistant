@@ -15,6 +15,7 @@ These are built and tested, but against stand-ins or by tests only. Each is a pl
 7. **Regions that use a 12-hour clock.** The screens have only been looked at with 24-hour times.
 8. **Voice in the installed app, and hands-free by ear.** Voice was built ahead of this list at your request (20 Nov 2026, [features/voice.md](../features/voice.md)). Reading replies aloud was tried in a copy run from source. The installed app, with its fixed protections, has not been tried.
 9. **Listening in the installed app, and by ear.** Listening in the app was built ahead of this list at your request (23 Nov 2026, [features/listening.md](../features/listening.md)). The real model has run in a copy started from source, fed a Mac voice through Chromium's stand-in microphone (`npm run speech:check`), and your own recording was measured in a trial window. Speaking to it through the real microphone, macOS asking for the microphone, hands-free by ear (it has run only with the listening stand-in) and the installed app have not been tried.
+10. **The natural voice in the installed app, by ear.** Built ahead of this list at your request (23 Nov 2026, [features/natural-voice.md](../features/natural-voice.md)). The real model has spoken in a copy started from source and been heard back by the listening model (`npm run speech:check`). A long reply, a reply with code in it, a stop in the middle of a sentence and a full hands-free round, by ear, and the installed app have not been tried.
 
 ## Known issues
 

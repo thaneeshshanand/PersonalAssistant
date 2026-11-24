@@ -194,6 +194,8 @@ await check('self-test passes, ignoring the switches meant for tests', async () 
       ASSISTANT_E2E_GOOGLE_URL: 'http://127.0.0.1:9',
       ASSISTANT_E2E_PROVIDER_URL: 'http://127.0.0.1:9',
       ASSISTANT_E2E_LISTEN_FILE: join(decoy, 'listen'),
+      ASSISTANT_E2E_SPEAK_FILE: join(decoy, 'speak'),
+      ASSISTANT_E2E_VOICE_MODEL_DIR: decoy,
     },
   });
   const report = run.report;

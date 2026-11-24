@@ -5,8 +5,8 @@
   "description": "macOS desktop shell for the assistant core.",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "vite build -c listen.vite.config.mts && electron-vite dev",
-    "build": "electron-vite build && vite build -c listen.vite.config.mts",
+    "dev": "vite build -c listen.vite.config.mts && vite build -c speak.vite.config.mts && electron-vite dev",
+    "build": "electron-vite build && vite build -c listen.vite.config.mts && vite build -c speak.vite.config.mts",
     "preview": "electron-vite preview",
     "package": "electron-builder --mac --config electron-builder.yml",
     "package:verify": "node scripts/verify-package.mjs",

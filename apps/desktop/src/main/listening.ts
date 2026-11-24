@@ -1,18 +1,15 @@
-import { createHash } from 'node:crypto';
-import { createReadStream, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, normalize, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   app,
   BrowserWindow,
   ipcMain,
-  net,
-  session,
   systemPreferences,
   type IpcMainEvent,
   type Session,
 } from 'electron';
 import { events, ListenState, RpcError, type ListenLanguage } from '@assistant/protocol';
+import { modelCheck, modelPageSession, type ModelManifest } from './model-page';
 import { APP_SCHEME } from './origin';
 
 /**
@@ -33,31 +30,6 @@ const LISTEN_URL = `${LISTEN_ORIGIN}/index.html`;
 const LISTEN_PARTITION = 'assistant-listen';
 const MODEL_PREFIX = '/speech-model/';
 const IDLE_CLOSE_MS = 10 * 60_000;
-
-// The chat window's policy, plus only what the speech model needs to run:
-// compiling its WebAssembly and fetching the app's own files.
-export const LISTEN_CSP = [
-  "default-src 'none'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "connect-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "frame-ancestors 'none'",
-].join('; ');
-
-const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript',
-  '.mjs': 'text/javascript',
-  '.wasm': 'application/wasm',
-  '.json': 'application/json',
-  '.onnx': 'application/octet-stream',
-};
-
-export interface ModelManifest {
-  files: Record<string, { size: number; sha256: string }>;
-}
 
 export interface Listening {
   start(language: ListenLanguage): Promise<ListenState>;
@@ -86,7 +58,7 @@ export function createListening(options: ListeningOptions): Listening {
   let ses: Session | null = null;
   let window: BrowserWindow | null = null;
   let loaded: Promise<void> | null = null;
-  let modelChecked: Promise<boolean> | null = null;
+  const checkModel = modelCheck(options.modelRoot, options.manifest);
   let current: ListenState = OFF;
   /** Text is taken only between a start and the page saying it has stopped. */
   let accepting = false;
@@ -136,36 +108,14 @@ export function createListening(options: ListeningOptions): Listening {
 
   function listeningSession(): Session {
     if (ses) return ses;
-    // In memory only, and apart from the chat window's session.
-    const created = session.fromPartition(LISTEN_PARTITION);
-    created.protocol.handle(APP_SCHEME, async (request) => {
-      const url = new URL(request.url);
-      if (url.host !== LISTEN_HOST) return new Response('Not found', { status: 404 });
-      const path = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-      let file: string | null;
-      if (path.startsWith(MODEL_PREFIX)) {
-        const name = path.slice(MODEL_PREFIX.length);
-        // Only the files the manifest names, and only once all of them matched their hashes.
-        file = Object.hasOwn(options.manifest.files, name) && (await checkModel()) ? join(options.modelRoot, name) : null;
-      } else {
-        file = within(options.pageRoot, path);
-      }
-      if (file === null) return new Response('Not found', { status: 404 });
-      try {
-        const response = await net.fetch(pathToFileURL(file).toString());
-        if (!response.ok) return new Response('Not found', { status: 404 });
-        const headers = new Headers();
-        headers.set('Content-Type', TYPES[extension(file)] ?? 'application/octet-stream');
-        headers.set('Content-Security-Policy', LISTEN_CSP);
-        headers.set('X-Content-Type-Options', 'nosniff');
-        return new Response(response.body, { status: 200, headers });
-      } catch {
-        return new Response('Not found', { status: 404 });
-      }
-    });
-    // Nothing but the page's own files: no internet, no other part of the app.
-    created.webRequest.onBeforeRequest((details, callback) => {
-      callback({ cancel: !details.url.startsWith(`${LISTEN_ORIGIN}/`) });
+    const created = modelPageSession({
+      partition: LISTEN_PARTITION,
+      host: LISTEN_HOST,
+      pageRoot: options.pageRoot,
+      modelPrefix: MODEL_PREFIX,
+      modelRoot: options.modelRoot,
+      manifest: options.manifest,
+      checkModel,
     });
     // The microphone, sound only, for this page's top frame in the listening
     // window. Every other permission, and every other asker, is refused.
@@ -247,23 +197,6 @@ export function createListening(options: ListeningOptions): Listening {
     accepting = false;
     unwatch();
     if (wasOn) report(OFF);
-  }
-
-  /** The speech model, file by file, against its pinned hashes. Checked once per run. */
-  function checkModel(): Promise<boolean> {
-    modelChecked ??= (async () => {
-      try {
-        for (const [name, expected] of Object.entries(options.manifest.files)) {
-          const file = join(options.modelRoot, name);
-          if (statSync(file).size !== expected.size) return false;
-          if ((await sha256(file)) !== expected.sha256) return false;
-        }
-        return true;
-      } catch {
-        return false;
-      }
-    })();
-    return modelChecked;
   }
 
   // Listening follows the chat window: hidden or left, it stops.
@@ -376,25 +309,4 @@ export function createListening(options: ListeningOptions): Listening {
   }
 
   return { start, stop, close };
-}
-
-/** A path inside `root`, or null for one that tries to step outside it. */
-function within(root: string, path: string): string | null {
-  const file = normalize(join(root, path));
-  return file.startsWith(root + sep) ? file : null;
-}
-
-function extension(file: string): string {
-  const dot = file.lastIndexOf('.');
-  return dot === -1 ? '' : file.slice(dot);
-}
-
-function sha256(file: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = createHash('sha256');
-    createReadStream(file)
-      .on('data', (chunk) => hash.update(chunk))
-      .on('error', reject)
-      .on('end', () => resolve(hash.digest('hex')));
-  });
 }

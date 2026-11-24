@@ -27,6 +27,7 @@ How the Personal Assistant is put together today. This describes what exists, ch
 - **The window** is a web page with no Node or Electron access. The only things it can do are send a named request and listen for events (`apps/desktop/src/preload/index.ts`).
 - **The main process** owns everything Mac-specific. It accepts a request only from the app's own top-level page and only if it names something on one of two lists: the core's public API, which it passes on, or the app's own settings, which it answers itself (`apps/desktop/src/main/ipc.ts`). It starts the core and starts it again if it stops (`core-process.ts`, `supervisor.ts`).
 - **The listening window** (only once Listen in the app is switched on) is a second, hidden page that shows nothing and is the only thing ever granted the microphone. It runs the speech model on the graphics chip and hands back text through a bridge of its own (`preload/listen.ts`); the main process checks that text and passes it to the chat window as the `host.listen.heard` event (`main/listening.ts`).
+- **The speaking window** (only once the natural voice is chosen and something is said) is a third, hidden page that shows nothing and is granted nothing. It runs the voice model on the graphics chip and plays the sound itself. The chat window hands reply sentences to the main process as `host.speak.say`, which passes them on, and the speaking window's bridge (`preload/speak.ts`) carries back only whether it has finished, which the main process checks and passes on as `host.speak.state` (`main/speaking.ts`). What both model windows share, the hash check and the page's session, is in `main/model-page.ts`.
 - **The core process** is started with six environment variables and no network port. Its entry point (`apps/desktop/src/core-host/entry.ts`) backs the core's ports with calls to the main process: secrets, the folder dialog, notifications, the Trash, and opening Google's sign-in page. Those port calls are a third list, which only the core can use and the window cannot reach.
 
 The core also runs with no app at all: `npm run core:smoke` starts it in plain Node and talks to it, which is what makes a cloud host possible later.
@@ -86,12 +87,16 @@ apps/desktop/src/
                   security.ts (content policy, navigation locks), origin.ts,
                   core-process.ts, supervisor.ts, secrets.ts, host-settings.ts,
                   preferences.ts, appearance.ts, listening.ts (the listening
-                  window), notifications.ts, menu.ts, tray-icon.ts,
+                  window), speaking.ts (the speaking window), model-page.ts
+                  (what both share), notifications.ts, menu.ts, tray-icon.ts,
                   startup-guard.ts, self-test.ts
   core-host/      entry.ts (the core process's entry point)
-  preload/        index.ts (the bridge), listen.ts (the listening window's own bridge)
+  preload/        index.ts (the bridge), listen.ts and speak.ts (the model windows' own bridges)
   listen/         the listening window's page, built on its own by listen.vite.config.mts
                   into out/listen: main.ts (microphone and model), endpoint.ts (end of speech)
+  speak/          the speaking window's page, built on its own by speak.vite.config.mts
+                  into out/speak: main.ts (model and sound), phonemes.ts (text to
+                  phonemes), queue.ts (sentences in order, without gaps)
   renderer/src/   App.tsx, sections.ts, pages/ (one per screen), components/,
                   lib/ (the typed clients and small hooks; speech.ts and
                   speakable.ts read replies aloud, useHandsFree.ts is hands-free,
@@ -99,7 +104,7 @@ apps/desktop/src/
                   styles.css (all styling)
 ```
 
-The speech model is not in git. `npm run speech:model` fetches it into `apps/desktop/resources/speech-model` from the address and hashes in `apps/desktop/speech-model.json`, and the packaged app carries it beside the code archive.
+The speech and voice models are not in git. `npm run speech:model` fetches them into `apps/desktop/resources/speech-model` and `resources/voice-model` from the addresses and hashes in `apps/desktop/speech-model.json` and `voice-model.json`, and the packaged app carries both beside the code archive.
 
 Tests sit beside each package: `packages/*/tests`, `apps/desktop/tests/unit` and `apps/desktop/tests/e2e`. The stand-ins for Google and for the keyed providers are `packages/core/tests/fake-google.ts` and `fake-providers.ts`.
 

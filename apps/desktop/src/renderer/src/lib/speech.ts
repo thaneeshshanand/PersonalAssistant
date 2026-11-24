@@ -1,15 +1,26 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { HostSettings, SpeechSettings } from '@assistant/protocol';
+import {
+  RpcError,
+  SPEAK_SENTENCE_LIMIT,
+  SPEAK_SENTENCES_LIMIT,
+  type HostSettings,
+  type SpeechSettings,
+} from '@assistant/protocol';
 import { host } from './core';
+import { onCoreEvent } from './events';
 
 /**
- * Reading replies aloud with the Mac's own voices. Speech is made in the
- * window by the system, on this Mac; the window needs no permission for it and
- * nothing goes over the network.
+ * Reading replies aloud, with the Mac's own voices or with the voice model
+ * that came with the app (D-107). The Mac's voices speak in the window itself:
+ * the system makes the sound and the window needs no permission. The natural
+ * voice speaks in the app's hidden speaking window: the sentences are handed to
+ * the host, and only whether it is speaking comes back.
  */
 
 const DEFAULTS: SpeechSettings = {
   speakReplies: false,
+  speaker: 'mac',
+  modelVoice: 'af_heart',
   voice: null,
   speechRate: 1,
   listenInApp: false,
@@ -24,15 +35,19 @@ const settingsListeners = new Set<() => void>();
 
 /** Takes the speech settings from a reply of the host. */
 export function takeHostSettings(next: HostSettings): void {
-  const { speakReplies, voice, speechRate, listenInApp, listenLanguage } = next;
+  const { speakReplies, speaker: who, modelVoice, voice, speechRate, listenInApp, listenLanguage } = next;
+  // Choosing the natural voice again gives it another try after a problem.
+  if (who !== settings.speaker) speaker.clearProblem();
   const changed =
     speakReplies !== settings.speakReplies ||
+    who !== settings.speaker ||
+    modelVoice !== settings.modelVoice ||
     voice !== settings.voice ||
     speechRate !== settings.speechRate ||
     listenInApp !== settings.listenInApp ||
     listenLanguage !== settings.listenLanguage;
   if (!changed) return;
-  settings = { speakReplies, voice, speechRate, listenInApp, listenLanguage };
+  settings = { speakReplies, speaker: who, modelVoice, voice, speechRate, listenInApp, listenLanguage };
   for (const listener of settingsListeners) listener();
 }
 
@@ -65,22 +80,109 @@ function findVoice(id: string | null): SpeechSynthesisVoice | null {
   return speechSynthesis.getVoices().find((voice) => voice.voiceURI === id) ?? null;
 }
 
+type Choice = Pick<SpeechSettings, 'speaker' | 'voice' | 'speechRate'>;
+
 /**
- * Says sentences one after another. Each sentence is its own utterance, so
- * stopping is immediate and long replies are not cut off by the system.
+ * True for text mostly in the Latin alphabet. The voice model reads English
+ * only, so text in another script is left to the Mac's voices.
+ */
+export function readableByModel(sentences: string[]): boolean {
+  const text = sentences.join(' ');
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  const latin = text.match(/\p{Script=Latin}/gu)?.length ?? 0;
+  return letters === 0 || latin / letters >= 0.8;
+}
+
+/** Sentences in the sizes the host takes: no sentence too long, no request too large. */
+export function batches(sentences: string[]): string[][] {
+  const fitted = sentences.flatMap((sentence) => {
+    const parts: string[] = [];
+    let rest = sentence.trim();
+    while (rest.length > SPEAK_SENTENCE_LIMIT) {
+      const space = rest.lastIndexOf(' ', SPEAK_SENTENCE_LIMIT);
+      const cut = space > 0 ? space : SPEAK_SENTENCE_LIMIT;
+      parts.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest !== '') parts.push(rest);
+    return parts;
+  });
+  const groups: string[][] = [];
+  for (let at = 0; at < fitted.length; at += SPEAK_SENTENCES_LIMIT) groups.push(fitted.slice(at, at + SPEAK_SENTENCES_LIMIT));
+  return groups;
+}
+
+/**
+ * Says sentences one after another, with whichever voice is chosen. With the
+ * Mac's voices each sentence is its own utterance, so stopping is immediate and
+ * long replies are not cut off by the system. With the natural voice the host
+ * reads them in the speaking window.
+ *
+ * Everything said while already speaking keeps the voice it started with, so a
+ * reply is read by one voice from start to end.
  */
 class Speaker {
   // Utterances are kept referenced until they end; otherwise their end may never be reported.
   private pending = new Set<SpeechSynthesisUtterance>();
   private listeners = new Set<() => void>();
+  /** Which voice this stretch of speaking uses; settled when it starts. */
+  private using: 'mac' | 'model' = 'mac';
+  /** The natural voice is reading, by what the host last said. */
+  private modelSpeaking = false;
+  /** Requests on their way to the host. Until they arrive, a "finished" is about earlier sentences. */
+  private inFlight = 0;
+  /** What the natural voice was given since it started, to be read by the Mac's voices if it fails. */
+  private given: string[] = [];
+  /** Bumped on cancel, so replies to what was cancelled are ignored. */
+  private run = 0;
+  private trouble: 'model' | null = null;
+  private watching = false;
 
   get speaking(): boolean {
-    return this.pending.size > 0;
+    return this.pending.size > 0 || this.modelSpeaking;
   }
 
-  say(sentences: string[], choice: Pick<SpeechSettings, 'voice' | 'speechRate'> = settings): void {
+  /** Set when the natural voice could not speak; the Mac's voices read instead until it is chosen again. */
+  get problem(): 'model' | null {
+    return this.trouble;
+  }
+
+  clearProblem(): void {
+    if (this.trouble === null) return;
+    this.trouble = null;
+    this.notify();
+  }
+
+  say(sentences: string[], choice: Choice = settings): void {
     if (sentences.length === 0) return;
     const wasSpeaking = this.speaking;
+    if (!wasSpeaking) {
+      this.using =
+        choice.speaker === 'model' && this.trouble === null && readableByModel(sentences) ? 'model' : 'mac';
+    }
+    if (this.using === 'model') this.sayWithModel(sentences, choice);
+    else this.sayWithMac(sentences, choice);
+    if (!wasSpeaking) this.notify();
+  }
+
+  /** Stops at once and forgets whatever was waiting to be said. */
+  cancel(): void {
+    const wasSpeaking = this.speaking;
+    this.pending.clear();
+    speechSynthesis.cancel();
+    if (this.modelSpeaking || this.inFlight > 0) void host.call('host.speak.stop', {}).catch(() => undefined);
+    this.run += 1;
+    this.modelSpeaking = false;
+    this.given = [];
+    if (wasSpeaking) this.notify();
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  private sayWithMac(sentences: string[], choice: Choice): void {
     const voice = findVoice(choice.voice);
     for (const sentence of sentences) {
       const utterance = new SpeechSynthesisUtterance(sentence);
@@ -97,21 +199,60 @@ class Speaker {
       this.pending.add(utterance);
       speechSynthesis.speak(utterance);
     }
-    if (!wasSpeaking) this.notify();
   }
 
-  /** Stops at once and forgets whatever was waiting to be said. */
-  cancel(): void {
-    const wasSpeaking = this.speaking;
-    this.pending.clear();
-    speechSynthesis.cancel();
-    if (wasSpeaking) this.notify();
+  private sayWithModel(sentences: string[], choice: Choice): void {
+    this.watch();
+    const run = this.run;
+    this.modelSpeaking = true;
+    this.given.push(...sentences);
+    for (const group of batches(sentences)) {
+      this.inFlight += 1;
+      host.call('host.speak.say', { sentences: group, rate: choice.speechRate }).then(
+        (state) => {
+          this.inFlight -= 1;
+          if (run === this.run && this.inFlight === 0 && !state.speaking && state.problem === null) this.finishModel();
+        },
+        (error: unknown) => {
+          this.inFlight -= 1;
+          if (run !== this.run) return;
+          this.fallBack(error instanceof RpcError && error.code === 'unavailable');
+        },
+      );
+    }
   }
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
+  /** The host's word on the natural voice. */
+  private watch(): void {
+    if (this.watching) return;
+    this.watching = true;
+    onCoreEvent('host.speak.state', (state) => {
+      if (!this.modelSpeaking || this.inFlight > 0) return;
+      if (state.problem === 'model') this.fallBack(true);
+      else if (!state.speaking) this.finishModel();
+    });
+  }
+
+  private finishModel(): void {
+    if (!this.modelSpeaking) return;
+    this.modelSpeaking = false;
+    this.given = [];
+    if (!this.speaking) this.notify();
+  }
+
+  /** The natural voice could not speak: what it was given is read by the Mac's voices instead. */
+  private fallBack(modelProblem: boolean): void {
+    const unread = this.given;
+    this.given = [];
+    // Whatever the speaking window still has is dropped, so the two voices never overlap.
+    if (this.modelSpeaking) void host.call('host.speak.stop', {}).catch(() => undefined);
+    this.modelSpeaking = false;
+    this.run += 1;
+    if (modelProblem) this.trouble = 'model';
+    this.using = 'mac';
+    if (unread.length > 0) this.sayWithMac(unread, settings);
+    this.notify();
+  }
 
   private notify(): void {
     for (const listener of this.listeners) listener();
@@ -122,4 +263,9 @@ export const speaker = new Speaker();
 
 export function useSpeaking(): boolean {
   return useSyncExternalStore(speaker.subscribe, () => speaker.speaking);
+}
+
+/** Whether the natural voice failed this run, so Settings can say why the Mac's voices are reading. */
+export function useSpeakingProblem(): 'model' | null {
+  return useSyncExternalStore(speaker.subscribe, () => speaker.problem);
 }

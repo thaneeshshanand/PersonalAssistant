@@ -1,14 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   LISTEN_LANGUAGES,
+  MODEL_VOICES,
   type Appearance,
   type ClaudeAuthState,
   type HostSettings,
   type ListenLanguage,
+  type ModelVoice,
 } from '@assistant/protocol';
 import { core, host } from '../lib/core';
 import { errorMessage } from '../lib/format';
-import { speaker, takeHostSettings, useVoices } from '../lib/speech';
+import { speaker, takeHostSettings, useSpeakingProblem, useVoices } from '../lib/speech';
 
 /**
  * How the assistant signs in to Claude. A token can be saved or removed here
@@ -197,7 +199,13 @@ const SPEEDS: Array<{ value: number; label: string }> = [
 
 const SAMPLE = 'This is how replies will sound.';
 
-/** Whether replies are read aloud, and in which of the Mac's voices. */
+/** Who reads replies: the voice model that came with the app, or the Mac's own voices. */
+const READERS: Array<{ value: HostSettings['speaker']; label: string }> = [
+  { value: 'model', label: 'Natural voice' },
+  { value: 'mac', label: 'Mac voices' },
+];
+
+/** Whether replies are read aloud, by whom, and in which voice. */
 function VoiceSettings({
   settings,
   change,
@@ -206,9 +214,11 @@ function VoiceSettings({
   change: (request: Promise<HostSettings>) => void;
 }) {
   const voices = useVoices();
+  const problem = useSpeakingProblem();
   const sorted = [...voices].sort((a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name));
   // A voice that is no longer on this Mac shows as the default, which is what will speak.
   const chosen = voices.some((voice) => voice.voiceURI === settings?.voice) ? (settings?.voice ?? '') : '';
+  const natural = settings?.speaker === 'model';
 
   return (
     <section className="mt-8" aria-labelledby="voice-heading">
@@ -227,25 +237,73 @@ function VoiceSettings({
             <span>Speak replies</span>
           </label>
           <p className="meta mt-1">
-            Replies are read aloud by the Mac&apos;s own voices, on this Mac. Code and link addresses are left out.
+            {natural
+              ? 'Replies are read aloud by a voice model that came with the app and runs on this Mac. It reads English; other languages are read by the Mac voices. Code and link addresses are left out.'
+              : "Replies are read aloud by the Mac's own voices, on this Mac. Code and link addresses are left out."}
           </p>
+          {natural && problem === 'model' && (
+            <p className="mt-2 text-bad" role="alert" data-testid="voice-problem">
+              The natural voice could not start, so the Mac voices are reading instead. Choose Natural voice again to
+              try once more.
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2.5">
-            <select
-              value={chosen}
-              disabled={settings === null}
-              onChange={(event) =>
-                change(host.call('host.settings.setSpeech', { voice: event.target.value === '' ? null : event.target.value }))
-              }
-              aria-label="Voice"
-              className="field min-w-0 max-w-72"
-            >
-              <option value="">System voice</option>
-              {sorted.map((voice) => (
-                <option key={voice.voiceURI} value={voice.voiceURI}>
-                  {voice.name}, {voice.lang}
-                </option>
-              ))}
-            </select>
+            <div role="radiogroup" aria-label="Reader" className="seg" data-testid="speaker">
+              {READERS.map((option) => {
+                const selected = (settings?.speaker ?? 'mac') === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={settings === null}
+                    onClick={() => {
+                      if (selected) return;
+                      speaker.cancel();
+                      speaker.clearProblem();
+                      change(host.call('host.settings.setSpeech', { speaker: option.value }));
+                    }}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            {natural ? (
+              <select
+                value={settings?.modelVoice ?? 'af_heart'}
+                disabled={settings === null}
+                onChange={(event) =>
+                  change(host.call('host.settings.setSpeech', { modelVoice: event.target.value as ModelVoice }))
+                }
+                aria-label="Voice"
+                className="field min-w-0 max-w-72"
+              >
+                {Object.entries(MODEL_VOICES).map(([name, label]) => (
+                  <option key={name} value={name}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                value={chosen}
+                disabled={settings === null}
+                onChange={(event) =>
+                  change(host.call('host.settings.setSpeech', { voice: event.target.value === '' ? null : event.target.value }))
+                }
+                aria-label="Voice"
+                className="field min-w-0 max-w-72"
+              >
+                <option value="">System voice</option>
+                {sorted.map((voice) => (
+                  <option key={voice.voiceURI} value={voice.voiceURI}>
+                    {voice.name}, {voice.lang}
+                  </option>
+                ))}
+              </select>
+            )}
             <div role="radiogroup" aria-label="Speed" className="seg" data-testid="speech-rate">
               {SPEEDS.map((option) => {
                 const selected = settings?.speechRate === option.value;

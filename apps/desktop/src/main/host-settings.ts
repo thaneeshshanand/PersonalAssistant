@@ -2,6 +2,7 @@ import { uptime } from 'node:os';
 import { app, nativeTheme } from 'electron';
 import { createDispatcher, hostApi, RpcError, type HostSettings, type RpcHandler } from '@assistant/protocol';
 import type { Listening } from './listening';
+import type { Speaking } from './speaking';
 import { loadAppearance, saveAppearance } from './appearance';
 import { loadPreferences, savePreferences } from './preferences';
 
@@ -21,6 +22,8 @@ function readSettings(preferencesFile: string): HostSettings {
     startAtLogin: app.isPackaged && app.getLoginItemSettings().openAtLogin,
     appearance: nativeTheme.themeSource,
     speakReplies: saved.speakReplies ?? false,
+    speaker: saved.speaker ?? 'mac',
+    modelVoice: saved.modelVoice ?? 'af_heart',
     voice: saved.voice ?? null,
     speechRate: saved.speechRate ?? 1,
     listenInApp: saved.listenInApp ?? false,
@@ -35,6 +38,7 @@ function readSettings(preferencesFile: string): HostSettings {
 export function createHostHandler(options: {
   preferencesFile: string;
   listening: Listening;
+  speaking: Speaking;
 }): RpcHandler {
   const read = (): HostSettings => readSettings(options.preferencesFile);
   return createDispatcher(hostApi, {
@@ -67,6 +71,8 @@ export function createHostHandler(options: {
       const now = read();
       // Switched off: the listening window and the model it holds go at once.
       if (!now.listenInApp) options.listening.close();
+      // Likewise the speaking window, once the Mac voices are chosen.
+      if (now.speaker !== 'model') options.speaking.close();
       return now;
     },
     'host.listen.start': () => {
@@ -75,6 +81,13 @@ export function createHostHandler(options: {
       return options.listening.start(listenLanguage);
     },
     'host.listen.stop': () => options.listening.stop(),
+    'host.speak.say': ({ sentences, rate }) => {
+      const { speaker, modelVoice } = read();
+      if (speaker !== 'model') throw new RpcError('refused', 'The natural voice is not chosen in Settings, Voice.');
+      // The voice saved in Settings; choosing one saves it at once, so "Try it" needs no other.
+      return options.speaking.say(sentences, modelVoice, rate);
+    },
+    'host.speak.stop': () => options.speaking.stop(),
   });
 }
 

@@ -56,6 +56,15 @@ describe('saved preferences', () => {
     expect(loadPreferences(file)).toEqual({ listenInApp: true, listenLanguage: 'ta' });
   });
 
+  it('keeps the Mac voices unless the natural voice was chosen, with a voice that came with the app', () => {
+    writeFileSync(file, JSON.stringify({ speaker: 'cloud', modelVoice: 'af_planted' }));
+    expect(loadPreferences(file)).toEqual({});
+    savePreferences(file, { speaker: 'model', modelVoice: 'bm_george' });
+    expect(loadPreferences(file)).toEqual({ speaker: 'model', modelVoice: 'bm_george' });
+    savePreferences(file, { speaker: 'mac' });
+    expect(onDisk()).toEqual({ speaker: 'mac', modelVoice: 'bm_george' });
+  });
+
   it.each([
     ['nothing at all', ''],
     ['something that is not JSON', 'dark'],

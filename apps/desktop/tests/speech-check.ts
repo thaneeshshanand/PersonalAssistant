@@ -1,13 +1,16 @@
-// Checks the real speech model in the built app:  npm run speech:check
+// Checks the real speech and voice models in the built app:  npm run speech:check
 //
-// Local only, not on GitHub: it needs the model (npm run speech:model), the
-// Mac's own voices and its graphics chip. It makes a recording with a Mac
-// voice, plays it to the app through Chromium's stand-in microphone, switches
-// on Listen in the app, presses the microphone and compares what lands in the
-// message box with what was said. Throwaway data; nothing real is touched.
+// Local only, not on GitHub: it needs both models (npm run speech:model), the
+// Mac's own voices and its graphics chip. First it makes a recording with a
+// Mac voice, plays it to the app through Chromium's stand-in microphone,
+// switches on Listen in the app, presses the microphone and compares what
+// lands in the message box with what was said. Then the natural voice (D-107)
+// reads a reply aloud; the sound it plays is copied out of the speaking
+// window, and the listening model must hear the same words in it. Throwaway
+// data; nothing real is touched. You will hear the reply once.
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
@@ -25,16 +28,103 @@ const words = (text: string): string[] =>
     .split(/\s+/)
     .filter(Boolean);
 
-async function main(): Promise<number> {
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'assistant-speech-check-')));
-  const home = join(scratch, 'home');
+const launchEnv = (scratch: string, run: string): Record<string, string> => {
+  const home = join(scratch, `home-${run}`);
   execFileSync('mkdir', ['-p', home]);
-  // One second of quiet, the sentences with pauses, then a long quiet so the last one ends.
-  const wav = join(scratch, 'words.wav');
-  const joined = join(scratch, 'joined.aiff');
-  execFileSync('say', ['-v', 'Samantha', '-o', joined, `[[slnc 1000]] ${SENTENCES.join(' [[slnc 2500]] ')} [[slnc 4000]]`]);
-  execFileSync('afconvert', ['-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', joined, wav]);
+  return {
+    ...(process.env as Record<string, string>),
+    ASSISTANT_USER_DATA: join(scratch, `data-${run}`),
+    ASSISTANT_ENGINE: 'fake',
+    ASSISTANT_E2E_HOME: home,
+  };
+};
 
+/** Mono samples at `rate`, as a 16-bit WAV file. */
+function writeWav(file: string, samples: Float32Array, rate: number): void {
+  const bytes = Buffer.alloc(44 + samples.length * 2);
+  bytes.write('RIFF', 0);
+  bytes.writeUInt32LE(36 + samples.length * 2, 4);
+  bytes.write('WAVEfmt ', 8);
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(rate, 24);
+  bytes.writeUInt32LE(rate * 2, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write('data', 36);
+  bytes.writeUInt32LE(samples.length * 2, 40);
+  samples.forEach((sample, at) => bytes.writeInt16LE(Math.round(Math.max(-1, Math.min(1, sample)) * 32767), 44 + at * 2));
+  writeFileSync(file, bytes);
+}
+
+/**
+ * The natural voice reads one reply aloud. Returns the sound it played, the
+ * reply's words, and how long it took from sending to the first sound.
+ */
+async function speakNaturally(scratch: string): Promise<{ wav: string; said: string; firstSoundMs: number }> {
+  const app = await electron.launch({ args: [appDir, '--use-mock-keychain'], cwd: appDir, env: launchEnv(scratch, 'speak') });
+  try {
+    const page = await app.firstWindow();
+    await page.locator('[data-testid="core-status"][data-phase="running"]').waitFor({ timeout: 30_000 });
+    await page.getByRole('navigation').locator('[data-section="settings"]').click();
+    const settings = page.getByTestId('voice-settings');
+    await settings.getByRole('checkbox', { name: 'Speak replies' }).check();
+    await settings.getByRole('radio', { name: 'Natural voice' }).click();
+    await settings.getByRole('radio', { name: 'Natural voice', checked: true }).waitFor();
+    // Try it opens the speaking window and loads the model.
+    const opened = Date.now();
+    await settings.getByRole('button', { name: 'Try it' }).click();
+    let speak = app.windows().find((window) => window.url().startsWith('app://speak'));
+    while (!speak && Date.now() - opened < 20_000) {
+      await page.waitForTimeout(100);
+      speak = app.windows().find((window) => window.url().startsWith('app://speak'));
+    }
+    if (!speak) throw new Error('The speaking window did not open.');
+    await page.waitForTimeout(6_000);
+    // From here every sound the page plays is also kept, for the check to read.
+    await speak.evaluate(`(() => {
+      globalThis.__played = [];
+      globalThis.__firstAt = 0;
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        if (this.buffer) {
+          globalThis.__played.push(Array.from(this.buffer.getChannelData(0)));
+          globalThis.__firstAt ||= Date.now();
+        }
+        return start.apply(this, args);
+      };
+    })()`);
+    await page.getByRole('navigation').locator('[data-section="chat"]').click();
+    const sent = Date.now();
+    await page.getByLabel('Message').fill('add todo call Priya on Thursday afternoon');
+    await page.getByRole('button', { name: 'Send' }).click();
+    const reply = page.locator('[data-testid="message"][data-role="assistant"]').last();
+    await reply.waitFor({ timeout: 15_000 });
+    // Speaking ends when the Stop speaking button goes.
+    await page.getByRole('button', { name: 'Stop speaking' }).waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Stop speaking' }).waitFor({ state: 'detached', timeout: 60_000 });
+    const played = (await speak.evaluate(`({ played: __played, firstAt: __firstAt })`)) as { played: number[][]; firstAt: number };
+    const all = played.played.flat();
+    // Silence is a failure too: a model can run and make nothing but zeros.
+    const level = Math.sqrt(all.reduce((sum, sample) => sum + sample * sample, 0) / Math.max(all.length, 1));
+    if (!(level > 0.01)) throw new Error(`The natural voice played ${all.length === 0 ? 'nothing' : 'only silence'}.`);
+    // A second of quiet either side, at the model's rate.
+    const quiet = new Array<number>(24_000).fill(0);
+    const samples = Float32Array.from([...quiet, ...played.played.flat(), ...quiet, ...quiet, ...quiet, ...quiet]);
+    const raw = join(scratch, 'natural-24k.wav');
+    const wav = join(scratch, 'natural.wav');
+    writeWav(raw, samples, 24_000);
+    execFileSync('afconvert', ['-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', raw, wav]);
+    if (process.env['SPEECH_CHECK_KEEP']) execFileSync('cp', [wav, raw, process.env['SPEECH_CHECK_KEEP']]);
+    return { wav, said: 'Added "call Priya on Thursday afternoon" to your list.', firstSoundMs: played.firstAt - sent };
+  } finally {
+    await app.close();
+  }
+}
+
+/** Plays a recording to the app's stand-in microphone; true when enough of the words were heard. */
+async function hear(scratch: string, run: string, wav: string, sentences: string[]): Promise<boolean> {
   const app = await electron.launch({
     args: [
       appDir,
@@ -44,12 +134,7 @@ async function main(): Promise<number> {
       `--use-file-for-fake-audio-capture=${wav}`,
     ],
     cwd: appDir,
-    env: {
-      ...(process.env as Record<string, string>),
-      ASSISTANT_USER_DATA: join(scratch, 'data'),
-      ASSISTANT_ENGINE: 'fake',
-      ASSISTANT_E2E_HOME: home,
-    },
+    env: launchEnv(scratch, run),
   });
   let failed = true;
   try {
@@ -62,7 +147,7 @@ async function main(): Promise<number> {
     const started = Date.now();
     await page.getByTestId('listen-button').click();
     const box = page.getByLabel('Message');
-    const expected = words(SENTENCES.join(' '));
+    const expected = words(sentences.join(' '));
     const status = page.getByTestId('listening-status');
     let heard: string[] = [];
     let stoppedEarly = false;
@@ -89,10 +174,32 @@ async function main(): Promise<number> {
     failed = score < 0.85;
   } finally {
     await app.close();
+  }
+  return !failed;
+}
+
+async function main(): Promise<number> {
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'assistant-speech-check-')));
+  try {
+    // One second of quiet, the sentences with pauses, then a long quiet so the last one ends.
+    const wav = join(scratch, 'words.wav');
+    const joined = join(scratch, 'joined.aiff');
+    execFileSync('say', ['-v', 'Samantha', '-o', joined, `[[slnc 1000]] ${SENTENCES.join(' [[slnc 2500]] ')} [[slnc 4000]]`]);
+    execFileSync('afconvert', ['-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', joined, wav]);
+    console.log('Listening to a Mac voice:');
+    const listened = await hear(scratch, 'listen', wav, SENTENCES);
+
+    console.log('The natural voice reads a reply, and listening hears it:');
+    const natural = await speakNaturally(scratch);
+    console.log(`said: ${natural.said}\nfirst sound ${natural.firstSoundMs} ms after sending`);
+    const spoken = await hear(scratch, 'natural', natural.wav, [natural.said]);
+
+    const ok = listened && spoken;
+    console.log(ok ? 'ok' : 'FAIL');
+    return ok ? 0 : 1;
+  } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
-  console.log(failed ? 'FAIL' : 'ok');
-  return failed ? 1 : 0;
 }
 
 main().then(

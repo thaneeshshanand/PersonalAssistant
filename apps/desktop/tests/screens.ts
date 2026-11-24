@@ -133,6 +133,8 @@ async function main(): Promise<void> {
     // Listening switched on, so the chat shows its microphone.
     await goTo('settings');
     await page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app' }).check();
+    // And the natural voice chosen, so Settings shows its voices.
+    await page.getByTestId('voice-settings').getByRole('radio', { name: 'Natural voice' }).click();
 
     // Last, a request that stops to ask: the approval card stays on the Chat screen.
     await goTo('chat');

@@ -381,6 +381,41 @@ export const LISTEN_LANGUAGES = {
 export const ListenLanguage = z.enum(Object.keys(LISTEN_LANGUAGES) as [keyof typeof LISTEN_LANGUAGES]);
 export type ListenLanguage = z.infer<typeof ListenLanguage>;
 
+/**
+ * The voices that came with the app's voice model (D-108), by their file
+ * names. The first letter says the accent: a for American, b for British.
+ */
+export const MODEL_VOICES = {
+  af_heart: 'Heart, American',
+  af_bella: 'Bella, American',
+  am_michael: 'Michael, American',
+  am_fenrir: 'Fenrir, American',
+  bf_emma: 'Emma, British',
+  bm_george: 'George, British',
+} as const;
+export const ModelVoice = z.enum(Object.keys(MODEL_VOICES) as [keyof typeof MODEL_VOICES]);
+export type ModelVoice = z.infer<typeof ModelVoice>;
+
+/** The most sentences one request may hand the speaking window, and the longest one. */
+export const SPEAK_SENTENCES_LIMIT = 50;
+export const SPEAK_SENTENCE_LIMIT = 2000;
+
+/** Whether the speaking window is speaking, and whether its model failed. Never text. */
+export const SpeakState = z.object({
+  speaking: z.boolean(),
+  problem: z.enum(['model']).nullable(),
+});
+export type SpeakState = z.infer<typeof SpeakState>;
+
+/**
+ * What the speaking window's page may tell the host: whether it has finished,
+ * and with which "say" (`seq`, the host's own count), so that a late report
+ * about earlier sentences is not taken for one about the latest.
+ */
+export const SpeakPageState = z
+  .object({ seq: z.number().int().min(0), ...SpeakState.shape })
+  .strict();
+
 /** What the listening window can be doing, and what stopped it, if anything did. */
 export const ListenState = z.object({
   /** `hearing`: listening, and someone is speaking now. */
@@ -424,6 +459,8 @@ export const events = {
   'host.listen.heard': z.object({ text: z.string().min(1).max(MESSAGE_LIMIT) }).strict(),
   /** Sent by the host: listening started, stopped or could not go on. */
   'host.listen.state': ListenState,
+  /** Sent by the host: the natural voice started or finished speaking, or its model failed. */
+  'host.speak.state': SpeakState.strict(),
 } as const;
 
 export type EventTopic = keyof typeof events;
@@ -438,11 +475,15 @@ export const Appearance = z.enum(['system', 'light', 'dark']);
 export type Appearance = z.infer<typeof Appearance>;
 
 /**
- * How replies are read aloud, by the Mac's own voices in the window. Only the
- * window acts on these; the agent can neither read nor change them.
+ * How replies are read aloud and how the app listens. Only the window and the
+ * host act on these; the agent can neither read nor change them.
  */
 export const SpeechSettings = z.object({
   speakReplies: z.boolean(),
+  /** Who reads replies: the Mac's own voices (at first) or the voice model that came with the app (D-107). */
+  speaker: z.enum(['mac', 'model']),
+  /** The voice model's voice, used while `speaker` is `model`. */
+  modelVoice: ModelVoice,
   /** A system voice by its identifier, or null for the system's default voice. */
   voice: z.string().min(1).max(200).nullable(),
   /** 1 is the voice's ordinary pace. */
@@ -485,6 +526,23 @@ export const hostApi = {
    */
   'host.listen.start': { params: NoParams, result: ListenState },
   'host.listen.stop': { params: NoParams, result: ListenState },
+  /**
+   * Reads sentences aloud with the voice model, in the app's hidden speaking
+   * window (D-107). Refused unless the natural voice is chosen. The voice is
+   * always the one saved in Settings, never the page's choice. Whether it is
+   * speaking arrives as `host.speak.state`.
+   */
+  'host.speak.say': {
+    params: z
+      .object({
+        sentences: z.array(z.string().min(1).max(SPEAK_SENTENCE_LIMIT)).min(1).max(SPEAK_SENTENCES_LIMIT),
+        rate: SpeechSettings.shape.speechRate,
+      })
+      .strict(),
+    result: SpeakState,
+  },
+  /** Stops the voice model at once and drops whatever was waiting. */
+  'host.speak.stop': { params: NoParams, result: SpeakState },
 } satisfies Contract;
 
 export type HostApi = typeof hostApi;

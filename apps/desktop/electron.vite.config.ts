@@ -29,6 +29,8 @@ export default defineConfig({
           index: resolve(__dirname, 'src/preload/index.ts'),
           // The listening window has its own, smaller bridge.
           listen: resolve(__dirname, 'src/preload/listen.ts'),
+          // So has the speaking window.
+          speak: resolve(__dirname, 'src/preload/speak.ts'),
         },
       },
     },

@@ -15,6 +15,7 @@ import {
 import { applySavedAppearance, createHostHandler, openedAtLogin } from './host-settings';
 import { EVENT_CHANNEL, forwardEvent, registerIpc } from './ipc';
 import { createListening, type Listening } from './listening';
+import { createSpeaking, type Speaking } from './speaking';
 import { installApplicationMenu } from './menu';
 import { showNotice } from './notifications';
 import { rendererEntryUrl } from './origin';
@@ -25,6 +26,7 @@ import { FORBIDDEN_SWITCHES, forbiddenSwitch, hasSwitch, switchValue } from './s
 import { superviseCore, type CoreSupervisor } from './supervisor';
 import { TRAY_ICON_1X, TRAY_ICON_2X } from './tray-icon';
 import speechModel from '../../speech-model.json';
+import voiceModel from '../../voice-model.json';
 
 const APP_NAME = 'PersonalAssistant';
 
@@ -33,6 +35,7 @@ let tray: Tray | null = null;
 let supervisor: CoreSupervisor | null = null;
 let uiSession: Session | null = null;
 let listening: Listening | null = null;
+let speaking: Speaking | null = null;
 let quitting = false;
 
 // `--self-test` checks a built app and quits; `--self-test=live` also asks the model one question.
@@ -93,6 +96,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     quitting = true;
     listening?.close();
+    speaking?.close();
     supervisor?.stop();
   });
   void app.whenReady().then(start);
@@ -146,8 +150,11 @@ function start(): void {
       if (topic === 'agent.paused') {
         const paused = (payload as { paused?: unknown }).paused === true;
         refreshTrayMenu(paused);
-        // Pausing stops listening too, whatever the window is doing.
-        if (paused) listening?.stop();
+        // Pausing stops listening and speaking too, whatever the window is doing.
+        if (paused) {
+          listening?.stop();
+          speaking?.stop();
+        }
       }
       // Sent each time a core comes up, including after a restart.
       if (topic === 'core.ready') {
@@ -171,10 +178,19 @@ function start(): void {
       : join(app.getAppPath(), 'resources', 'speech-model'),
     manifest: speechModel,
   });
+  speaking = createSpeaking({
+    toChat: (topic, payload) => forwardEvent(mainWindow, topic, payload),
+    pageRoot: join(__dirname, '../speak'),
+    // Shipped beside the code archive; when running from source, fetched by npm run speech:model.
+    modelRoot: app.isPackaged
+      ? join(process.resourcesPath, 'voice-model')
+      : (testVoiceModelDir() ?? join(app.getAppPath(), 'resources', 'voice-model')),
+    manifest: voiceModel,
+  });
   registerIpc(
     () => mainWindow,
     () => supervisor!.current(),
-    createHostHandler({ preferencesFile, listening }),
+    createHostHandler({ preferencesFile, listening, speaking }),
   );
 
   if (selfTest) {
@@ -205,6 +221,12 @@ function start(): void {
   createTray();
   // Started by macOS at login, the assistant waits in the menu bar until wanted.
   if (!openedAtLogin()) showWindow();
+}
+
+/** Tests point the voice model at an empty folder to see the app manage without it. Source runs only. */
+function testVoiceModelDir(): string | null {
+  const dir = process.env['ASSISTANT_E2E_VOICE_MODEL_DIR'];
+  return dir !== undefined && dir !== '' ? dir : null;
 }
 
 /** A shorter scheduler interval for tests, when one is given and sensible. */
@@ -340,7 +362,11 @@ function openWindow(visible: boolean): BrowserWindow {
   });
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null;
+    speaking?.close();
   });
+  // The page that asked for the speech is gone or starting over, so nothing it asked for is still wanted.
+  window.webContents.on('did-start-loading', () => speaking?.stop());
+  window.webContents.on('render-process-gone', () => speaking?.stop());
 
   void window.loadURL(rendererEntryUrl());
   return window;

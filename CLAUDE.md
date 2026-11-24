@@ -32,6 +32,7 @@ Each rule is beside the test that fails when it is broken. Core tests are in `pa
 | Calendar and file content goes only to providers the user allowed. | `providers.test.ts`: "calendar and file content"; `capabilities.test.ts`: "counts the calendar and files as private content, and nothing else" |
 | The window has no Node access, no network and no inline scripts or styles, and cannot navigate away. All styling is classes in `styles.css`. | app tests: "desktop shell" and "navigation lock" |
 | Only the listening window is granted the microphone, sound only. It shows nothing, reaches nothing outside its page, and passes out only text, never an approval. | app tests: "refuses the microphone to the page"; "voice > listening"; `npm run package:verify`: entitlements, speech model hashes |
+| The speaking window is granted nothing, reaches nothing outside its page, and passes out only whether it is speaking. Only the reply's own words are read, never an approval, and the voice is the saved one. | app tests: "voice > natural voice"; `npm run package:verify`: voice model hashes |
 | Internal error details never cross a process boundary or reach the model. | `rpc.test.ts`: "never sends internal error details over the wire"; `gateway.test.ts`: failures |
 | The activity log shows tampering; remembered text never enters it. | `audit.test.ts`; `memory.test.ts` |
 | The installed app refuses debuggers, altered code and test switches. | `npm run package:verify` |
@@ -62,7 +63,7 @@ Chain with `&&`, never `;`, so a failure stops the commit. Leave the Mac alone w
 - **Plan first near the boundary.** For the gateway, rules, paths, tools, engines, the main process, the bridge, or build settings: plan before writing. Then commit, run a security review of that commit before pushing (`/security-review` in Claude Code, which looks at what is committed here but not yet on `origin`), and push only once it is clean. No pull request will catch it later.
 - **The reason goes in with the change.** A decision is written in `docs/DECISIONS.md` in the same commit. Entries are replaced, never deleted.
 - **Keep the documents true.** A feature: README. Structure: ARCHITECTURE. Anything security-relevant: SECURITY. A choice: DECISIONS. Work started or finished: ROADMAP.
-- **A dependency is a decision.** Adding one needs an entry. The provider libraries, the speech library and Electron stay fixed to exact versions, and the speech model to the address and hashes in `apps/desktop/speech-model.json`.
+- **A dependency is a decision.** Adding one needs an entry. The provider libraries, the speech library and Electron stay fixed to exact versions, and the speech and voice models to the addresses and hashes in `apps/desktop/speech-model.json` and `voice-model.json`.
 - **Prove before extending.** Work down "Not yet proven" in the roadmap before adding features.
 - **Never touch real data.** Runs from source use `PersonalAssistant-dev`; tests use throwaway folders and stand-ins for Google and the providers. Nothing may read or write `~/Library/Application Support/PersonalAssistant`.
 - One copy of the app runs per data folder. If `npm run dev` says "Port 5173 is in use", an older copy is still running.

@@ -3,6 +3,13 @@ import { z } from 'zod';
 import {
   createClient,
   createDispatcher,
+  events,
+  hostApi,
+  MODEL_VOICES,
+  SPEAK_SENTENCE_LIMIT,
+  SPEAK_SENTENCES_LIMIT,
+  SpeakPageState,
+  SpeechSettings,
   createTransportPair,
   RpcError,
   RpcPeer,
@@ -132,5 +139,45 @@ describe('RpcPeer', () => {
     peer.close();
     await expect(pending).rejects.toMatchObject({ code: 'closed' });
     await expect(peer.request('math.add', { a: 1, b: 1 })).rejects.toMatchObject({ code: 'closed' });
+  });
+});
+
+describe('the natural voice on the wire', () => {
+  const say = hostApi['host.speak.say'].params;
+  const state = events['host.speak.state'];
+
+  it('takes a bounded list of bounded sentences and a speed, and nothing else', () => {
+    expect(say.safeParse({ sentences: ['Hello there.'], rate: 1 }).success).toBe(true);
+    expect(say.safeParse({ sentences: Array.from({ length: SPEAK_SENTENCES_LIMIT }, () => 'Hi.'), rate: 1.5 }).success).toBe(true);
+    for (const wrong of [
+      {},
+      { sentences: [], rate: 1 },
+      { sentences: [''], rate: 1 },
+      { sentences: ['x'.repeat(SPEAK_SENTENCE_LIMIT + 1)], rate: 1 },
+      { sentences: Array.from({ length: SPEAK_SENTENCES_LIMIT + 1 }, () => 'Hi.'), rate: 1 },
+      { sentences: ['Hi.'], rate: 0.1 },
+      { sentences: ['Hi.'], rate: 1, voice: 'af_heart' },
+      { sentences: ['Hi.'], rate: 1, extra: true },
+    ]) {
+      expect(say.safeParse(wrong).success, JSON.stringify(wrong).slice(0, 60)).toBe(false);
+    }
+    expect(hostApi['host.speak.stop'].params.safeParse({ now: true }).success).toBe(false);
+  });
+
+  it('says only whether it is speaking and whether the model failed, never text', () => {
+    expect(state.safeParse({ speaking: true, problem: null }).success).toBe(true);
+    expect(state.safeParse({ speaking: false, problem: 'model' }).success).toBe(true);
+    expect(state.safeParse({ speaking: false, problem: null, text: 'Hello' }).success).toBe(false);
+    expect(state.safeParse({ speaking: 'yes', problem: null }).success).toBe(false);
+    expect(state.safeParse({ speaking: false, problem: 'microphone' }).success).toBe(false);
+    expect(SpeakPageState.safeParse({ seq: 3, speaking: false, problem: null }).success).toBe(true);
+    expect(SpeakPageState.safeParse({ seq: -1, speaking: false, problem: null }).success).toBe(false);
+    expect(SpeakPageState.safeParse({ seq: 3, speaking: false, problem: null, sound: [] }).success).toBe(false);
+  });
+
+  it('offers only the voices that came with the app, and the Mac voices first', () => {
+    expect(Object.keys(MODEL_VOICES)).toEqual(['af_heart', 'af_bella', 'am_michael', 'am_fenrir', 'bf_emma', 'bm_george']);
+    expect(SpeechSettings.shape.modelVoice.safeParse('../voice-model.json').success).toBe(false);
+    expect(SpeechSettings.shape.speaker.options).toEqual(['mac', 'model']);
   });
 });

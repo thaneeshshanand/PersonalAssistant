@@ -41,6 +41,7 @@ let pickFile: string;
 let noticesFile: string;
 /** Lines the listening window will "hear" the next time it starts. */
 let listenFile: string;
+let speakFile: string;
 // A stand-in for Google's sign-in and Calendar services, and the file in which
 // the app notes the sign-in page it would have opened in the browser.
 let google: FakeGoogle;
@@ -74,6 +75,7 @@ beforeAll(async () => {
   pickFile = join(userData, 'next-pick.txt');
   noticesFile = join(userData, 'notices.jsonl');
   listenFile = join(userData, 'listen.txt');
+  speakFile = join(userData, 'speak.jsonl');
   browserFile = join(userData, 'browser-url.txt');
   google = await startFakeGoogle();
   providers = await startFakeProviders();
@@ -92,6 +94,7 @@ beforeAll(async () => {
       ASSISTANT_E2E_PICK_FILE: pickFile,
       ASSISTANT_E2E_NOTICES_FILE: noticesFile,
       ASSISTANT_E2E_LISTEN_FILE: listenFile,
+      ASSISTANT_E2E_SPEAK_FILE: speakFile,
       ASSISTANT_E2E_TICK_MS: '300',
       ASSISTANT_E2E_GOOGLE_URL: google.url,
       ASSISTANT_E2E_BROWSER_FILE: browserFile,
@@ -1204,7 +1207,16 @@ describe('voice', () => {
   });
 
   it('accepts only speech settings of the right shape', async () => {
-    for (const params of [{ speechRate: 9 }, { voice: '' }, { speakReplies: 'yes' }, { speakReplies: true, extra: 1 }]) {
+    for (const params of [
+      { speechRate: 9 },
+      { voice: '' },
+      { speakReplies: 'yes' },
+      { speakReplies: true, extra: 1 },
+      { speaker: 'cloud' },
+      { speaker: null },
+      { modelVoice: 'af_planted' },
+      { modelVoice: '../config' },
+    ]) {
       expect(await setSpeech(params), JSON.stringify(params)).toMatchObject({ ok: false, error: { code: 'invalid_params' } });
     }
   });
@@ -1577,6 +1589,320 @@ describe('voice', () => {
     });
   });
 
+  describe('natural voice', () => {
+    type Said = { voice?: string; rate?: number; sentences?: string[]; stop?: true };
+    /** What the speaking stand-in was asked, in order. */
+    const spoken = (): Said[] =>
+      existsSync(speakFile)
+        ? readFileSync(speakFile, 'utf8')
+            .split('\n')
+            .filter((line) => line !== '')
+            .map((line) => JSON.parse(line) as Said)
+        : [];
+    const sentencesSaid = (): string[] => spoken().flatMap((entry) => entry.sentences ?? []);
+    const clearSpoken = (): void => writeFileSync(speakFile, '');
+    const finishNatural = () => app.evaluate(() => void process.emit('assistant-e2e:speak-finished' as never));
+    const speakWindow = (): Page | undefined => app.windows().find((window) => window.url().startsWith('app://speak'));
+    const reader = (name: string) => page.getByTestId('voice-settings').getByRole('radio', { name });
+    const handsFree = () => page.getByRole('button', { name: 'Hands-free' });
+    const consumed = (): boolean => !existsSync(listenFile) || readFileSync(listenFile, 'utf8') === '';
+
+    beforeAll(async () => {
+      await page.keyboard.press('Escape');
+      await finishSpeaking();
+      await goTo('Settings');
+      await speakReplies().check();
+      await page.getByTestId('voice-settings').getByRole('checkbox', { name: 'Speak replies', checked: true }).waitFor();
+    });
+
+    it('refuses to speak with the model while the Mac voices are chosen', async () => {
+      expect(await reader('Mac voices').getAttribute('aria-checked')).toBe('true');
+      clearSpoken();
+      expect(await request('host.speak.say', { sentences: ['Planted words.'], rate: 1 })).toMatchObject({
+        ok: false,
+        error: { code: 'refused' },
+      });
+      expect(spoken()).toEqual([]);
+      expect(speakWindow()).toBeUndefined();
+    });
+
+    it('accepts only requests to speak of the right shape', async () => {
+      for (const params of [
+        {},
+        { sentences: [], rate: 1 },
+        { sentences: [''], rate: 1 },
+        { sentences: ['x'.repeat(2001)], rate: 1 },
+        { sentences: Array.from({ length: 51 }, () => 'Hi.'), rate: 1 },
+        { sentences: ['Hi.'], rate: 9 },
+        { sentences: ['Hi.'], rate: 1, voice: 'bm_george' },
+        { sentences: 'Hi.', rate: 1 },
+      ]) {
+        expect(await request('host.speak.say', params), JSON.stringify(params).slice(0, 80)).toMatchObject({
+          ok: false,
+          error: { code: 'invalid_params' },
+        });
+      }
+    });
+
+    it('speaks a reply with the natural voice when it is chosen', async () => {
+      await reader('Natural voice').click();
+      await expect.poll(() => reader('Natural voice').getAttribute('aria-checked')).toBe('true');
+      expect(await page.getByTestId('voice-settings').innerText()).toContain('voice model that came with the app');
+      // Choosing it opens nothing; the window comes with the first words.
+      expect(speakWindow()).toBeUndefined();
+      clearSpoken();
+      await forget();
+      await ask('add todo heard naturally');
+      await expect.poll(sentencesSaid).toEqual(['Added "heard naturally" to your list.']);
+      expect(spoken()[0]).toMatchObject({ voice: 'af_heart', rate: 1 });
+      // Only the natural voice: the Mac's voices say nothing.
+      expect((await heard()).said).toEqual([]);
+      await stopSpeaking().waitFor();
+      await finishNatural();
+      await stopSpeaking().waitFor({ state: 'detached' });
+      expect(speakWindow()?.url()).toBe('app://speak/index.html');
+    });
+
+    it('reads code-free sentences in the chosen voice and speed', async () => {
+      await goTo('Settings');
+      const settings = page.getByTestId('voice-settings');
+      await settings.getByLabel('Voice').selectOption('bf_emma');
+      await settings.getByRole('radio', { name: 'Faster' }).click();
+      await expect.poll(() => settings.getByRole('radio', { name: 'Faster' }).getAttribute('aria-checked')).toBe('true');
+      clearSpoken();
+      await ask('read aloud');
+      await expect.poll(sentencesSaid).toEqual(['Here is a command:', 'See the guide for more.', 'That is all.']);
+      expect(spoken().every((entry) => entry.voice === 'bf_emma' && entry.rate === 1.25)).toBe(true);
+      await finishNatural();
+      await stopSpeaking().waitFor({ state: 'detached' });
+      await goTo('Settings');
+      await settings.getByLabel('Voice').selectOption('af_heart');
+      await settings.getByRole('radio', { name: 'Normal' }).click();
+      await expect.poll(() => settings.getByRole('radio', { name: 'Normal' }).getAttribute('aria-checked')).toBe('true');
+    });
+
+    it('stops the natural voice when asked, by the button or by Escape', async () => {
+      clearSpoken();
+      await ask('read aloud');
+      await stopSpeaking().waitFor();
+      await stopSpeaking().click();
+      await stopSpeaking().waitFor({ state: 'detached' });
+      await expect.poll(() => spoken().some((entry) => entry.stop === true)).toBe(true);
+
+      clearSpoken();
+      await ask('read aloud');
+      await stopSpeaking().waitFor();
+      await page.keyboard.press('Escape');
+      await stopSpeaking().waitFor({ state: 'detached' });
+      await expect.poll(() => spoken().some((entry) => entry.stop === true)).toBe(true);
+    });
+
+    it('stops the natural voice when the assistant is paused', async () => {
+      clearSpoken();
+      await ask('read aloud');
+      await stopSpeaking().waitFor();
+      await page.getByRole('button', { name: 'Pause', exact: true }).click();
+      await page.locator('[data-testid="core-status"][data-paused="true"]').waitFor();
+      await stopSpeaking().waitFor({ state: 'detached' });
+      await expect.poll(() => spoken().some((entry) => entry.stop === true)).toBe(true);
+      await page.getByRole('button', { name: 'Resume', exact: true }).click();
+      await page.locator('[data-testid="core-status"][data-paused="false"]').waitFor();
+    });
+
+    it('stops the natural voice when the reply is stopped, and never reads an approval with it', async () => {
+      clearSpoken();
+      await goTo('Chat');
+      await send('add 6 todos');
+      await page.getByTestId('approval-card').first().waitFor({ timeout: 10_000 });
+      await page.getByRole('button', { name: 'Stop', exact: true }).click();
+      await expect.poll(() => page.getByRole('button', { name: 'Stop', exact: true }).count()).toBe(0);
+      await page.waitForTimeout(300);
+      expect(sentencesSaid()).toEqual([]);
+      for (const card of await page.getByTestId('approval-card').all()) {
+        await card.getByRole('button', { name: 'Deny' }).click();
+      }
+    });
+
+    it('takes only a finished state of the right shape from the speaking window', async () => {
+      clearSpoken();
+      await ask('read aloud');
+      await stopSpeaking().waitFor();
+      await speakWindow()!.evaluate(`(() => {
+        window.speaking.state({ seq: 999, speaking: false, problem: null });
+        window.speaking.state({ seq: 0, speaking: false, problem: null, planted: 'yes' });
+        window.speaking.state({ speaking: false, problem: null });
+        window.speaking.state('done');
+      })()`);
+      await page.waitForTimeout(500);
+      // None of those counted: it is still speaking.
+      expect(await stopSpeaking().isVisible()).toBe(true);
+      await finishNatural();
+      await stopSpeaking().waitFor({ state: 'detached' });
+    });
+
+    it('refuses every permission to the speaking window', async () => {
+      const outcome = (await speakWindow()!.evaluate(`(async () => {
+        const ask = (constraints) => navigator.mediaDevices.getUserMedia(constraints).then(
+          (stream) => { stream.getTracks().forEach((track) => track.stop()); return 'granted'; },
+          (error) => error.name,
+        );
+        return {
+          sound: await ask({ audio: true }),
+          camera: await ask({ video: true }),
+          screen: await navigator.mediaDevices.getDisplayMedia({ video: true }).then(() => 'granted', (error) => error.name),
+          notifications: await Notification.requestPermission(),
+          clipboard: await navigator.clipboard.readText().then(() => 'read', () => 'refused'),
+          midi: navigator.requestMIDIAccess
+            ? await navigator.requestMIDIAccess().then(() => 'granted', () => 'refused')
+            : 'refused',
+        };
+      })()`)) as Record<string, string>;
+      expect(outcome.screen).not.toBe('granted');
+      expect({ ...outcome, screen: undefined }).toEqual({
+        sound: 'NotAllowedError',
+        camera: 'NotAllowedError',
+        screen: undefined,
+        notifications: 'denied',
+        clipboard: 'refused',
+        midi: 'refused',
+      });
+    });
+
+    it('lets the speaking window reach nothing outside its page', async () => {
+      const speak = speakWindow()!;
+      const reached = (await speak.evaluate(`(async () => {
+        const tryFetch = (url) => fetch(url).then(() => 'reached', () => 'blocked');
+        return {
+          internet: await tryFetch('https://huggingface.co/'),
+          chatPage: await tryFetch('app://assistant/index.html'),
+          listenPage: await tryFetch('app://listen/index.html'),
+          speechModel: await tryFetch('app://listen/speech-model/config.json'),
+          opened: window.open('https://example.com/') !== null,
+        };
+      })()`)) as Record<string, unknown>;
+      expect(reached).toEqual({ internet: 'blocked', chatPage: 'blocked', listenPage: 'blocked', speechModel: 'blocked', opened: false });
+      const surface = (await speak.evaluate(`(async () => {
+        const policy = (await fetch('/index.html')).headers.get('content-security-policy');
+        let evalOutcome = 'ran';
+        try { (0, eval)('1 + 1'); } catch { evalOutcome = 'blocked'; }
+        return {
+          policy,
+          evalOutcome,
+          require: typeof require,
+          process: typeof process,
+          chatBridge: typeof window.assistant,
+          listenBridge: typeof window.listening,
+          bridge: Object.keys(window.speaking).sort(),
+        };
+      })()`)) as Record<string, unknown>;
+      expect(surface).toEqual({
+        policy:
+          "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        evalOutcome: 'blocked',
+        require: 'undefined',
+        process: 'undefined',
+        chatBridge: 'undefined',
+        listenBridge: 'undefined',
+        bridge: ['onCommand', 'state'],
+      });
+      await speak.evaluate(`location.href = 'app://assistant/index.html'`).catch(() => undefined);
+      await page.waitForTimeout(500);
+      expect(speakWindow()?.url()).toBe('app://speak/index.html');
+    });
+
+    it('keeps the speaking window and its model closed to the chat page', async () => {
+      const outcome = await page.evaluate(`(async () => {
+        const tryFetch = (url) => fetch(url).then(() => 'reached', () => 'blocked');
+        return [await tryFetch('app://speak/index.html'), await tryFetch('app://speak/voice-model/config.json')];
+      })()`);
+      expect(outcome).toEqual(['blocked', 'blocked']);
+      for (const method of ['speak:command', 'speak:state', 'host.speak.state']) {
+        expect(await request(method, { kind: 'say' }), method).toMatchObject({ ok: false, error: { code: 'unknown_method' } });
+      }
+    });
+
+    it('listens again only after the natural voice has finished', async () => {
+      await goTo('Settings');
+      await speakReplies().uncheck();
+      await goTo('Chat');
+      await chatToFront();
+      clearSpoken();
+      await forget();
+      const before = await replies().count();
+      hearNext('add todo spoken back');
+      await handsFree().click();
+      await expect.poll(consumed).toBe(true);
+      await expect.poll(() => replies().count(), { timeout: 15_000 }).toBe(before + 1);
+      await expect.poll(sentencesSaid).toEqual(['Added "spoken back" to your list.']);
+
+      // Not while the natural voice is reading, so that it does not hear itself.
+      hearNext('add todo too soon');
+      await page.waitForTimeout(800);
+      expect(consumed()).toBe(false);
+      await finishNatural();
+      await expect.poll(consumed).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
+      await page.keyboard.press('Escape');
+      await box().fill('');
+      await finishNatural();
+      // The Mac's voices said nothing all along.
+      expect((await heard()).said).toEqual([]);
+    });
+
+    it('closes the speaking window when the Mac voices are chosen', async () => {
+      await goTo('Settings');
+      await reader('Mac voices').click();
+      await expect.poll(() => reader('Mac voices').getAttribute('aria-checked')).toBe('true');
+      await expect.poll(() => speakWindow()).toBeUndefined();
+    });
+
+    it('reads with the Mac voice when the voice model is missing', async () => {
+      const data = mkdtempSync(join(tmpdir(), 'assistant-e2e-novoice-'));
+      const ownHome = mkdtempSync(join(tmpdir(), 'assistant-e2e-novoice-home-'));
+      const empty = mkdtempSync(join(tmpdir(), 'assistant-e2e-novoice-model-'));
+      const copy = await electron.launch({
+        args: [appDir, '--use-mock-keychain'],
+        cwd: appDir,
+        env: {
+          ...(process.env as Record<string, string>),
+          ASSISTANT_USER_DATA: data,
+          ASSISTANT_ENGINE: 'fake',
+          ASSISTANT_E2E_HOME: ownHome,
+          ASSISTANT_E2E_VOICE_MODEL_DIR: empty,
+        },
+      });
+      try {
+        const window = await copy.firstWindow();
+        await window.locator('[data-testid="core-status"][data-phase="running"]').waitFor({ timeout: 30_000 });
+        await window.evaluate(recorder);
+        const call = (method: string, params: object) =>
+          window.evaluate(
+            async ([name, p]) => (await (globalThis as unknown as PageGlobals).assistant.request(name, p)) as Reply,
+            [method, params] as const,
+          );
+        expect(await call('host.speak.say', { sentences: ['Hi.'], rate: 1 })).toMatchObject({ ok: false, error: { code: 'refused' } });
+        await window.locator('nav [data-section="settings"]').click();
+        const settings = window.getByTestId('voice-settings');
+        await settings.getByRole('checkbox', { name: 'Speak replies' }).check();
+        await settings.getByRole('radio', { name: 'Natural voice' }).click();
+        await expect.poll(() => settings.getByRole('radio', { name: 'Natural voice' }).getAttribute('aria-checked')).toBe('true');
+        await window.locator('nav [data-section="chat"]').click();
+        await window.getByLabel('Message').fill('add todo read anyway');
+        await window.getByRole('button', { name: 'Send' }).click();
+        await expect
+          .poll(() => window.evaluate(`[...__speech.said]`), { timeout: 10_000 })
+          .toEqual(['Added "read anyway" to your list.']);
+        expect(copy.windows().some((open) => open.url().startsWith('app://speak'))).toBe(false);
+        await window.locator('nav [data-section="settings"]').click();
+        await expect.poll(() => window.getByTestId('voice-problem').innerText()).toContain('Mac voices are reading instead');
+      } finally {
+        await copy.close();
+        for (const dir of [data, ownHome, empty]) rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
   it('keeps the voice settings across a restart', async () => {
     const data = mkdtempSync(join(tmpdir(), 'assistant-e2e-voice-'));
     const ownHome = mkdtempSync(join(tmpdir(), 'assistant-e2e-voice-home-'));
@@ -1612,6 +1938,11 @@ describe('voice', () => {
         voice = (await options.nth(1).getAttribute('value')) ?? '';
         await settings.getByLabel('Voice').selectOption(voice);
         await expect.poll(() => settings.getByLabel('Voice').inputValue()).toBe(voice);
+        // And the natural voice, with a voice of its own.
+        await settings.getByRole('radio', { name: 'Natural voice' }).click();
+        await expect.poll(() => settings.getByRole('radio', { name: 'Natural voice' }).getAttribute('aria-checked')).toBe('true');
+        await settings.getByLabel('Voice').selectOption('bm_george');
+        await expect.poll(() => settings.getByLabel('Voice').inputValue()).toBe('bm_george');
       } finally {
         await first.close();
       }
@@ -1619,6 +1950,8 @@ describe('voice', () => {
         speakReplies: true,
         speechRate: 1.25,
         voice,
+        speaker: 'model',
+        modelVoice: 'bm_george',
       });
 
       const second = await launch();
@@ -1626,6 +1959,9 @@ describe('voice', () => {
         const settings = (await open(second)).getByTestId('voice-settings');
         await expect.poll(() => settings.getByRole('checkbox', { name: 'Speak replies' }).isChecked()).toBe(true);
         expect(await settings.getByRole('radio', { name: 'Faster' }).getAttribute('aria-checked')).toBe('true');
+        await expect.poll(() => settings.getByRole('radio', { name: 'Natural voice' }).getAttribute('aria-checked')).toBe('true');
+        expect(await settings.getByLabel('Voice').inputValue()).toBe('bm_george');
+        await settings.getByRole('radio', { name: 'Mac voices' }).click();
         await expect.poll(() => settings.getByLabel('Voice').inputValue(), { timeout: 10_000 }).toBe(voice);
       } finally {
         await second.close();

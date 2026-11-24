@@ -1,6 +1,6 @@
 # Natural voice: a voice model inside the app reads replies
 
-Status: not built. Written 23 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md) and [listening.md](listening.md), which are built; the listening window is the pattern to copy.
+Status: built 23 Nov 2026 (D-107, D-108). Written 23 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md) and [listening.md](listening.md), which are built; the listening window is the pattern to copy.
 
 ## What the owner asked for
 
@@ -82,17 +82,19 @@ A throwaway hidden window, sandboxed, its own in-memory session, every permissio
 
 1. **The library runs it.** `@huggingface/transformers` 4.3.2 loads `StyleTextToSpeech2Model` and `AutoTokenizer` from the app's own files with `env.allowRemoteModels = false`. `onnxruntime-web` directly was not needed. The library has no `q8f16` data type; that file was loaded by name.
 2. **The phonemizer fits the policy.** `phonemizer` 1.2.1 is eSpeak NG compiled to plain JavaScript (Emscripten's wasm2js), its data built in, so it needs not even `'wasm-unsafe-eval'`. It has no dependencies and no install scripts. Under `LISTEN_CSP` there was no refused script, no policy report and no request outside the page. Its XMLHttpRequest code is Emscripten's lazy-file loader, never reached. Phonemes for the sentence took 73 to 82 ms.
-3. **The model file.** Time to make the 5.3 seconds of speech, after the model was loaded:
+3. **The model file.** Time to make the 5.3 seconds of speech, after the model was loaded, and whether what came out was sound:
 
    | File | Size | WebAssembly | WebGPU |
    |---|---|---|---|
-   | `model_quantized.onnx` | 92 MB | 10.3 s | 11.2 s, then 9.7 s |
-   | `model_q8f16.onnx` | 86 MB | 10.1 s | 87 s, and 50 seconds of noise: broken |
-   | `model_fp16.onnx` | 163 MB | 7.6 s | 0.95 s, then 0.48 s |
+   | `model_quantized.onnx` | 92 MB | 10.3 s, sound | 11.2 s, then 9.7 s, sound |
+   | `model_q8f16.onnx` | 86 MB | 10.1 s, sound | 87 s, 50 seconds of silence |
+   | `model_fp16.onnx` | 163 MB | 7.6 s, sound | 0.95 s, then 0.48 s, but only silence |
+   | `model.onnx` | 326 MB | not measured | 2.2 s, then 1.8 s, sound |
 
-   WebAssembly runs on one thread here (no cross-origin isolation), slower than speech, so it is out. Only `model_fp16.onnx` on WebGPU is fast enough. Loading it takes about 0.65 s. A cold start, loading the model and making a short first sentence ("Sure, I can do that."), took 1.6 s; once loaded, a sentence takes about half a second, and the next is made while one plays. The app grows by about 166 MB (the model and six voices).
+   A correction: the first report took `model_fp16.onnx` on WebGPU as the answer from its time alone. Its output was all zeros, so the voice clips first sent for listening were silent. Every clip is now checked for its loudness, and `npm run speech:check` fails on silence. WebAssembly runs on one thread here (no cross-origin isolation), slower than speech, so it is out. Only `model.onnx`, full precision, on WebGPU makes sound fast enough: a sentence of 15 words in about 1.8 s, three times faster than it is spoken, so the next sentence is ready before the one playing ends. Loading it takes about 1.2 s; a cold start with a short first sentence ("Sure, I can do that.") took 1.45 s. In the app, a reply's first sound came 1.4 s after sending, with the model already loaded. The app grows by about 330 MB (the model and six voices). The owner accepted this and listened again to the real clips.
 4. **Sound plays from the hidden window** with `autoplayPolicy: 'no-user-gesture-required'` and `backgroundThrottling: false`: the `AudioContext` ran, and 5.35 s of sound ended after 5.46 s. The page asked for two permission checks (`background-sync`, `media`, from the audio output); both were refused and sound played anyway, so every permission can stay refused.
-5. **Speeds.** The model's own speed input gives 6.7 s, 5.35 s, 4.7 s and 3.48 s at 0.8, 1, 1.25 and 1.5.
+5. **Speeds.** The model's own speed input gives 6.65 s, 5.3 s, 4.63 s and 3.4 s at 0.8, 1, 1.25 and 1.5, all with sound.
+6. **Heard back.** `npm run speech:check` has the natural voice read a reply in the app, copies the sound it played out of the speaking window, and plays that to the listening model: all of 'Added "call Priya on Thursday afternoon" to your list.' was heard.
 
 `kokoro-js` 1.2.1 was read (its published `dist/kokoro.js`, and its source on GitHub): in a page it fetches each voice from `https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/<id>.bin` and keeps it in the Cache API, and it asks for `@huggingface/transformers` `^3.5.1`. Not used. The tokenizer is one character per token, wrapped in `$` (id 0); the style is row `min(max(tokens - 2, 0), 509)` of the voice's 510 by 256 floats; the output is `waveform`, 24000 samples a second.
 

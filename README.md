@@ -10,7 +10,7 @@ The documents:
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is not yet proven, not built, or on hold
 - [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md): connecting Google Calendar
 - [docs/PLAN.md](docs/PLAN.md): the original plan, kept as it was written
-- [features/](features): the brief each later feature was built from ([voice](features/voice.md), [listening](features/listening.md)), kept as written with a status line
+- [features/](features): the brief each later feature was built from ([voice](features/voice.md), [listening](features/listening.md), [natural voice](features/natural-voice.md)), kept as written with a status line
 - [CLAUDE.md](CLAUDE.md): the rules for working in this repository
 
 ## Status
@@ -33,7 +33,7 @@ It can also use Anthropic, OpenAI and Gemini with an API key, which each of them
 
 The app is drawn as if by hand and lettered in Excalifont, the typeface made for Excalidraw: a whiteboard with ink outlines and pastel fills in light mode, a chalkboard in dark mode. It follows the appearance set in macOS unless you pick one yourself under Settings → App → Appearance (Match macOS, Whiteboard or Chalkboard). Approval cards are coloured by risk, so a high-risk request looks different from a medium one before you read it. Both typefaces ship inside the app and nothing is loaded from the network; their licences are in [apps/desktop/src/renderer/src/assets/fonts](apps/desktop/src/renderer/src/assets/fonts).
 
-Replies can be read aloud by the Mac's own voices, on this Mac and without the network: switch on Speak replies under Settings, Voice, and choose a voice and a speed there. Code and link addresses are left out, and Stop speaking or Escape stops it. To talk to the assistant, switch on Listen in the app under Settings, Voice, and choose the language you speak. A microphone appears beside the message box: click it, speak, and what you said is added to the message for you to send. The sound is turned into text on this Mac by a speech model that comes with the app, and is never kept or sent anywhere. macOS asks once for the microphone. Click the microphone again or press Escape to stop. When running from source, fetch the model once first with `npm run speech:model`. macOS Dictation (the dictation key) also still types into the message box.
+Replies can be read aloud by the Mac's own voices, on this Mac and without the network: switch on Speak replies under Settings, Voice, and choose a voice and a speed there. Code and link addresses are left out, and Stop speaking or Escape stops it. For a more natural sound choose Natural voice there: replies are then read by a voice model that comes with the app and runs on this Mac, in one of six English voices, American or British. Replies in another script are still read by the Mac voices, and so is everything if the model cannot start. To talk to the assistant, switch on Listen in the app under Settings, Voice, and choose the language you speak. A microphone appears beside the message box: click it, speak, and what you said is added to the message for you to send. The sound is turned into text on this Mac by a speech model that comes with the app, and is never kept or sent anywhere. macOS asks once for the microphone. Click the microphone again or press Escape to stop. When running from source, fetch the model once first with `npm run speech:model`. macOS Dictation (the dictation key) also still types into the message box.
 
 With listening on, once you have sent a message, the Hands-free button beside Send reads each reply aloud and then listens; what you say is sent a few seconds after you pause, with a countdown that speaking again, typing or Escape stops. Hands-free ends when an approval is asked for, since approvals are always a click, and when you press Escape or leave the window.
 
@@ -56,8 +56,9 @@ npm run db:generate  # after editing packages/core/src/db/schema.ts
 npm run package      # build the installable macOS app
 npm run package:verify            # check the packaged app from the outside
 npm run package:verify -- --live  # the same, plus one question to the model (uses your subscription)
-npm run speech:model # fetch the speech model (once, about 520 MB) and check it against its pinned hashes
-npm run speech:check # play a recording to the built app's listening window and check the words (local only)
+npm run speech:model # fetch the speech and voice models (once, about 850 MB) and check them against their pinned hashes
+npm run speech:check # play a recording to the built app's listening window and check the words, then have
+                     # the natural voice read a reply and check listening hears it (local only)
 ```
 
 Every push to the main branch runs the type check, the unit tests, the headless core check and an audit of what ships, on GitHub ([.github/workflows/checks.yml](.github/workflows/checks.yml)). The app tests need a Mac and a screen, so they are run here before each commit. Leave the Mac alone while they run, about a minute: hands-free ends when the app's window is no longer in front, so using another app makes those tests fail.
@@ -65,7 +66,7 @@ Every push to the main branch runs the type check, the unit tests, the headless 
 ## Installing the app
 
 ```bash
-npm run speech:model   # once; the app carries the speech model
+npm run speech:model   # once; the app carries the speech and voice models
 npm run package
 ```
 
@@ -76,10 +77,10 @@ Things to know about this build:
 - **It is signed for this Mac only** ("ad hoc"), because no Developer ID certificate is installed. It runs here, but another Mac would refuse it. To sign it properly, install a Developer ID certificate and remove the `identity` line in `apps/desktop/electron-builder.yml`.
 - **macOS may ask for your login password after each rebuild**, to let the new build read the Keychain item that protects its secrets. That is a consequence of ad hoc signing: every build looks like a different app to the Keychain. Choose "Always Allow".
 - **Start at login** is a switch in Settings, in the installed app only.
-- The app is about 1.1 GB, of which about 350 MB is the Claude engine it carries and about 520 MB the speech model.
+- The app is about 1.4 GB, of which about 350 MB is the Claude engine it carries, about 520 MB the speech model and about 330 MB the voice model.
 - **macOS asks for the microphone** the first time you start listening, under the app's own name. Nothing is heard unless Listen in the app is switched on.
 
-`npm run package:verify` checks the result: the switches fixed into the binary, the signatures, that the entitlements are exactly the three expected, what is in the bundle, the speech model against its pinned hashes, and that the app refuses debugger and sandbox switches, cannot be run as plain Node.js, ignores `NODE_OPTIONS` and the switches meant for tests, and will not start from a copy whose code was altered. It works by running the app's own `--self-test`, always against a throwaway data folder and a stand-in keychain, so it never touches real data.
+`npm run package:verify` checks the result: the switches fixed into the binary, the signatures, that the entitlements are exactly the three expected, what is in the bundle, the speech and voice models against their pinned hashes, and that the app refuses debugger and sandbox switches, cannot be run as plain Node.js, ignores `NODE_OPTIONS` and the switches meant for tests, and will not start from a copy whose code was altered. It works by running the app's own `--self-test`, always against a throwaway data folder and a stand-in keychain, so it never touches real data.
 
 ## Layout
 
@@ -100,7 +101,7 @@ CLAUDE.md           rules for working here, read by Claude Code at the start of 
 | Secrets (ciphertext; key held in the login Keychain) | `~/Library/Application Support/PersonalAssistant/secrets.enc.json` |
 | The chosen look and the voice settings | `~/Library/Application Support/PersonalAssistant/preferences.json` |
 | Development runs | `~/Library/Application Support/PersonalAssistant-dev/` |
-| The speech model (not personal data) | inside the installed app; from source, `apps/desktop/resources/speech-model`, which is not in git |
+| The speech and voice models (not personal data) | inside the installed app; from source, `apps/desktop/resources/speech-model` and `voice-model`, which are not in git |
 
 Nothing in those directories is ever readable by the agent, and none of it belongs in this repository.
 
@@ -122,5 +123,6 @@ It also understands `write file notes/a.md some text`, `replace file notes/a.md 
 - It cannot change its own permissions, approve its own requests, schedule its own work or read a secret.
 - Everything it does is written to a log that shows tampering, and its data is encrypted on disk.
 - Only a hidden listening window can hear the microphone, and only once you switch listening on. Speech becomes text on this Mac, and a spoken word never answers an approval.
+- The natural voice speaks from a hidden window of its own that is given no permission at all, and replies never leave the Mac to be read.
 
 The full list of guarantees, who they hold against and where they stop is in [docs/SECURITY.md](docs/SECURITY.md).
