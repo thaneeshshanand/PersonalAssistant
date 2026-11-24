@@ -13,6 +13,7 @@ import { speaker, useSpeaking, useSpeechSettings } from '../lib/speech';
 import { COUNTDOWN_SECONDS, useHandsFree } from '../lib/useHandsFree';
 import { useListening } from '../lib/useListening';
 import { useProviders } from '../lib/useProviders';
+import { useVoiceSession, voiceStatus } from '../lib/useVoiceSession';
 
 /** A reply that is still being produced. */
 interface LiveTurn {
@@ -44,7 +45,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
   conversationRef.current = conversationId;
 
   // Only the reply's own words are read aloud: never tool titles, approvals or anything else.
-  const { speakReplies, listenInApp } = useSpeechSettings();
+  const { speakReplies, listenInApp, alwaysListen, wakePhrase } = useSpeechSettings();
   const speaking = useSpeaking();
   const spoken = useRef(new SentenceStream());
   /** The turn whose reading was stopped: the rest of it stays unsaid. */
@@ -63,11 +64,20 @@ export function ChatPage({ paused }: { paused: boolean }) {
   };
 
   // What is heard is added to the message box. Only hands-free sends it, after a countdown; it never answers an approval.
+  // A request the voice session heard after the wake phrase is sent at once, marked spoken (D-113):
+  // the wake phrase is the intent, and the core then asks before any change (D-109).
   const listening = useListening({
-    onHeard: (text) =>
-      setDraft((current) => (current.trim() === '' ? text : `${current.trimEnd()} ${text}`).slice(0, MESSAGE_LIMIT)),
+    onHeard: (text, now) => {
+      if (now) {
+        setDraft(text);
+        void send({ text, spoken: true });
+        return;
+      }
+      setDraft((current) => (current.trim() === '' ? text : `${current.trimEnd()} ${text}`).slice(0, MESSAGE_LIMIT));
+    },
     onError: setError,
   });
+  const voice = useVoiceSession({ approvals, speaking });
 
   const handsFree = useHandsFree({
     busy: live !== null || speaking,
@@ -77,12 +87,12 @@ export function ChatPage({ paused }: { paused: boolean }) {
     send: () => send(),
   });
 
-  // Hands-free reads every reply aloud, whatever Speak replies says.
-  speakingRef.current = speakReplies || handsFree.on;
+  // Hands-free and the voice session read every reply aloud, whatever Speak replies says.
+  speakingRef.current = speakReplies || handsFree.on || voice.active;
 
   useEffect(() => {
-    if (!speakReplies && !handsFree.on) stopSpeaking();
-  }, [speakReplies, handsFree.on]);
+    if (!speakReplies && !handsFree.on && !voice.active) stopSpeaking();
+  }, [speakReplies, handsFree.on, voice.active]);
 
   // Escape stops the voice, hands-free and listening, wherever the focus is.
   useEffect(() => {
@@ -226,17 +236,19 @@ export function ChatPage({ paused }: { paused: boolean }) {
     bottom.current?.scrollIntoView({ block: 'end' });
   }, [messages, live, approvals]);
 
-  const send = (): Promise<boolean> => {
-    const text = draft.trim();
-    if (!text || live !== null) return Promise.resolve(false);
+  /** Sends the message box, or what the voice session heard, which is marked spoken. */
+  const send = (heard?: { text: string; spoken: true }): Promise<boolean> => {
+    const text = (heard?.text ?? draft).trim();
+    if (!text || liveRef.current !== null) return Promise.resolve(false);
     setError(null);
     setDraft('');
     return core
       .call('chat.send', {
         text,
-        ...(conversationId ? { conversationId } : {}),
+        ...(conversationRef.current ? { conversationId: conversationRef.current } : {}),
         ...(tier === 'auto' ? {} : { tier }),
         ...(pickedProvider === 'auto' ? {} : { provider: pickedProvider }),
+        ...(heard ? { spoken: true } : {}),
       })
       .then(
         () => true,
@@ -328,7 +340,13 @@ export function ChatPage({ paused }: { paused: boolean }) {
         </p>
       )}
 
-      {listening.on && !handsFree.on && (
+      {voice.active && (
+        <p className="meta shrink-0 px-11 pb-1.5" role="status" data-testid="voice-status" data-state={voice.state.state}>
+          {voiceStatus(voice.state.state, wakePhrase)}
+        </p>
+      )}
+
+      {listening.on && !handsFree.on && !alwaysListen && (
         <p className="meta shrink-0 px-11 pb-1.5" role="status" data-testid="listening-status">
           {listening.loading ? 'Getting ready to listen.' : 'Listening. Click the microphone or press Escape to stop.'}
         </p>
@@ -393,7 +411,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
               </option>
             ))}
           </select>
-          {listenInApp && !handsFree.on && (
+          {listenInApp && !alwaysListen && !handsFree.on && (
             <button
               type="button"
               onClick={listening.toggle}
@@ -407,7 +425,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
               <Icon name="microphone" />
             </button>
           )}
-          {listenInApp && (talked || handsFree.on) && (handsFree.on || !listening.on) && (
+          {listenInApp && !alwaysListen && (talked || handsFree.on) && (handsFree.on || !listening.on) && (
             <button
               type="button"
               onClick={handsFree.toggle}

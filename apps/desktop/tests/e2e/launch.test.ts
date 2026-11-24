@@ -2013,6 +2013,10 @@ describe('voice', () => {
 
     beforeAll(async () => {
       await stopListening().catch(() => undefined);
+      // The Mac voices, whose speaking these tests hold and finish by hand.
+      expect(await setSpeech({ speaker: 'mac', speakReplies: false })).toMatchObject({ ok: true });
+      await finishSpeaking();
+      await forget();
       await watchEvents();
     });
 
@@ -2032,11 +2036,37 @@ describe('voice', () => {
       }
     });
 
-    it('in wake mode passes on only what follows the phrase, chooses the chat and leaves the window hidden', async () => {
+    const lastState = async () => (await eventsSeen('host.voice.state')).at(-1) as { state: string } | undefined;
+    const todoTitles = async () =>
+      ((await request('todos.list')) as unknown as { result: { todos: Array<{ title: string }> } }).result.todos.map(
+        (todo) => todo.title,
+      );
+    const pendingApprovals = async () =>
+      ((await request('approvals.pending')) as unknown as { result: { approvals: Array<{ id: string; title: string; spokenAnswer: boolean }> } })
+        .result.approvals;
+    /** Says the wake phrase and a request, and waits for the session to start reading the confirmation. */
+    const askAloud = async (todo: string, state: 'confirming' | 'needs-click' = 'confirming') => {
+      await finishSpeaking();
+      await forget();
+      hearNext(`Hey Assistant, add todo ${todo}`);
+      await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state });
+      // The chat has started reading it out, so finishing the speech is finishing that.
+      const last = state === 'confirming' ? 'Please confirm.' : 'This needs your approval in the app.';
+      await expect.poll(async () => (await heard()).said, { timeout: 5_000 }).toContain(last);
+    };
+    /** Lets the session leave the follow-up and wait for the phrase again. */
+    const backToWaiting = async () => {
+      await finishSpeaking();
+      await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'follow-up' });
+      hearNext('never mind');
+      await expect.poll(lastState, { timeout: 5_000 }).toMatchObject({ state: 'waiting' });
+    };
+
+    it('sends a request after the phrase with no Enter, reads it back from its checked title, and a spoken yes adds it, the window hidden', async () => {
       await goTo('Settings');
       writeFileSync(confirmFile, 'yes');
       expect(await setSpeech({ alwaysListen: true })).toMatchObject({ ok: true, result: { alwaysListen: true } });
-      await expect.poll(() => eventsSeen('host.voice.state')).toContainEqual({ state: 'waiting', approvalId: null, again: false });
+      await expect.poll(lastState).toMatchObject({ state: 'waiting' });
       await showChat(false);
       try {
         // Heard in the background, the window not in front: no phrase, nothing passed on.
@@ -2045,15 +2075,92 @@ describe('voice', () => {
         expect(await eventsSeen('host.listen.heard')).toEqual([]);
         expect(await eventsSeen('host.navigate')).toEqual([]);
 
-        hearNext('Hey Assistant, add todo buy milk');
-        await expect.poll(() => eventsSeen('host.listen.heard')).toEqual([{ text: 'add todo buy milk', send: true }]);
+        await askAloud('buy oat milk');
+        expect(await eventsSeen('host.listen.heard')).toEqual([{ text: 'add todo buy oat milk', send: true }]);
         expect(await eventsSeen('host.navigate')).toEqual([{ section: 'chat' }]);
         expect(await chatVisible()).toBe(false);
-        // The microphone is off while the request is answered.
-        await expect.poll(async () => (await eventsSeen('host.voice.state')).at(-1)).toMatchObject({ state: 'replying' });
+        // The request is marked for a spoken answer by the core, and read from its own title.
+        const [asked] = await pendingApprovals();
+        expect(asked).toMatchObject({ title: 'Add todo "buy oat milk"', spokenAnswer: true });
+        await expect.poll(async () => (await heard()).said).toEqual(['Add todo "buy oat milk".', 'Please confirm.']);
+        await expect.poll(() => page.getByTestId('spoken-answer').count()).toBe(1);
+
+        // The microphone is off while it is read out: a "yes" said now is not heard yet.
+        hearNext('Yes.');
+        await page.waitForTimeout(600);
+        expect(await todoTitles()).not.toContain('buy oat milk');
+        await finishSpeaking();
+        await expect.poll(todoTitles, { timeout: 10_000 }).toContain('buy oat milk');
+        // The reply is read aloud, and the window has stayed hidden all along.
+        await expect.poll(async () => (await heard()).said.join(' ')).toContain('Added "buy oat milk" to your list.');
+        expect(await chatVisible()).toBe(false);
       } finally {
         await showChat(true);
-        await box().fill('');
+      }
+    });
+
+    it('takes a follow-up within 8 seconds without the phrase, and not after', async () => {
+      await finishSpeaking();
+      await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'follow-up' });
+      const users = page.locator('[data-testid="message"][data-role="user"]');
+      const before = await users.count();
+      hearNext('list todos');
+      await expect.poll(() => users.count(), { timeout: 10_000 }).toBe(before + 1);
+      await finishSpeaking();
+      await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'follow-up' });
+      // Eight quiet seconds, and the phrase is needed again.
+      await expect.poll(lastState, { timeout: 12_000 }).toMatchObject({ state: 'waiting' });
+      hearNext('list todos');
+      await page.waitForTimeout(800);
+      expect(await users.count()).toBe(before + 1);
+    });
+
+    it('does not add it on "no", on silence, or on a stray sentence twice', async () => {
+      await askAloud('never one');
+      await finishSpeaking();
+      hearNext('No');
+      await expect.poll(pendingApprovals, { timeout: 10_000 }).toEqual([]);
+      await backToWaiting();
+
+      await askAloud('never two');
+      await finishSpeaking();
+      hearNext('I think so, maybe');
+      await expect.poll(async () => (await heard()).said).toContain('Please say yes or no.');
+      await finishSpeaking();
+      hearNext('Sure, go ahead');
+      await expect.poll(pendingApprovals, { timeout: 10_000 }).toEqual([]);
+      await backToWaiting();
+
+      await askAloud('never three');
+      await finishSpeaking();
+      // Eight seconds with nothing said is a no.
+      await expect.poll(pendingApprovals, { timeout: 15_000 }).toEqual([]);
+      await backToWaiting();
+
+      expect((await todoTitles()).filter((title) => title.startsWith('never'))).toEqual([]);
+    });
+
+    it('reads only the fixed sentence for a request that needs a click, and a heard yes does nothing to it', async () => {
+      await request('permissions.set', { id: 'todos.write', state: 'ask' });
+      try {
+        await askAloud('clicked one', 'needs-click');
+        const [asked] = await pendingApprovals();
+        expect(asked).toMatchObject({ title: 'Add todo "clicked one"', spokenAnswer: false });
+        await expect.poll(async () => (await heard()).said).toEqual(['This needs your approval in the app.']);
+        await finishSpeaking();
+        // The microphone stays off while it waits for a click, so a yes is not even heard.
+        hearNext('Yes.', 'Hey Assistant yes');
+        await page.waitForTimeout(1000);
+        expect(await pendingApprovals()).toHaveLength(1);
+        expect(await todoTitles()).not.toContain('clicked one');
+        expect(await page.getByTestId('spoken-answer').count()).toBe(0);
+        hearNext();
+        // The card's buttons are the way to answer it.
+        await page.getByTestId('approval-card').getByRole('button', { name: 'Deny' }).click();
+        await expect.poll(pendingApprovals, { timeout: 10_000 }).toEqual([]);
+        await backToWaiting();
+      } finally {
+        await request('permissions.set', { id: 'todos.write', state: 'auto' });
       }
     });
 

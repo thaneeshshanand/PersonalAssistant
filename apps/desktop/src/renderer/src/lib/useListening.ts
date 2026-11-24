@@ -16,7 +16,11 @@ const PROBLEMS: Record<NonNullable<ListenState['problem']>, string> = {
  * text on this Mac, and each piece of it is handed to `onHeard`. Nothing is
  * sent by itself; what was heard only lands in the message box.
  */
-export function useListening(options: { onHeard: (text: string) => void; onError: (message: string) => void }) {
+export function useListening(options: {
+  /** `send`: the voice session heard a request after the wake phrase, to be sent at once (D-113). */
+  onHeard: (text: string, send: boolean) => void;
+  onError: (message: string) => void;
+}) {
   const [state, setState] = useState<ListenState>(OFF);
   const latest = useRef(options);
   latest.current = options;
@@ -25,7 +29,7 @@ export function useListening(options: { onHeard: (text: string) => void; onError
     setState(next);
     if (next.state === 'off' && next.problem !== null) latest.current.onError(PROBLEMS[next.problem]);
   });
-  useCoreEvent('host.listen.heard', ({ text }) => latest.current.onHeard(text));
+  useCoreEvent('host.listen.heard', ({ text, send }) => latest.current.onHeard(text, send));
 
   const start = (): void => {
     setState({ state: 'loading', problem: null });

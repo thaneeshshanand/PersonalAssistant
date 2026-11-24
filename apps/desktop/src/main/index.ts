@@ -173,9 +173,10 @@ function start(): void {
         voice?.setPaused(paused);
         refreshTrayMenu();
       }
-      // The voice session follows the turn it started, and its approvals (D-113).
-      if (voice) followForVoice(voice, topic, payload);
+      // The page has each event before the voice session acts on it, so a
+      // request it is told to read out is already on its list (D-113).
       forwardEvent(mainWindow, topic, payload);
+      if (voice) followForVoice(voice, topic, payload);
     },
   });
   supervisor

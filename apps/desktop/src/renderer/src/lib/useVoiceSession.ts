@@ -1,0 +1,77 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ApprovalRequest, VoiceState } from '@assistant/protocol';
+import { host } from './core';
+import { useCoreEvent } from './events';
+import { speaker } from './speech';
+
+const OFF: VoiceState = { state: 'off', approvalId: null, again: false };
+
+/** The one sentence read for a request that needs a click. Nothing of the request itself is read. */
+export const NEEDS_CLICK = 'This needs your approval in the app.';
+
+/**
+ * The chat's part in always listening (D-113). The voice session runs in the
+ * main process; here the chat reads out what the session is waiting on and
+ * says when it is reading aloud, so the session can keep the microphone off.
+ *
+ * What is read for a spoken confirmation is the request's own title, built by
+ * the core from the checked input, never the model's words (D-109). Whether a
+ * heard word is a yes is decided by the session, not here.
+ */
+export function useVoiceSession(options: { approvals: ApprovalRequest[]; speaking: boolean }) {
+  const [state, setState] = useState<VoiceState>(OFF);
+  useCoreEvent('host.voice.state', setState);
+  const active = state.state !== 'off';
+
+  // Reading aloud, with either voice, is told to the session; so is its end when the session stops.
+  const told = useRef(false);
+  useEffect(() => {
+    const now = active && options.speaking;
+    if (now === told.current) return;
+    told.current = now;
+    void host.call('host.voice.speaking', { speaking: now }).catch(() => undefined);
+  }, [active, options.speaking]);
+
+  // Each confirmation, and each second asking, is read once.
+  const read = useRef<string | null>(null);
+  useEffect(() => {
+    if (state.state !== 'confirming' && state.state !== 'needs-click') {
+      read.current = null;
+      return;
+    }
+    const key = `${state.state}:${state.approvalId}:${String(state.again)}`;
+    if (read.current === key) return;
+    if (state.state === 'needs-click') {
+      read.current = key;
+      speaker.say([NEEDS_CLICK]);
+      return;
+    }
+    const request = options.approvals.find((item) => item.id === state.approvalId);
+    // Only a request the core marked for a spoken answer is read out.
+    if (!request?.spokenAnswer) return;
+    read.current = key;
+    speaker.say(state.again ? ['Please say yes or no.'] : [`${request.title}.`, 'Please confirm.']);
+  }, [state, options.approvals]);
+
+  return { state, active };
+}
+
+/** What the status line says the session is doing. */
+export function voiceStatus(state: VoiceState['state'], phrase: string): string {
+  switch (state) {
+    case 'waiting':
+      return `Always listening. Say "${phrase}" and what you want.`;
+    case 'request':
+      return 'Listening. Go ahead.';
+    case 'replying':
+      return 'Answering. The microphone is off while I speak.';
+    case 'follow-up':
+      return 'Listening for anything else, without the name.';
+    case 'confirming':
+      return 'Say yes or no, or answer below.';
+    case 'needs-click':
+      return 'This needs your approval below; a spoken yes cannot give it.';
+    case 'off':
+      return '';
+  }
+}

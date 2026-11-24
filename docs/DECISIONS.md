@@ -508,7 +508,7 @@ Everything else in D-101 holds. Approvals stay a click: what is heard only goes 
 Costs: a sentence the model mis-heard is sent after the countdown unless you stop it, and any voice the microphone picks up counts as yours.
 
 ### D-107 · A hidden speaking window reads replies with a voice model
-23 Nov 2026 · In force
+23 Nov 2026 · In force · "Tool titles and approvals are never read" is replaced by D-114 for a spoken confirmation's title
 Replaces the reading half of D-098. You found the Mac's voices mechanical and chose, when asked, a neural voice model shipped with the app and run on this Mac, the way listening runs Whisper. You accepted the costs below when step 1 of `features/natural-voice.md` reported.
 A third window, the speaking window, does it. It is hidden and is given nothing: no microphone, no network, no permission of any kind. It loads one fixed page from the app's own files (`out/speak`, built on its own like the listening page) in an in-memory session of its own, at `app://speak`, under the listening window's content policy, unchanged. The phonemizer needs no more than that (D-108). Its session cancels every request not for its own page, and it cannot navigate. Its bridge has two things on it: take a command, say how speaking is going. Only a state crosses back, with exactly the known fields, from that window's top frame: speaking or not, and whether the model failed. Never text, never sound.
 Reply text reaches it only from the main process, as a bounded list of bounded sentences (`host.speak.say`), and only while Natural voice is chosen. The chat window decides what is read exactly as before (`lib/speakable.ts`), so tool titles and approvals are never read. The chat window is unchanged: no new permission, no network, the same policy, and its bridge still has exactly `request` and `onEvent`. The agent cannot make the app speak, stop it, or change the voice: these are host requests and host settings.
@@ -574,6 +574,17 @@ A small state machine in the main process (`src/main/voice-session.ts`, unit-tes
 - After ten minutes without a request, the session closes the listening window and opens it again in wake mode, which is the only way the speech model's memory is let go: step 1 found that disposing of it inside the page freed nothing. The wake word is not heard for the two seconds or so this takes.
 Reading the confirmation and the fixed sentence for a click aloud, and sending at once, are the chat's part (step 4 of the brief).
 Turned down: the session in the chat page (its timers stop while it is hidden), Whisper medium in a window of its own (sound would cross from one window to another), matching yes and no in the listening page (a page would then decide an answer).
+
+### D-114 · The chat sends a spoken request at once and reads a spoken confirmation's title
+24 Nov 2026 · In force
+The chat's part in always listening (step 4 of `features/always-listening.md`). Replaces, for spoken confirmations only, D-098's and D-107's "approvals are never read".
+- A request the voice session heard after the wake phrase arrives as `host.listen.heard` with `send: true`. The chat puts it in the message box and sends it at once, marked spoken, with no countdown: the wake phrase is the intent, and the 1.2-second pause is the gap. The core then asks before any change (D-109).
+- While the session is on, every reply is read aloud whatever Speak replies says, as hands-free does, and the chat tells the session when it starts and stops reading (`host.voice.speaking`).
+- For a spoken confirmation the chat reads the request's own title, built by the core from the checked input, followed by "Please confirm", and "Please say yes or no" the second time. It reads only a request the core marked `spokenAnswer`. For a request that needs a click it reads one fixed sentence, "This needs your approval in the app", and nothing of the request. Whether a heard word is a yes is still the session's to decide, never the chat's.
+- The approval card says when a request can be answered aloud. Its buttons still work.
+- While always listening is on, the chat's own microphone button and Hands-free are hidden, since the session is listening already; a status line says what it is doing. With it off, both are as before.
+- Settings, Voice gains Always listen, the wake name and a plain account of what it costs: the microphone stays open, macOS shows its dot, and any voice that says the name counts as yours.
+Turned down: making Hands-free a client of the session, as the brief suggested; with always listening on it would do nothing the session does not.
 
 ## The look
 

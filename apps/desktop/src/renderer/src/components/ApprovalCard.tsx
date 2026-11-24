@@ -81,6 +81,12 @@ export function ApprovalCard({ request }: { request: ApprovalRequest }) {
 
         {request.secondOpinion && <SecondOpinionLine opinion={request.secondOpinion} />}
 
+        {request.spokenAnswer && (
+          <p className="text-muted" data-testid="spoken-answer">
+            You asked aloud, so you can answer aloud: say yes or no. The buttons work too.
+          </p>
+        )}
+
         <div className="mt-1 flex flex-wrap gap-3">
           <button type="button" disabled={busy} onClick={() => answer('approve')} className="btn btn-primary">
             Approve once

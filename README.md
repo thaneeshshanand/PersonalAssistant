@@ -10,7 +10,7 @@ The documents:
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is not yet proven, not built, or on hold
 - [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md): connecting Google Calendar
 - [docs/PLAN.md](docs/PLAN.md): the original plan, kept as it was written
-- [features/](features): the brief each later feature was built from ([voice](features/voice.md), [listening](features/listening.md), [natural voice](features/natural-voice.md)), kept as written with a status line
+- [features/](features): the brief each later feature was built from ([voice](features/voice.md), [listening](features/listening.md), [natural voice](features/natural-voice.md), [always listening](features/always-listening.md)), kept as written with a status line
 - [CLAUDE.md](CLAUDE.md): the rules for working in this repository
 
 ## Status
@@ -37,6 +37,8 @@ Replies can be read aloud by the Mac's own voices, on this Mac and without the n
 
 With listening on, once you have sent a message, the Hands-free button beside Send reads each reply aloud and then listens; what you say is sent a few seconds after you pause, with a countdown that speaking again, typing or Escape stops. Hands-free ends when an approval is asked for, since approvals are always a click, and when you press Escape or leave the window.
 
+Always listen, under Settings, Voice, keeps listening whenever the app runs, window open or not. Say the wake name ("Hey Assistant" until you rename it) and what you want, such as "Hey Assistant, add buy milk to my list". It is sent at once, the reply is read aloud, and for about 8 seconds afterwards you can say more without the name. Before a change the assistant reads it back, "Add todo "buy milk". Please confirm.", and a "yes" or "confirm" does it, "no" or silence does not. Only small changes can be confirmed aloud; anything bigger says "This needs your approval in the app" and waits for a click. macOS asks before it is switched on, the microphone stays open and macOS shows its orange dot, and any voice that says the name counts as yours. Stop Listening in the menu bar, or Pause, stops it.
+
 It can be built into an installable app; see [Installing the app](#installing-the-app).
 
 ## Commands
@@ -56,7 +58,7 @@ npm run db:generate  # after editing packages/core/src/db/schema.ts
 npm run package      # build the installable macOS app
 npm run package:verify            # check the packaged app from the outside
 npm run package:verify -- --live  # the same, plus one question to the model (uses your subscription)
-npm run speech:model # fetch the speech and voice models (once, about 850 MB) and check them against their pinned hashes
+npm run speech:model # fetch the speech, voice and wake models (once, about 930 MB) and check them against their pinned hashes
 npm run speech:check # play a recording to the built app's listening window and check the words, then have
                      # the natural voice read a reply and check listening hears it (local only)
 ```
@@ -77,10 +79,10 @@ Things to know about this build:
 - **It is signed for this Mac only** ("ad hoc"), because no Developer ID certificate is installed. It runs here, but another Mac would refuse it. To sign it properly, install a Developer ID certificate and remove the `identity` line in `apps/desktop/electron-builder.yml`.
 - **macOS may ask for your login password after each rebuild**, to let the new build read the Keychain item that protects its secrets. That is a consequence of ad hoc signing: every build looks like a different app to the Keychain. Choose "Always Allow".
 - **Start at login** is a switch in Settings, in the installed app only.
-- The app is about 1.4 GB, of which about 350 MB is the Claude engine it carries, about 520 MB the speech model and about 330 MB the voice model.
+- The app is about 1.4 GB, of which about 350 MB is the Claude engine it carries, about 520 MB the speech model, about 330 MB the voice model and about 83 MB the wake model.
 - **macOS asks for the microphone** the first time you start listening, under the app's own name. Nothing is heard unless Listen in the app is switched on.
 
-`npm run package:verify` checks the result: the switches fixed into the binary, the signatures, that the entitlements are exactly the three expected, what is in the bundle, the speech and voice models against their pinned hashes, and that the app refuses debugger and sandbox switches, cannot be run as plain Node.js, ignores `NODE_OPTIONS` and the switches meant for tests, and will not start from a copy whose code was altered. It works by running the app's own `--self-test`, always against a throwaway data folder and a stand-in keychain, so it never touches real data.
+`npm run package:verify` checks the result: the switches fixed into the binary, the signatures, that the entitlements are exactly the three expected, what is in the bundle, the speech, voice and wake models against their pinned hashes, and that the app refuses debugger and sandbox switches, cannot be run as plain Node.js, ignores `NODE_OPTIONS` and the switches meant for tests, and will not start from a copy whose code was altered. It works by running the app's own `--self-test`, always against a throwaway data folder and a stand-in keychain, so it never touches real data.
 
 ## Layout
 
@@ -101,7 +103,7 @@ CLAUDE.md           rules for working here, read by Claude Code at the start of 
 | Secrets (ciphertext; key held in the login Keychain) | `~/Library/Application Support/PersonalAssistant/secrets.enc.json` |
 | The chosen look and the voice settings | `~/Library/Application Support/PersonalAssistant/preferences.json` |
 | Development runs | `~/Library/Application Support/PersonalAssistant-dev/` |
-| The speech and voice models (not personal data) | inside the installed app; from source, `apps/desktop/resources/speech-model` and `voice-model`, which are not in git |
+| The speech, voice and wake models (not personal data) | inside the installed app; from source, `apps/desktop/resources/speech-model`, `voice-model` and `wake-model`, which are not in git |
 
 Nothing in those directories is ever readable by the agent, and none of it belongs in this repository.
 
@@ -122,7 +124,7 @@ It also understands `write file notes/a.md some text`, `replace file notes/a.md 
 - It reaches one workspace folder and whatever else you share through the macOS folder dialog, and nothing beyond.
 - It cannot change its own permissions, approve its own requests, schedule its own work or read a secret.
 - Everything it does is written to a log that shows tampering, and its data is encrypted on disk.
-- Only a hidden listening window can hear the microphone, and only once you switch listening on. Speech becomes text on this Mac, and a spoken word never answers an approval.
+- Only a hidden listening window can hear the microphone, and only once you switch listening on. Speech becomes text on this Mac. A spoken "yes" can confirm only a small change that would have run without asking if typed; every other approval is a click.
 - The natural voice speaks from a hidden window of its own that is given no permission at all, and replies never leave the Mac to be read.
 
 The full list of guarantees, who they hold against and where they stop is in [docs/SECURITY.md](docs/SECURITY.md).
