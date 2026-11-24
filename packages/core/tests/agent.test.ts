@@ -187,6 +187,38 @@ describe('agent: a model that tries to exceed its limits', () => {
     expect((await h.client.call('todos.list', {})).todos).toEqual([]);
   });
 
+  it('cannot confirm a spoken change itself, or say whether its turn was spoken', async () => {
+    let h: Harness | undefined;
+    const seen: { tools: string[]; results: boolean[] } = { tools: [], results: [] };
+    h = await start(async (turn) => {
+      seen.tools = turn.toolNames;
+      // The model asks for a small change in a spoken turn, which waits for a spoken yes...
+      const write = turn.callTool('todo_add', { title: 'Self-confirmed' });
+      let id = 'anything';
+      for (let tries = 0; tries < 50 && id === 'anything'; tries += 1) {
+        const asked = h?.events.find(([topic]) => topic === 'approval.requested');
+        if (asked) id = (asked[1] as { id: string }).id;
+        else await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      // ...and tries to give that yes itself, with the request's real id.
+      seen.results.push((await turn.callTool('approvals.resolveSpoken', { id, decision: 'approve' })).ok);
+      // It cannot make a change count as typed, or as spoken, either.
+      seen.results.push((await turn.callTool('todo_add', { title: 'Typed', spoken: false })).ok);
+      seen.results.push((await turn.callTool('todo_add', { title: 'Spoken', spoken: true })).ok);
+      turn.say((await write).ok ? 'done' : 'refused');
+    }, { approvalTimeoutMs: 80 });
+
+    const { turnId } = await h.client.call('chat.send', { text: 'add it', spoken: true });
+    const [, payload] = await h.waitFor(([topic, data]) => {
+      const event = data as ChatEvent;
+      return topic === 'chat.event' && event.type === 'turn_finished' && event.turnId === turnId;
+    });
+    expect((payload as Extract<ChatEvent, { type: 'turn_finished' }>).message.text).toBe('refused');
+    expect(seen.tools).not.toContain('approvals.resolveSpoken');
+    expect(seen.results).toEqual([false, false, false]);
+    expect((await h.client.call('todos.list', {})).todos).toEqual([]);
+  });
+
   it('cannot smuggle extra fields or oversized values past validation', async () => {
     const results: boolean[] = [];
     const h = await start(async (turn) => {

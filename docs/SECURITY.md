@@ -37,6 +37,7 @@ Each of these is a property the code has today. Most are held in place by a test
 - Changes beyond five in one request, any action under a capability set to "ask", replacing or moving a file, and any change made after reading a file's contents all need your approval.
 - "Always allow" covers one kind of action in one folder at its ordinary risk. It does not apply once a request has read outside content, and it is never offered for high-risk actions.
 - Any change that needs approval, or would run on a saved approval, first gets an independent check: a separate model call, shown only your request and the proposed action, judges whether one follows from the other. Its opinion appears on the approval card. It can make a decision stricter and never looser, and a failed or unreadable check counts as doubt.
+- A spoken message is never looser than the same message typed (D-109). A change that would have run without asking is asked about first, and only that kind of request may be confirmed aloud. Everything that asks when typed still needs a click, and a heard word can never answer it: the core refuses a spoken answer unless the request is marked for one. A spoken confirmation never offers "always", is refused after 20 seconds unanswered, and after a spoken yes the rules are applied again as if it were typed, so a change that now needs a click is refused. Only the app's main process can give a spoken answer: the request for it is not in the API the window may call, and it is not a tool. The activity log records which answers were spoken.
 
 ### Content from outside
 
@@ -123,5 +124,7 @@ Each of these is a property the code has today. Most are held in place by a test
 - **The speaking window's content policy is the listening window's.** It may compile WebAssembly and read the app's own files. It shows nothing, and the text it is given is only spoken.
 - **The voice model is a large file trusted by its hash**, like the speech model: about 330 MB from Hugging Face, parsed inside the sandboxed speaking window. The phonemizer it uses carries eSpeak NG, which is GPL-3.0; that matters only if the app is ever given to others (D-108).
 - **The speech model is a large file trusted by its hash.** It is about 520 MB of data from Hugging Face, checked against hashes pinned in the repository. A hash proves it is the file that was pinned, not that the file is free of faults, and the runtime that reads it parses it inside the sandboxed listening window.
+- **A spoken yes is anyone's yes.** Once spoken confirmation is in use, a recording, a video call or a visitor could ask for a low-risk change and confirm it aloud. Nothing that needs a click can be reached that way. The voice session that hears confirmations is not built yet.
+- **A spoken confirmation of a small change gets no independent check**, just as the same change typed would run without one (D-110).
 - **Much of this has been tested against stand-ins.** What has not yet run against the real Google, real provider keys or a real installed launch is listed in [ROADMAP.md](ROADMAP.md).
 - **Build tools carry known advisories**, none in anything that ships. See [ROADMAP.md](ROADMAP.md).

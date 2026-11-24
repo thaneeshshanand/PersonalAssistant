@@ -172,6 +172,12 @@ export const ApprovalRequest = z.object({
   alwaysAllowLabel: z.string().nullable(),
   /** Null when no independent check was run for this action. */
   secondOpinion: SecondOpinion.nullable(),
+  /**
+   * True only for a change from a spoken turn that would have run without
+   * asking had it been typed (D-109). Only then may a spoken yes answer it;
+   * everything else needs a click. Decided by the core, never by a client.
+   */
+  spokenAnswer: z.boolean(),
   createdAt: z.string(),
   expiresAt: z.string(),
 });

@@ -6,7 +6,7 @@ import type { AuditLog } from '../security/audit';
 import { MAX_PENDING_PER_RUN, type InboxStore, type StoredAction } from '../security/inbox';
 import { capabilityInfo, holdsPrivateContent } from '../security/capabilities';
 import type { RiskJudge } from '../security/judge';
-import { decide, type PolicyDecision } from '../security/policy';
+import { decide, SPOKEN_CONFIRM_REASON, type PolicyDecision } from '../security/policy';
 import type { RuleStore } from '../security/rules';
 import { ToolError, type AnyTool, type ToolAssessment, type ToolDescription } from './tool';
 
@@ -19,6 +19,11 @@ export interface TurnContext {
   /** What the user asked for in this turn, for the independent check. */
   userRequest: string;
   mode: 'interactive' | 'unattended';
+  /**
+   * The user's message was spoken (D-109). Changes that would run without
+   * asking are then confirmed first, and only those may be confirmed aloud.
+   */
+  spoken?: boolean;
   /** The provider whose model is making the requests, and what it is called on screen. */
   engine: string;
   engineLabel: string;
@@ -179,8 +184,12 @@ export class ToolGateway {
 
     let assessment = this.#assess(tool, input);
     let decision = this.#decide(tool, assessment, turn);
+    // What the same request would get had it been typed. A spoken
+    // confirmation exists only where this is "allow", and the independent
+    // check below runs exactly where it would for a typed request.
+    const typed = decision.spokenAnswer ? this.#decide(tool, assessment, turn, { typed: true }) : decision;
     const coveredByRule =
-      decision.decision === 'allow' && decision.reasons.includes('Covered by a saved approval.');
+      typed.decision === 'allow' && typed.reasons.includes('Covered by a saved approval.');
 
     // A second opinion on anything that changes something and is either about
     // to be put to the user or about to run on a standing approval. It can
@@ -198,7 +207,7 @@ export class ToolGateway {
       this.#deps.judge &&
       changesSomething &&
       !inboxFull &&
-      (decision.decision === 'ask' || coveredByRule)
+      (typed.decision === 'ask' || coveredByRule)
     ) {
       opinion = await this.#deps.judge.review({
         userRequest: turn.userRequest,
@@ -214,8 +223,14 @@ export class ToolGateway {
         decision = {
           decision: 'ask',
           risk: opinion.verdict === 'dangerous' ? 3 : (Math.max(decision.risk, 2) as RiskTier),
-          reasons: [...decision.reasons.filter((reason) => reason !== 'Covered by a saved approval.')],
+          reasons: [
+            ...decision.reasons.filter(
+              (reason) => reason !== 'Covered by a saved approval.' && reason !== SPOKEN_CONFIRM_REASON,
+            ),
+          ],
           canSaveApproval: false,
+          // A doubt raised by the check is answered with a click, never aloud.
+          spokenAnswer: false,
         };
       }
     }
@@ -237,6 +252,8 @@ export class ToolGateway {
         reasons: decision.reasons,
         tainted: turn.state.tainted,
         mode: turn.mode,
+        spoken: turn.spoken === true,
+        spokenAnswer: decision.spokenAnswer,
         secondOpinion: opinion,
         ...context,
       },
@@ -306,6 +323,7 @@ export class ToolGateway {
           reasons: decision.reasons,
           alwaysAllowLabel: offered?.label ?? null,
           secondOpinion: opinion,
+          spokenAnswer: decision.spokenAnswer,
         },
         turn.signal,
       );
@@ -314,7 +332,7 @@ export class ToolGateway {
         kind: 'approval',
         actor: outcome === 'approved' || outcome === 'denied' ? 'user' : 'system',
         ...ref,
-        data: { tool: name, outcome, always: answer.always },
+        data: { tool: name, outcome, always: answer.always, ...(answer.spoken ? { via: 'voice' } : {}) },
       });
       if (outcome !== 'approved') {
         const why =
@@ -338,8 +356,19 @@ export class ToolGateway {
       // Settings, or the target itself, may have changed while the request was
       // waiting. An approval answers the question that was asked, nothing more.
       assessment = this.#assess(tool, input);
-      decision = this.#decide(tool, assessment, turn);
-      if (decision.decision === 'deny') return refuse(decision.risk, decision.reasons.join(' '));
+      if (answer.spoken) {
+        // A spoken yes answers only a change that would run without asking had
+        // it been typed. If that is no longer so (the capability set to Ask,
+        // outside content read, Pause), it is not enough.
+        decision = this.#decide(tool, assessment, turn, { typed: true });
+        if (decision.decision === 'deny') return refuse(decision.risk, decision.reasons.join(' '));
+        if (decision.decision !== 'allow') {
+          return refuse(decision.risk, 'This now needs your approval in the app; a spoken yes is not enough.');
+        }
+      } else {
+        decision = this.#decide(tool, assessment, turn);
+        if (decision.decision === 'deny') return refuse(decision.risk, decision.reasons.join(' '));
+      }
     }
 
     try {
@@ -475,7 +504,7 @@ export class ToolGateway {
     }
   }
 
-  #decide(tool: AnyTool, assessment: ToolAssessment, turn: TurnContext): PolicyDecision {
+  #decide(tool: AnyTool, assessment: ToolAssessment, turn: TurnContext, options: { typed?: boolean } = {}): PolicyDecision {
     const label = capabilityInfo(tool.capability).label;
     // A scheduled task can use only the capabilities it was given, however
     // Permissions is set; it is never wider than Permissions either.
@@ -494,7 +523,12 @@ export class ToolGateway {
       },
       capabilityState: this.#deps.acl.state(tool.capability),
       paused: this.#deps.acl.paused(),
-      run: { mode: turn.mode, tainted: turn.state.tainted, writesSoFar: turn.state.writes },
+      run: {
+        mode: turn.mode,
+        tainted: turn.state.tainted,
+        writesSoFar: turn.state.writes,
+        spoken: options.typed === true ? false : turn.spoken === true,
+      },
       hasSavedApproval:
         assessment.alwaysAllow !== undefined &&
         this.#deps.rules.has(tool.name, assessment.alwaysAllow.scopeKey),

@@ -39,6 +39,11 @@ export interface PolicyInput {
     tainted: boolean;
     /** Writes already performed in this turn. */
     writesSoFar: number;
+    /**
+     * The user's message was spoken (D-109). It only makes the decision
+     * stricter. Ignored for an unattended run, which has no one to speak.
+     */
+    spoken?: boolean | undefined;
   };
   /** The user previously chose "always allow" for exactly this kind of action. */
   hasSavedApproval: boolean;
@@ -54,9 +59,37 @@ export interface PolicyDecision {
    * by the action's own nature, not because circumstances raised it.
    */
   canSaveApproval: boolean;
+  /**
+   * True only when a spoken yes may answer this "ask": the change would have
+   * been allowed without asking had the message been typed. Every other ask
+   * needs a click, and an allow or deny never has it.
+   */
+  spokenAnswer: boolean;
 }
 
+export const SPOKEN_CONFIRM_REASON = 'Asked aloud: say yes to confirm.';
+
+/**
+ * The decision for a turn. A spoken turn gets exactly the typed decision,
+ * except that a change the typed decision would allow is asked about first,
+ * and that ask alone may be answered aloud. Spoken is never looser than typed.
+ */
 export function decide(input: PolicyInput): PolicyDecision {
+  const typed = decideTyped(input);
+  const spoken = input.run.spoken === true && input.run.mode === 'interactive';
+  if (spoken && typed.decision === 'allow' && input.tool.effect !== 'read') {
+    return {
+      decision: 'ask',
+      risk: typed.risk,
+      reasons: [...typed.reasons, SPOKEN_CONFIRM_REASON],
+      canSaveApproval: false,
+      spokenAnswer: true,
+    };
+  }
+  return typed;
+}
+
+function decideTyped(input: PolicyInput): PolicyDecision {
   const { tool, run } = input;
 
   const deny = (reason: string): PolicyDecision => ({
@@ -64,6 +97,7 @@ export function decide(input: PolicyInput): PolicyDecision {
     risk: 4,
     reasons: [reason],
     canSaveApproval: false,
+    spokenAnswer: false,
   });
   if (input.paused) return deny('The assistant is paused.');
   if (input.capabilityState === 'off') {
@@ -99,9 +133,9 @@ export function decide(input: PolicyInput): PolicyDecision {
 
   if (input.capabilityState === 'ask') {
     reasons.push(`"${tool.capabilityLabel}" is set to always ask.`);
-    return { decision: 'ask', risk: tier, reasons, canSaveApproval: false };
+    return { decision: 'ask', risk: tier, reasons, canSaveApproval: false, spokenAnswer: false };
   }
-  if (tier <= 1) return { decision: 'allow', risk: tier, reasons, canSaveApproval: false };
+  if (tier <= 1) return { decision: 'allow', risk: tier, reasons, canSaveApproval: false, spokenAnswer: false };
   // A standing approval covers an action's ordinary risk only. If outside
   // content, a bulk change or an unattended run raised the tier, the user is
   // asked again; otherwise an injected instruction could ride on an old approval.
@@ -111,8 +145,9 @@ export function decide(input: PolicyInput): PolicyDecision {
       risk: tier,
       reasons: [...reasons, 'Covered by a saved approval.'],
       canSaveApproval: false,
+      spokenAnswer: false,
     };
   }
   if (reasons.length === 0) reasons.push('Changes existing data.');
-  return { decision: 'ask', risk: tier, reasons, canSaveApproval: tier === 2 && !raised };
+  return { decision: 'ask', risk: tier, reasons, canSaveApproval: tier === 2 && !raised, spokenAnswer: false };
 }

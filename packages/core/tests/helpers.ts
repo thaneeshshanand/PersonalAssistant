@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   api,
+  voiceApi,
   createClient,
   createTransportPair,
   RpcPeer,
@@ -66,6 +67,8 @@ type Emitted = [topic: string, payload: unknown];
 
 export interface Harness {
   client: Client<typeof api>;
+  /** What the app's main process may also call: the voice session's requests (D-109). */
+  voice: Client<typeof voiceApi>;
   /** Raw peer, for calling methods the typed client would refuse to send. */
   peer: RpcPeer;
   events: Emitted[];
@@ -78,6 +81,11 @@ export interface Harness {
   waitFor(predicate: (event: Emitted) => boolean, timeoutMs?: number): Promise<Emitted>;
   /** Answers every approval request the same way, as the user would by clicking. */
   answerApprovals(decision: 'approve' | 'always' | 'deny'): ApprovalRequest[];
+  /**
+   * Answers aloud, as the voice session would: requests marked for a spoken
+   * answer get `spoken`, every other one is clicked with `others`.
+   */
+  answerAloud(spoken: 'approve' | 'deny', others: 'approve' | 'deny'): ApprovalRequest[];
   stop(): void;
 }
 
@@ -116,6 +124,7 @@ export async function startHarness(
   new RpcPeer(coreSide, core.handleRequest);
   const peer = new RpcPeer(clientSide, async () => null);
   const client = createClient(api, peer);
+  const voice = createClient(voiceApi, peer);
 
   const waitFor: Harness['waitFor'] = (predicate, timeoutMs = 3000) =>
     new Promise((resolve, reject) => {
@@ -136,6 +145,7 @@ export async function startHarness(
 
   return {
     client,
+    voice,
     peer,
     events,
     notices,
@@ -148,6 +158,17 @@ export async function startHarness(
         return topic === 'chat.event' && event.type === 'turn_finished' && event.turnId === turnId;
       });
       return (payload as Extract<ChatEvent, { type: 'turn_finished' }>).message;
+    },
+    answerAloud(spoken, others) {
+      const seen: ApprovalRequest[] = [];
+      listeners.add(([topic, payload]) => {
+        if (topic !== 'approval.requested') return;
+        const request = payload as ApprovalRequest;
+        seen.push(request);
+        if (request.spokenAnswer) void voice.call('approvals.resolveSpoken', { id: request.id, decision: spoken });
+        else void client.call('approvals.resolve', { id: request.id, decision: others });
+      });
+      return seen;
     },
     answerApprovals(decision: 'approve' | 'always' | 'deny') {
       const seen: ApprovalRequest[] = [];

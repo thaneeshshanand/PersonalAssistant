@@ -146,3 +146,32 @@ describe('audit log: entries removed from the end', () => {
     expect(fresh.verify()).toMatchObject({ ok: true, checked: 25 });
   });
 });
+
+describe('audit log: spoken answers (D-109)', () => {
+  it('records that a spoken change was confirmed aloud, and a typed one was not asked about', async () => {
+    const { startHarness } = await import('./helpers');
+    const h = await startHarness(async (turn) => {
+      const result = await turn.callTool('todo_add', { title: turn.userMessage });
+      turn.say(result.ok ? 'added' : 'not added');
+    });
+    try {
+      h.answerAloud('approve', 'deny');
+      await h.client.call('chat.send', { text: 'spoken milk', spoken: true });
+      await h.waitFor(([topic, data]) => topic === 'chat.event' && (data as { type: string }).type === 'turn_finished');
+      expect((await h.runTurn('typed eggs')).text).toBe('added');
+
+      const { entries } = await h.client.call('activity.list', { limit: 50 });
+      const decisions = entries.filter((entry) => entry.kind === 'tool.decision').reverse();
+      expect(decisions.map((entry) => [entry.data['decision'], entry.data['spoken'], entry.data['spokenAnswer']])).toEqual([
+        ['ask', true, true],
+        ['allow', false, false],
+      ]);
+      const answers = entries.filter((entry) => entry.kind === 'approval');
+      expect(answers.map((entry) => [entry.actor, entry.data['outcome'], entry.data['via']])).toEqual([['user', 'approved', 'voice']]);
+      // Entries about speech keep the log whole like any other.
+      expect((await h.client.call('activity.verify', {})).ok).toBe(true);
+    } finally {
+      h.stop();
+    }
+  });
+});

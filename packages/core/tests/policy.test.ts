@@ -10,6 +10,7 @@ function input(overrides: {
   tainted?: boolean;
   writesSoFar?: number;
   hasSavedApproval?: boolean;
+  spoken?: boolean;
 }): PolicyInput {
   return {
     tool: {
@@ -24,6 +25,7 @@ function input(overrides: {
       mode: overrides.mode ?? 'interactive',
       tainted: overrides.tainted ?? false,
       writesSoFar: overrides.writesSoFar ?? 0,
+      spoken: overrides.spoken ?? false,
     },
     hasSavedApproval: overrides.hasSavedApproval ?? false,
   };
@@ -123,7 +125,8 @@ describe('policy: invariants over every combination', () => {
             for (const tainted of flags)
               for (const unattended of flags)
                 for (const hasSavedApproval of flags)
-                  for (const writesSoFar of [0, BULK_WRITE_THRESHOLD]) {
+                  for (const writesSoFar of [0, BULK_WRITE_THRESHOLD])
+                  for (const spoken of flags) {
                     const result = decide(
                       input({
                         effect,
@@ -134,6 +137,7 @@ describe('policy: invariants over every combination', () => {
                         mode: unattended ? 'unattended' : 'interactive',
                         hasSavedApproval,
                         writesSoFar,
+                        spoken,
                       }),
                     );
                     checked += 1;
@@ -147,8 +151,92 @@ describe('policy: invariants over every combination', () => {
                     if (result.decision !== 'deny') expect(result.risk).toBeGreaterThanOrEqual(baseRisk);
                     // Asking and denying always come with an explanation.
                     if (result.decision !== 'allow') expect(result.reasons.length).toBeGreaterThan(0);
+                    // Only an ask may be answered aloud, and never one that offers "always".
+                    if (result.spokenAnswer) {
+                      expect(result.decision).toBe('ask');
+                      expect(result.canSaveApproval).toBe(false);
+                    }
+                  }
+    expect(checked).toBe(4 * 4 * 3 * 2 * 2 * 2 * 2 * 2 * 2);
+  });
+});
+
+describe('policy: a spoken turn (D-109)', () => {
+  const effects: ToolEffect[] = ['read', 'write', 'destructive', 'outward'];
+  const risks = [0, 1, 2, 3] as const;
+  const states = ['auto', 'ask', 'off'] as const;
+  const flags = [false, true];
+  const strictness = { allow: 0, ask: 1, deny: 2 } as const;
+
+  it('is never looser than the same turn typed', () => {
+    let checked = 0;
+    for (const effect of effects)
+      for (const baseRisk of risks)
+        for (const capabilityState of states)
+          for (const paused of flags)
+            for (const tainted of flags)
+              for (const unattended of flags)
+                for (const hasSavedApproval of flags)
+                  for (const writesSoFar of [0, BULK_WRITE_THRESHOLD]) {
+                    const common = {
+                      effect,
+                      baseRisk,
+                      capabilityState,
+                      paused,
+                      tainted,
+                      mode: unattended ? ('unattended' as const) : ('interactive' as const),
+                      hasSavedApproval,
+                      writesSoFar,
+                    };
+                    const typed = decide(input({ ...common, spoken: false }));
+                    const spoken = decide(input({ ...common, spoken: true }));
+                    checked += 1;
+                    expect(strictness[spoken.decision]).toBeGreaterThanOrEqual(strictness[typed.decision]);
+                    expect(spoken.risk).toBeGreaterThanOrEqual(typed.risk);
+                    // A typed turn is never answered aloud.
+                    expect(typed.spokenAnswer).toBe(false);
+                    // A spoken yes is offered exactly where typing would have run it unasked.
+                    expect(spoken.spokenAnswer).toBe(typed.decision === 'allow' && effect !== 'read' && !unattended);
+                    // Wherever typing would ask or refuse, speaking changes nothing.
+                    if (typed.decision !== 'allow') expect(spoken).toEqual(typed);
                   }
     expect(checked).toBe(4 * 4 * 3 * 2 * 2 * 2 * 2 * 2);
+  });
+
+  it('still reads without asking', () => {
+    expect(decide(input({ effect: 'read', baseRisk: 0, spoken: true }))).toMatchObject({
+      decision: 'allow',
+      spokenAnswer: false,
+    });
+  });
+
+  it('asks before a small change and lets it be confirmed aloud', () => {
+    const result = decide(input({ effect: 'write', baseRisk: 1, spoken: true }));
+    expect(result).toMatchObject({ decision: 'ask', risk: 1, spokenAnswer: true, canSaveApproval: false });
+    expect(result.reasons).toContain('Asked aloud: say yes to confirm.');
+  });
+
+  it('asks aloud before a change a saved approval covers, rather than running it', () => {
+    expect(decide(input({ baseRisk: 2, hasSavedApproval: true, spoken: true }))).toMatchObject({
+      decision: 'ask',
+      spokenAnswer: true,
+    });
+  });
+
+  it('needs a click for anything that would ask when typed', () => {
+    for (const overrides of [
+      { baseRisk: 2 as const },
+      { tainted: true },
+      { writesSoFar: BULK_WRITE_THRESHOLD },
+      { capabilityState: 'ask' as const },
+      { effect: 'destructive' as const, baseRisk: 3 as const },
+    ]) {
+      expect(decide(input({ ...overrides, spoken: true }))).toMatchObject({ decision: 'ask', spokenAnswer: false });
+    }
+  });
+
+  it('is ignored for an unattended run', () => {
+    expect(decide(input({ mode: 'unattended', spoken: true }))).toEqual(decide(input({ mode: 'unattended' })));
   });
 });
 

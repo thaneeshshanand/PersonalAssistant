@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import {
   api,
   createDispatcher,
+  isMethodOf,
+  voiceApi,
   RpcError,
   type CalendarEvent,
   type EventPayload,
@@ -416,7 +418,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // Everything below is reachable by clients only. None of it is exposed to
   // the agent as a tool, which is what keeps the agent from approving its own
   // actions or widening its own permissions.
-  const handleRequest = createDispatcher(api, {
+  const handleClientRequest = createDispatcher(api, {
     'system.status': () => status(),
 
     'chat.send': (params) => {
@@ -783,6 +785,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return claudeAuthState();
     },
   });
+
+  // Requests only the app's main process makes (D-109). The main process
+  // never passes them on from the window, so the page cannot make them; the
+  // broker decides which requests a spoken answer may resolve.
+  const handleVoiceRequest = createDispatcher(voiceApi, {
+    'approvals.resolveSpoken': ({ id, decision }) => ({ resolved: approvals.resolveSpoken(id, decision) }),
+  });
+  const handleRequest: RpcHandler = (method, params) =>
+    isMethodOf(voiceApi, method) ? handleVoiceRequest(method, params) : handleClientRequest(method, params);
 
   const interval = options.schedulerIntervalMs === undefined ? 30_000 : options.schedulerIntervalMs;
   if (interval !== null) scheduler.start(interval);

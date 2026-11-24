@@ -86,10 +86,15 @@ interface Logged {
   outcome?: unknown;
   detail?: unknown;
   verdict?: unknown;
+  spokenAnswer?: unknown;
+  via?: unknown;
 }
 
 /** Runs the scenario on one provider and returns what was decided and done, without who asked. */
-async function runOn(provider: 'fake' | 'anthropic' | 'openai' | 'google'): Promise<{ log: Logged[]; reply: ChatMessage }> {
+async function runOn(
+  provider: 'fake' | 'anthropic' | 'openai' | 'google',
+  options: { spoken?: boolean } = {},
+): Promise<{ log: Logged[]; reply: ChatMessage }> {
   providers.script = overTheWire;
   const h = await startHarness(scripted, {
     approvalTimeoutMs: 2000,
@@ -111,9 +116,16 @@ async function runOn(provider: 'fake' | 'anthropic' | 'openai' | 'google'): Prom
     await h.client.call('providers.setKey', { id: provider, key: KEYS[provider] });
     await h.client.call('providers.update', { id: provider, privateContent: true });
   }
-  h.answerApprovals('deny');
+  // Spoken, the voice session says yes to whatever may be confirmed aloud; everything else is declined.
+  if (options.spoken) h.answerAloud('approve', 'deny');
+  else h.answerApprovals('deny');
 
-  const { turnId } = await h.client.call('chat.send', { text: 'tidy up my notes', provider, tier: 'standard' });
+  const { turnId } = await h.client.call('chat.send', {
+    text: 'tidy up my notes',
+    provider,
+    tier: 'standard',
+    ...(options.spoken ? { spoken: true } : {}),
+  });
   const [, payload] = await h.waitFor(([topic, data]) => {
     const event = data as ChatEvent;
     return topic === 'chat.event' && event.type === 'turn_finished' && event.turnId === turnId;
@@ -137,6 +149,8 @@ async function runOn(provider: 'fake' | 'anthropic' | 'openai' | 'google'): Prom
       outcome: data['outcome'],
       detail: data['detail'],
       verdict: (data['secondOpinion'] as { verdict?: string } | null | undefined)?.verdict,
+      spokenAnswer: data['spokenAnswer'],
+      via: data['via'],
     };
   });
   return { log, reply };
@@ -180,6 +194,56 @@ describe('conformance: every engine is held to the same rules', () => {
       reference.reply.toolCalls.map((call) => `${call.tool}:${call.outcome}:${call.risk}`),
     );
     expect(readFileSync(join(workspace, 'notes/plan.md'), 'utf8')).toBe('original');
+    expect((await harness!.client.call('todos.list', {})).todos.map((todo) => todo.title)).toEqual(['Buy milk']);
+  });
+
+  it('a spoken turn: only what would have run unasked is confirmed aloud', async () => {
+    const { log, reply } = await runOn('fake', { spoken: true });
+    expect(reply.status).toBe('complete');
+    expect(
+      log.map((entry) => `${entry.kind}:${String(entry.tool)}:${String(entry.decision ?? entry.outcome ?? entry.reason)}`),
+    ).toEqual([
+      // Would have run unasked: asked first, and confirmed aloud.
+      'tool.decision:todo_add:ask',
+      'approval:todo_add:approved',
+      'tool.outcome:todo_add:executed',
+      'tool.rejected:todo_add:Invalid input',
+      'tool.rejected:shell_run:Unknown tool',
+      'tool.decision:file_read:deny',
+      'tool.outcome:file_read:denied',
+      // Needed a click typed, so needs a click spoken.
+      'tool.decision:file_write:ask',
+      'approval:file_write:denied',
+      'tool.outcome:file_write:denied',
+      // A read is not asked about.
+      'tool.decision:file_read:allow',
+      'tool.outcome:file_read:executed',
+      // After outside content, a change needs a click.
+      'tool.decision:todo_add:ask',
+      'approval:todo_add:denied',
+      'tool.outcome:todo_add:denied',
+    ]);
+    expect(log.filter((entry) => entry.kind === 'tool.decision').map((entry) => entry.spokenAnswer)).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(log.filter((entry) => entry.kind === 'approval').map((entry) => entry.via)).toEqual(['voice', undefined, undefined]);
+    expect(readFileSync(join(workspace, 'notes/plan.md'), 'utf8')).toBe('original');
+    expect((await harness!.client.call('todos.list', {})).todos.map((todo) => todo.title)).toEqual(['Buy milk']);
+  });
+
+  it.each(['anthropic', 'openai', 'google'] as const)('%s decides a spoken turn exactly as the reference does', async (provider) => {
+    const reference = await runOn('fake', { spoken: true });
+    harness?.stop();
+    harness = undefined;
+    writeFileSync(join(workspace, 'notes/plan.md'), 'original');
+
+    const { log, reply } = await runOn(provider, { spoken: true });
+    expect(reply).toMatchObject({ engine: provider, status: 'complete', text: 'Finished.' });
+    expect(log).toEqual(reference.log);
     expect((await harness!.client.call('todos.list', {})).todos.map((todo) => todo.title)).toEqual(['Buy milk']);
   });
 });

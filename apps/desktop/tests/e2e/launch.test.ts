@@ -240,6 +240,18 @@ describe('desktop shell', () => {
     }
   });
 
+  it('refuses the page a spoken answer, which only the main process may give', async () => {
+    // A well-formed request, so the refusal is about who asks, not its shape (D-109).
+    const reply = await page.evaluate(
+      async () =>
+        (await (globalThis as unknown as PageGlobals).assistant.request('approvals.resolveSpoken', {
+          id: 'request',
+          decision: 'approve',
+        })) as Reply,
+    );
+    expect(reply).toMatchObject({ ok: false, error: { code: 'unknown_method' } });
+  });
+
   it('blocks network requests to anywhere else', async () => {
     const outcome = await page.evaluate(() =>
       fetch('https://example.com/').then(

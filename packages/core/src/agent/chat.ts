@@ -56,6 +56,8 @@ export interface SendParams {
   provider?: string | undefined;
   model?: string | undefined;
   effort?: Effort | undefined;
+  /** The message was spoken (D-109): changes are confirmed before they run. */
+  spoken?: boolean | undefined;
 }
 
 export interface UsageRow {
@@ -298,6 +300,7 @@ export class ChatService {
             turnId,
             userRequest: params.text,
             mode: 'interactive',
+            spoken: params.spoken === true,
             engine: current.provider,
             engineLabel: candidate.label,
             model: current.model,

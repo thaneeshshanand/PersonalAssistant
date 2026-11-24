@@ -87,6 +87,11 @@ export const api = {
         /** Override the model or effort outright, whatever the tier. */
         model: z.string().min(1).max(100).optional(),
         effort: Effort.optional(),
+        /**
+         * The message was spoken (D-109). It only ever makes the turn stricter:
+         * a change that would run without asking asks to be confirmed instead.
+         */
+        spoken: z.boolean().optional(),
       })
       .strict(),
     result: z.object({ conversationId: z.string(), turnId: z.string() }),
@@ -546,3 +551,23 @@ export const hostApi = {
 } satisfies Contract;
 
 export type HostApi = typeof hostApi;
+
+/**
+ * Requests to the core that only the app's main process makes, for the voice
+ * session (D-109). They are kept out of `api` on purpose: the main process
+ * passes the window only methods of `api` and `hostApi`, so the page cannot
+ * call these. Nor are they tools, so the model cannot either.
+ */
+export const voiceApi = {
+  /**
+   * Answers a spoken confirmation with what was heard. Refused (resolved:
+   * false) unless the pending request has `spokenAnswer`. There is no
+   * "always": a spoken yes never saves a standing approval.
+   */
+  'approvals.resolveSpoken': {
+    params: z.object({ id: Id, decision: z.enum(['approve', 'deny']) }).strict(),
+    result: z.object({ resolved: z.boolean() }),
+  },
+} satisfies Contract;
+
+export type VoiceApi = typeof voiceApi;

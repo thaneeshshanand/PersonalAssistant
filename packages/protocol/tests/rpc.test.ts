@@ -1,18 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
+  api,
+  ApprovalRequest,
   createClient,
   createDispatcher,
+  createTransportPair,
   events,
   hostApi,
+  isMethodOf,
   MODEL_VOICES,
+  RpcError,
+  RpcPeer,
   SPEAK_SENTENCE_LIMIT,
   SPEAK_SENTENCES_LIMIT,
   SpeakPageState,
   SpeechSettings,
-  createTransportPair,
-  RpcError,
-  RpcPeer,
+  voiceApi,
   type Contract,
 } from '../src';
 
@@ -179,5 +183,47 @@ describe('the natural voice on the wire', () => {
     expect(Object.keys(MODEL_VOICES)).toEqual(['af_heart', 'af_bella', 'am_michael', 'am_fenrir', 'bf_emma', 'bm_george']);
     expect(SpeechSettings.shape.modelVoice.safeParse('../voice-model.json').success).toBe(false);
     expect(SpeechSettings.shape.speaker.options).toEqual(['mac', 'model']);
+  });
+});
+
+describe('spoken confirmation on the wire (D-109)', () => {
+  const resolveSpoken = voiceApi['approvals.resolveSpoken'].params;
+
+  it('takes a request and a yes or no, and nothing else', () => {
+    expect(resolveSpoken.safeParse({ id: 'request', decision: 'approve' }).success).toBe(true);
+    expect(resolveSpoken.safeParse({ id: 'request', decision: 'deny' }).success).toBe(true);
+    // No standing approval by voice, and no extra fields.
+    expect(resolveSpoken.safeParse({ id: 'request', decision: 'always' }).success).toBe(false);
+    expect(resolveSpoken.safeParse({ id: 'request', decision: 'approve', spoken: true }).success).toBe(false);
+    expect(resolveSpoken.safeParse({ id: '', decision: 'approve' }).success).toBe(false);
+  });
+
+  it('is not part of the API a window may call', () => {
+    expect(isMethodOf(api, 'approvals.resolveSpoken')).toBe(false);
+    expect(isMethodOf(hostApi, 'approvals.resolveSpoken')).toBe(false);
+    for (const method of Object.keys(voiceApi)) expect(isMethodOf(api, method)).toBe(false);
+  });
+
+  it('marks a message as spoken only as a yes or no, and requires every request to say whether it may be answered aloud', () => {
+    const send = api['chat.send'].params;
+    expect(send.safeParse({ text: 'add milk', spoken: true }).success).toBe(true);
+    expect(send.safeParse({ text: 'add milk' }).success).toBe(true);
+    expect(send.safeParse({ text: 'add milk', spoken: 'yes' }).success).toBe(false);
+    const request = {
+      id: 'r',
+      conversationId: null,
+      turnId: null,
+      tool: 'todo_add',
+      title: 'Add todo "milk"',
+      fields: [],
+      risk: 1,
+      reasons: [],
+      alwaysAllowLabel: null,
+      secondOpinion: null,
+      createdAt: '2026-11-24T00:00:00.000Z',
+      expiresAt: '2026-11-24T00:00:20.000Z',
+    };
+    expect(ApprovalRequest.safeParse(request).success).toBe(false);
+    expect(ApprovalRequest.safeParse({ ...request, spokenAnswer: true }).success).toBe(true);
   });
 });
