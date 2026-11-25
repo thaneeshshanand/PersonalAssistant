@@ -16,19 +16,13 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
+import { words } from './listen-trial/score';
 
 const appDir = join(import.meta.dirname, '..');
 const SENTENCES = [
   'Remind me to call Priya on Thursday at half past three.',
   'Add a todo to buy a gift card before Saturday at noon.',
 ];
-
-const words = (text: string): string[] =>
-  text
-    .toLowerCase()
-    .replace(/[^a-z0-9' ]+/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean);
 
 const launchEnv = (scratch: string, run: string): Record<string, string> => {
   const home = join(scratch, `home-${run}`);

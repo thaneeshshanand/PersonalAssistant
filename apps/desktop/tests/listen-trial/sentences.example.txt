@@ -1,0 +1,59 @@
+# The sentences read aloud to measure listening (D-103).
+#
+# `run.ts record` copies this file to voice/listen-set/sentences.txt, which git
+# ignores. Before recording, change the names in braces there to the people,
+# places and words you really say to the assistant: they are what the model
+# finds hardest. Keep the braces; they mark a word as a name for the count.
+# One sentence a line. Lines starting with # are skipped. Read each as you
+# would say it to the app, pauses and all.
+
+Remind me to call {Priya} on Thursday at half past three.
+Add a todo to buy a gift card before Saturday at noon.
+What is on my calendar tomorrow?
+Move my meeting with {Arjun} from Tuesday to Wednesday at ten in the morning.
+When is {Meera}'s birthday?
+Add {Karthik}'s birthday on the fourteenth of March.
+Remind me in twenty minutes to take the laundry out.
+Cancel the reminder about the dentist.
+Show me my todos for this week.
+Mark the todo about the electricity bill as done.
+Schedule lunch with {Ananya} and {Rohan} at {Saravana Bhavan} on Friday at one fifteen.
+Do I have anything on the evening of the twenty fifth of November?
+Add a todo to renew my passport, and make it due at the end of January.
+Remind me every Monday at nine in the morning to send the weekly report to {Lakshmi}.
+What did I ask you to remind me about yesterday?
+Find the file called budget twenty twenty six in my documents folder.
+Open the notes from my last call with {Doctor Venkatesh}.
+Create an event called project review, on the third of December, from two to four in the afternoon.
+Delete the meeting with {Sanjay} on Thursday.
+How many todos do I still have open?
+Please add milk, eggs, coriander and two packets of {Aashirvaad} flour to my shopping list.
+I need to book flights to {Chennai} for the second week of January, so remind me this weekend to compare prices.
+Push my nine forty five appointment back by half an hour.
+Tell me what is due today, and then what is coming up over the next three days.
+Add a reminder to wish {Divya} a happy anniversary on the eighth of February.
+Rename the todo buy a gift card to buy a gift card for {Nikhil}.
+What time is my first meeting on Monday?
+Set a reminder for six thirty tomorrow evening to pick up {Aditi} from the airport.
+Is {Vikram}'s birthday this month or next month?
+Never mind, cancel that.
+Yes, go ahead.
+No, do not delete it.
+Add a todo to call the bank about the credit card, the one ending in four two seven one.
+I am thinking of having dinner with {Shreya} some time next week, maybe Wednesday or Thursday, so could you check which of those evenings is free.
+Block two hours on Saturday morning for the gym, and another hour on Sunday for reading.
+Remind me to pay the rent on the first of every month.
+Save a summary of today's todos to a file called daily notes.
+What is the address for my appointment at {Apollo Hospital} on Friday?
+Add {Uncle Ramesh} and {Aunt Kamala}'s wedding anniversary on the twentieth of June.
+Change the reminder about the laundry to forty five minutes from now.
+Which of my todos are overdue, and which ones are due before the weekend?
+Create a todo to review the quarterly report, send it to {Harish} for comments, and then file it by Friday evening.
+Put a reminder on the tenth of December at eight in the evening, that the tickets for the {Margazhi} concert go on sale.
+Thanks, that is all for now.
+Before I forget, {Pooja} asked me to bring the charger and the blue folder to the office on Monday, so add both to my todos.
+If it rains on Sunday, move the picnic with {Gautham}'s family to the following weekend and let me know what clashes.
+Remind me at quarter to seven tomorrow morning to join the call with the team in {Bengaluru}.
+Add a todo to order a cake for {Amma}'s sixtieth birthday, and another to book a table for twelve people.
+Read me the notes I saved last Tuesday about the kitchen renovation.
+What are the three most important things I have to finish before the end of this month?

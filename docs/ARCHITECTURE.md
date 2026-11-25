@@ -94,7 +94,7 @@ apps/desktop/src/
   core-host/      entry.ts (the core process's entry point)
   preload/        index.ts (the bridge), listen.ts and speak.ts (the model windows' own bridges)
   listen/         the listening window's page, built on its own by listen.vite.config.mts
-                  into out/listen: main.ts (microphone and model), endpoint.ts (end of speech)
+                  into out/listen: main.ts (microphone and model), endpoint.ts (end of speech), cut.ts (the sound of each stretch)
   speak/          the speaking window's page, built on its own by speak.vite.config.mts
                   into out/speak: main.ts (model and sound), phonemes.ts (text to
                   phonemes), queue.ts (sentences in order, without gaps)

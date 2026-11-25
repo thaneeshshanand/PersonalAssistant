@@ -20,5 +20,6 @@
     "vitest.config.ts"
   ],
   // The wake trial is throwaway measurement for features/always-listening.md, step 1.
-  "exclude": ["apps/desktop/tests/wake-trial/**"]
+  // The listening trial's page runs in a window; its runner and scoring are checked.
+  "exclude": ["apps/desktop/tests/wake-trial/**", "apps/desktop/tests/listen-trial/page/**"]
 }

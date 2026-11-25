@@ -1,5 +1,5 @@
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
-import { Endpointer, loudness, type Stretch } from './endpoint';
+import { Cutter, type Cut } from './cut';
 import { matchWake, restAfter } from './wake';
 
 /**
@@ -31,8 +31,6 @@ const WAKE_TOKENS = 24;
 const SAMPLE_RATE = 16_000;
 const FRAME = 512;
 const FRAME_MS = (FRAME / SAMPLE_RATE) * 1000;
-/** A little sound either side of a stretch, so first and last syllables are kept. */
-const MARGIN_FRAMES = 6;
 const MESSAGE_LIMIT = 8000;
 
 let model: Promise<AutomaticSpeechRecognitionPipeline> | null = null;
@@ -94,10 +92,7 @@ const loadModel = (): Promise<AutomaticSpeechRecognitionPipeline> => {
 };
 
 class Capture {
-  /** Recent frames; `first` is the endpointer's number for frames[0]. */
-  private frames: Float32Array[] = [];
-  private first = 0;
-  private readonly endpointer = new Endpointer({ frameMs: FRAME_MS });
+  private readonly cutter = new Cutter({ frameMs: FRAME_MS });
   private queue: Promise<void> = Promise.resolve();
 
   private constructor(
@@ -133,36 +128,20 @@ class Capture {
   }
 
   private take(samples: Float32Array): void {
-    this.frames.push(samples);
-    const before = this.endpointer.speaking;
-    const stretch = this.endpointer.push(loudness(samples));
+    const before = this.cutter.speaking;
+    const cut = this.cutter.take(samples);
     // Saying when speech starts and stops lets hands-free wait while you talk.
-    if (this.endpointer.speaking !== before) {
-      window.listening.state({ state: this.endpointer.speaking ? 'hearing' : 'listening', problem: null });
+    if (this.cutter.speaking !== before) {
+      window.listening.state({ state: this.cutter.speaking ? 'hearing' : 'listening', problem: null });
     }
-    if (stretch) {
-      this.transcribe(stretch);
-    } else if (!this.endpointer.speaking && this.frames.length > MARGIN_FRAMES) {
-      // Between stretches only the margin before the next one is kept.
-      const drop = this.frames.length - MARGIN_FRAMES;
-      this.frames.splice(0, drop);
-      this.first += drop;
-    }
+    if (cut) this.transcribe(cut);
   }
 
   /** Sends one stretch, with a little sound either side, to the model. */
-  private transcribe(stretch: Stretch): void {
-    const from = Math.max(this.first, stretch.start - MARGIN_FRAMES);
-    const to = Math.min(this.first + this.frames.length - 1, stretch.end + MARGIN_FRAMES);
-    const pieces = this.frames.slice(from - this.first, to - this.first + 1);
-    this.frames.splice(0, to - this.first + 1);
-    this.first = to + 1;
-    if (pieces.length === 0) return;
-    const audio = new Float32Array(pieces.length * FRAME);
-    pieces.forEach((piece, index) => audio.set(piece, index * FRAME));
+  private transcribe(cut: Cut): void {
     this.queue = this.queue.then(async () => {
       try {
-        const heard = await this.read(audio);
+        const heard = await this.read(cut.audio);
         if (heard) window.listening.heard(heard.text.slice(0, MESSAGE_LIMIT));
       } catch {
         // One stretch the model could not read is skipped; listening goes on.
@@ -175,8 +154,8 @@ class Capture {
     this.node.onaudioprocess = null;
     this.node.disconnect();
     for (const track of this.stream.getTracks()) track.stop();
-    const stretch = this.endpointer.flush();
-    if (stretch) this.transcribe(stretch);
+    const cut = this.cutter.flush();
+    if (cut) this.transcribe(cut);
     await this.context.close().catch(() => undefined);
     await this.queue;
   }
