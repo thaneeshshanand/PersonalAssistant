@@ -1,201 +1,62 @@
-import { useState, type FormEvent } from 'react';
-import type { CalendarAccess, CalendarEvent, GoogleStatus } from '@assistant/protocol';
+import type { CalendarEvent } from '@assistant/protocol';
 import { core } from '../lib/core';
-import { errorMessage, formatClock, formatDay } from '../lib/format';
+import { formatClock, formatDay } from '../lib/format';
 import { useGoogle } from '../lib/useGoogle';
 import { useList } from '../lib/useList';
+import type { SectionId } from '../sections';
 
 const button = 'btn btn-sm';
 
 /**
- * Your Google Calendar: connecting it, and what is coming up. Event text is
- * written by whoever created the event, so it is always shown as plain text.
+ * What is coming up on your Google Calendar. Connecting it is done under
+ * Settings. Event text is written by whoever created the event, so it is
+ * always shown as plain text.
  */
-export function CalendarPage() {
+export function CalendarPage({ onOpen }: { onOpen: (section: SectionId) => void }) {
   const google = useGoogle();
-  const [error, setError] = useState<string | null>(null);
-  const [waiting, setWaiting] = useState(false);
   const status = google.status;
-
-  const connect = (params: { clientId?: string; clientSecret?: string; access: CalendarAccess }): void => {
-    setError(null);
-    setWaiting(true);
-    core
-      .call('google.connect', params)
-      .catch((cause: unknown) => setError(errorMessage(cause)))
-      .finally(() => {
-        setWaiting(false);
-        google.reload();
-      });
-  };
 
   return (
     <div className="page">
       <h1 className="page-title">Calendar</h1>
-      {(error ?? google.error) && (
+      {google.error && (
         <p className="mt-3 text-bad" role="alert">
-          {error ?? google.error}
+          {google.error}
         </p>
       )}
       {status?.problem && (
-        <p className="mt-3 text-warn" role="status" data-testid="google-problem">
+        <p className="mt-3 text-warn" role="status">
           {status.problem}
         </p>
       )}
       {status === null ? (
         !google.error && <p className="mt-6 text-muted">Loading…</p>
-      ) : waiting || status.connecting ? (
-        <div className="sheet mt-6" data-testid="google-waiting">
-          <p>Waiting for you to finish signing in to Google in your browser…</p>
-          <button type="button" onClick={() => void core.call('google.cancelConnect', {})} className={`mt-3 ${button}`}>
-            Cancel
+      ) : status.connected ? (
+        <Agenda />
+      ) : (
+        <div className="sheet mt-6 flex flex-wrap items-center gap-3" data-testid="calendar-not-connected">
+          <p className="min-w-0 flex-1">
+            {status.connecting
+              ? 'Waiting for you to finish signing in to Google in your browser…'
+              : 'No calendar is connected. Google Calendar is connected under Settings.'}
+          </p>
+          <button type="button" onClick={() => onOpen('settings')} className={button}>
+            Open Settings
           </button>
         </div>
-      ) : status.connected ? (
-        <Connected status={status} onConnect={connect} onError={setError} />
-      ) : (
-        <Setup status={status} onConnect={connect} />
       )}
     </div>
   );
 }
 
-function Setup({
-  status,
-  onConnect,
-}: {
-  status: GoogleStatus;
-  onConnect: (params: { clientId?: string; clientSecret?: string; access: CalendarAccess }) => void;
-}) {
-  const [clientId, setClientId] = useState('');
-  const [clientSecret, setClientSecret] = useState('');
-  const [access, setAccess] = useState<CalendarAccess>('read-write');
-  const [replacing, setReplacing] = useState(false);
-  const needsClient = !status.hasClient || replacing;
-
-  const submit = (event: FormEvent): void => {
-    event.preventDefault();
-    onConnect({
-      access,
-      ...(needsClient ? { clientId: clientId.trim() } : {}),
-      ...(needsClient && clientSecret.trim() !== '' ? { clientSecret: clientSecret.trim() } : {}),
-    });
-  };
-
-  return (
-    <form onSubmit={submit} className="mt-4" aria-label="Connect Google Calendar" data-testid="google-setup">
-      <p className="text-muted">
-        Connect your Google Calendar so the assistant can see your events and, if you choose, add and change them.
-        It needs a Google sign-in client of your own, which takes about ten minutes to create. The steps are in{' '}
-        <code>docs/GOOGLE_SETUP.md</code> in this project.
-      </p>
-
-      <div className="sheet mt-4 px-5 py-4">
-        {needsClient ? (
-          <div className="flex flex-col gap-2">
-            <label className="flex items-center gap-3">
-              <span className="w-28 shrink-0 text-muted">Client ID</span>
-              <input
-                value={clientId}
-                onChange={(event) => setClientId(event.target.value)}
-                spellCheck={false}
-                autoComplete="off"
-                placeholder="…apps.googleusercontent.com"
-                className="field selectable min-w-0 flex-1"
-              />
-            </label>
-            <label className="flex items-center gap-3">
-              <span className="w-28 shrink-0 text-muted">Client secret</span>
-              <input
-                type="password"
-                value={clientSecret}
-                onChange={(event) => setClientSecret(event.target.value)}
-                spellCheck={false}
-                autoComplete="off"
-                className="field min-w-0 flex-1"
-              />
-            </label>
-          </div>
-        ) : (
-          <p className="flex items-center justify-between gap-3">
-            <span>Using the client you entered earlier.</span>
-            <button type="button" onClick={() => setReplacing(true)} className={button}>
-              Use a different client
-            </button>
-          </p>
-        )}
-
-        <fieldset className="mt-4">
-          <legend className="text-muted">The assistant may</legend>
-          <label className="mt-1.5 flex items-center gap-2.5">
-            <input type="radio" name="access" checked={access === 'read'} onChange={() => setAccess('read')} />
-            <span>Read my calendar</span>
-          </label>
-          <label className="mt-1 flex items-center gap-2.5">
-            <input type="radio" name="access" checked={access === 'read-write'} onChange={() => setAccess('read-write')} />
-            <span>Read and change my calendar</span>
-          </label>
-          <p className="meta mt-1.5">
-            Either way, Permissions decides what it does by itself: adding or changing an event asks you first, and
-            deleting one always does.
-          </p>
-        </fieldset>
-
-        <button
-          type="submit"
-          disabled={needsClient && clientId.trim() === ''}
-          className="btn btn-primary mt-4"
-        >
-          Connect
-        </button>
-        <p className="meta mt-2">
-          Your browser opens on Google's own sign-in page. The assistant never sees your Google password.
-        </p>
-      </div>
-    </form>
-  );
-}
-
-function Connected({
-  status,
-  onConnect,
-  onError,
-}: {
-  status: GoogleStatus;
-  onConnect: (params: { access: CalendarAccess }) => void;
-  onError: (message: string | null) => void;
-}) {
+function Agenda() {
   const agenda = useList<CalendarEvent>(['calendar', 'google'], async () => (await core.call('calendar.agenda', {})).events);
   const today = localDay(new Date().toISOString());
   const days = groupByDay(agenda.items, today);
 
-  const disconnect = (): void => {
-    onError(null);
-    core.call('google.disconnect', {}).catch((cause: unknown) => onError(errorMessage(cause)));
-  };
-
   return (
     <>
-      <div className="sheet mt-5 flex flex-wrap items-center gap-3" data-testid="google-connected">
-        <div className="min-w-0 flex-1">
-          <p className="selectable">Connected{status.account ? ` as ${status.account}` : ''}</p>
-          <p className="meta">
-            {status.access === 'read'
-              ? 'The assistant can read this calendar but not change it.'
-              : 'The assistant can read this calendar and, with your approval, change it.'}
-          </p>
-        </div>
-        {status.access === 'read' && (
-          <button type="button" onClick={() => onConnect({ access: 'read-write' })} className={button}>
-            Allow changes
-          </button>
-        )}
-        <button type="button" onClick={disconnect} className={button}>
-          Disconnect
-        </button>
-      </div>
-
-      <div className="mt-7 flex items-center justify-between">
+      <div className="mt-6 flex items-center justify-between">
         <h2 className="section-title">Next two weeks</h2>
         <button type="button" onClick={agenda.reload} className={button}>
           Refresh

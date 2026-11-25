@@ -409,7 +409,7 @@ function explain(status: number, data: unknown): string {
       return 'Google no longer accepts the sign-in. Connect the calendar again.';
     case 403:
       if (/insufficient/i.test(code)) {
-        return 'The calendar is connected for reading only. The user can reconnect it on the Calendar screen to allow changes.';
+        return 'The calendar is connected for reading only. The user can allow changes under Settings.';
       }
       if (/rateLimit|quota/i.test(code)) return 'Google Calendar is busy right now. Try again in a minute.';
       if (code === 'forbiddenForNonOrganizer') return 'Only the person who created that event can change it.';

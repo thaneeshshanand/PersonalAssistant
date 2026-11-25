@@ -68,22 +68,22 @@ Leave **Publishing status** on **Testing**. The **Publish app** button stays gre
 
 ## Connect in the app
 
-1. Open the assistant and go to **Calendar**.
+1. Open the assistant and go to **Settings**, then **Google Calendar**.
 2. Paste the **Client ID** and **Client secret**.
 3. Choose what the assistant may do: **Read my calendar**, or **Read and change my calendar**.
 4. Click **Connect**. Your browser opens on Google's sign-in page.
 5. Choose your account. With route B you first see "Google hasn't verified this app": click **Advanced** and then the link to go to Personal Assistant. With route A that page does not appear.
-6. Click **Allow** (or **Continue**). The browser says you can close the tab, and the app shows your calendar.
+6. Click **Allow** (or **Continue**). The browser says you can close the tab, and Settings shows the account as connected. Your events are on the **Calendar** screen.
 
-With route B, Google ends the sign-in after seven days. The Calendar screen then says the sign-in is no longer accepted; click **Connect** again. The client is remembered, so it takes a few seconds.
+With route B, Google ends the sign-in after seven days. Settings then says, under Google Calendar, that the sign-in is no longer accepted; click **Connect** again. The client is remembered, so it takes a few seconds.
 
 ## Good to know
 
 - **What the assistant can then do** is still governed by Permissions. Reading runs by itself, creating and editing events asks first, deleting always asks, and inviting other people is off until you switch it on.
 - **What is stored**: the client ID, the client secret and Google's sign-in token, all in the app's encrypted secret store. None of them is ever shown to the model.
-- **Changing your mind about access**: connecting for reading only and later wanting changes means clicking **Allow changes** on the Calendar screen. Google asks you to approve the wider access.
-- **Changing to a different client**: on the Calendar screen, disconnect, choose **Use a different client** and enter the new ID and secret. The sign-in made with the old client is withdrawn.
-- **Disconnecting**: **Calendar > Disconnect** withdraws the assistant's access at Google and erases the token. You can also see and remove it at <https://myaccount.google.com/connections>.
+- **Changing your mind about access**: connecting for reading only and later wanting changes means clicking **Allow changes** under Google Calendar in Settings. Google asks you to approve the wider access.
+- **Changing to a different client**: under Google Calendar in Settings, disconnect, choose **Use a different client** and enter the new ID and secret. The sign-in made with the old client is withdrawn.
+- **Disconnecting**: **Settings > Google Calendar > Disconnect** withdraws the assistant's access at Google and erases the token. You can also see and remove it at <https://myaccount.google.com/connections>.
 - **School and work accounts**: an administrator can block apps like this one from the calendar, in either route. If connecting ends with a message from your organisation, use a personal Google account or ask the administrator.
 - **Signing in with a different account** than the one that created a Personal mode client fails with `client_user_mismatch`.
 - **If you stop using it**: Google deletes a client that has not been used for six months, after a 30-day warning by email. Create a new one if that happens.

@@ -356,6 +356,10 @@ Before asking you, the app fetches the event from Google, so the approval shows 
 - Birthday import depends on Google's wording. Google names these events "Ada Lovelace's birthday" in English; the name is taken by removing that ending. In other languages the full title is kept as the name. Your own birthday and anniversaries are skipped.
 - The Google sign-in client: the plan asked for the consent screen to be "In production" so the sign-in would not expire after seven days. Google now refuses to publish an External app without a homepage and privacy policy on a domain the owner controls. Its Personal mode does what was wanted (only the creating account can sign in, nothing expires, no warning page), but it is not offered to every account. [GOOGLE_SETUP.md](GOOGLE_SETUP.md) leads with Personal mode and keeps External-in-Testing, with a weekly reconnect, as the fallback. Your own connection, made on 20 Nov 2026, uses the fallback.
 
+### D-119 · The calendar is connected under Settings
+24 Nov 2026 · In force
+You asked for the connection to move out of the Calendar screen. Entering the Google client, signing in, allowing changes and disconnecting are now a Google Calendar block in Settings, beside the model providers. The Calendar screen shows only the next two weeks, and while nothing is connected it says so with a button that opens Settings. The requests and what they are allowed to do are unchanged (D-061 to D-067); only where the buttons sit has moved. What the assistant says when the calendar is not connected now points to Settings too.
+
 ## Background work
 
 ### D-068 · Unattended tasks are switched per task, not in Permissions

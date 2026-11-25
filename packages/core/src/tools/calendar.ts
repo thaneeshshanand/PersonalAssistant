@@ -4,9 +4,9 @@ import type { GoogleAccount } from '../integrations/google/account';
 import type { GoogleCalendar, KnownEvent } from '../integrations/google/calendar';
 import { compact, DateOrDateTime, DateTime, field, named } from './shared';
 
-const NOT_CONNECTED = 'Google Calendar is not connected. The user can connect it on the Calendar screen.';
+const NOT_CONNECTED = 'Google Calendar is not connected. The user can connect it under Settings.';
 const READ_ONLY =
-  'The calendar is connected for reading only. The user can reconnect it on the Calendar screen to allow changes.';
+  'The calendar is connected for reading only. The user can allow changes under Settings.';
 
 const MS_PER_DAY = 86_400_000;
 const MAX_LISTING_DAYS = 366;

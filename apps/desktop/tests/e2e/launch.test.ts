@@ -768,8 +768,13 @@ describe('google calendar', () => {
   const lastReply = () => page.locator('[data-testid="message"][data-role="assistant"]').last();
   const titles = (): Array<string | undefined> => google.events().map((event) => event.summary);
 
-  it('explains how to connect while no calendar is connected', async () => {
+  it('explains how to connect under Settings while no calendar is connected', async () => {
+    // The Calendar screen only shows events; it points at Settings, where connecting is done.
     await goTo('Calendar');
+    const pointer = page.getByTestId('calendar-not-connected');
+    await pointer.waitFor();
+    expect(await page.getByTestId('google-setup').count()).toBe(0);
+    await pointer.getByRole('button', { name: 'Open Settings' }).click();
     const setup = page.getByTestId('google-setup');
     await setup.waitFor();
     expect(await setup.innerText()).toContain('docs/GOOGLE_SETUP.md');
@@ -791,10 +796,11 @@ describe('google calendar', () => {
       end: { date: dayAfter(dayFromNow(10)) },
     });
 
-    await goTo('Calendar');
-    await page.getByLabel('Client ID').fill(CLIENT_ID);
-    await page.getByLabel('Client secret').fill(CLIENT_SECRET);
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await goTo('Settings');
+    const setup = page.getByTestId('google-setup');
+    await setup.getByLabel('Client ID').fill(CLIENT_ID);
+    await setup.getByLabel('Client secret').fill(CLIENT_SECRET);
+    await setup.getByRole('button', { name: 'Connect', exact: true }).click();
     await page.getByTestId('google-waiting').waitFor();
 
     // The app hands the sign-in page to the browser. Here the test plays the
@@ -807,6 +813,7 @@ describe('google calendar', () => {
     const connected = page.getByTestId('google-connected');
     await connected.waitFor({ timeout: 10_000 });
     expect(await connected.innerText()).toContain(`Connected as ${ACCOUNT}`);
+    await goTo('Calendar');
     const agenda = page.getByTestId('agenda');
     await agenda.waitFor();
     const text = await agenda.innerText();
@@ -930,6 +937,8 @@ describe('google calendar', () => {
     expect(JSON.parse(readFileSync(join(userData, 'secrets.enc.json'), 'utf8'))).not.toHaveProperty(['google.sign-in']);
 
     await goTo('Calendar');
+    await page.getByTestId('calendar-not-connected').waitFor();
+    await goTo('Settings');
     const setup = page.getByTestId('google-setup');
     await setup.waitFor();
     expect(await setup.innerText()).toContain('Using the client you entered earlier.');

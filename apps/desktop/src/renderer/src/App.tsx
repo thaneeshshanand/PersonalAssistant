@@ -52,7 +52,7 @@ export function App() {
             ) : section.id === 'reminders' ? (
               <RemindersPage />
             ) : section.id === 'calendar' ? (
-              <CalendarPage />
+              <CalendarPage onOpen={setActive} />
             ) : section.id === 'birthdays' ? (
               <BirthdaysPage />
             ) : section.id === 'automations' ? (

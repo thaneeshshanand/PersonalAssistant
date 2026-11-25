@@ -232,7 +232,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   /** What the model is told about the calendar, which depends on whether one is connected. */
   const promptNotes = (): string[] =>
     !google.connected()
-      ? ['Google Calendar is not connected. If asked about the calendar, say it can be connected on the Calendar screen.']
+      ? ['Google Calendar is not connected. If asked about the calendar, say it can be connected under Settings.']
       : [
           'Calendar: to change or delete an event, first find it with calendar_list_events to get its id. For an all-day event give dates, with the end being its last day.',
           ...(google.canWrite() ? [] : ['The calendar is connected for reading only.']),

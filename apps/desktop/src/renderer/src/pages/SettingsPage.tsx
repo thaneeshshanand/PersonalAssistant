@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { AppSettings, ClaudeAccountSettings } from '../components/AccountSettings';
+import { CalendarSettings } from '../components/CalendarSettings';
 import { ProviderSettings } from '../components/ProviderSettings';
 import { RoutingSettings } from '../components/RoutingSettings';
 import type { CoreState } from '../lib/useCoreStatus';
@@ -39,6 +40,7 @@ export function SettingsPage({ core }: { core: CoreState }) {
       {core.phase === 'running' && <ClaudeAccountSettings />}
       {core.phase === 'running' && <ProviderSettings />}
       {core.phase === 'running' && <RoutingSettings />}
+      {core.phase === 'running' && <CalendarSettings />}
       <AppSettings />
     </div>
   );

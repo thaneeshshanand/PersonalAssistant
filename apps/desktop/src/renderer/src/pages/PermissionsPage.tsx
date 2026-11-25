@@ -261,7 +261,7 @@ function ConnectedAccountsSection({ onError }: { onError: (cause: unknown) => vo
               ? 'Checking…'
               : status.connected
                 ? `${status.account ?? 'Connected'} · ${status.access === 'read' ? 'reading only' : 'reading and changing'}`
-                : 'Not connected. Connect it on the Calendar screen.'}
+                : 'Not connected. Connect it under Settings.'}
           </p>
         </div>
         {status?.connected && (

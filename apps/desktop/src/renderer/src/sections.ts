@@ -25,7 +25,7 @@ export const sections: Section[] = [
   { id: 'today', label: 'Today', summary: 'Due todos, reminders, birthdays and your briefing for the day.', milestone: null },
   { id: 'todos', label: 'Todos', summary: 'Everything on your list, with due dates and priorities.', milestone: null },
   { id: 'reminders', label: 'Reminders', summary: 'Every reminder, with its time and whether it repeats.', milestone: null },
-  { id: 'calendar', label: 'Calendar', summary: 'Your Google Calendar: connect it and see what is coming up.', milestone: null },
+  { id: 'calendar', label: 'Calendar', summary: 'What is coming up on your Google Calendar.', milestone: null },
   { id: 'birthdays', label: 'Birthdays', summary: 'Birthdays and when you will be reminded of them.', milestone: null },
   { id: 'automations', label: 'Automations', summary: 'Scheduled tasks and actions waiting for your approval.', milestone: null },
   { id: 'activity', label: 'Activity', summary: 'A record of every action the assistant took or was refused.', milestone: null },

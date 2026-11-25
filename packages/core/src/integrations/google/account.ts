@@ -10,7 +10,7 @@ const CONNECT_TIMEOUT_MS = 5 * 60_000;
 /** An access token this close to expiring is replaced before use. */
 const EXPIRY_MARGIN_MS = 60_000;
 
-const NOT_CONNECTED = 'Google Calendar is not connected. The user can connect it on the Calendar screen.';
+const NOT_CONNECTED = 'Google Calendar is not connected. The user can connect it under Settings.';
 
 interface StoredSignIn {
   refreshToken: string;

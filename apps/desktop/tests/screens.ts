@@ -102,13 +102,16 @@ async function main(): Promise<void> {
     google.add({ summary: 'Standup', ...at(today, '10:00', '10:30') });
     google.add({ summary: 'Design review', location: 'Room 4', ...at(today, '14:00', '15:00') });
     google.add({ summary: 'Dentist', location: 'High Street 4', ...at(asDay(dayFromNow(1)), '16:30', '17:15') });
-    await goTo('calendar');
-    await page.getByLabel('Client ID').fill(CLIENT_ID);
-    await page.getByLabel('Client secret').fill(CLIENT_SECRET);
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await goTo('settings');
+    const setup = page.getByTestId('google-setup');
+    await setup.getByLabel('Client ID').fill(CLIENT_ID);
+    await setup.getByLabel('Client secret').fill(CLIENT_SECRET);
+    await setup.getByRole('button', { name: 'Connect', exact: true }).click();
     await page.getByTestId('google-waiting').waitFor();
     for (let attempt = 0; attempt < 100 && !existsSync(browserFile); attempt++) await page.waitForTimeout(100);
     await google.approve(readFileSync(browserFile, 'utf8'));
+    await page.getByTestId('google-connected').waitFor({ timeout: 10_000 });
+    await goTo('calendar');
     await page.getByTestId('agenda').waitFor({ timeout: 10_000 });
 
     // The briefing, and a scheduled task whose change waits in the inbox.
