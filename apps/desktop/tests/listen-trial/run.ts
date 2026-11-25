@@ -239,6 +239,11 @@ async function main(): Promise<void> {
 main().then(
   () => process.exit(0),
   (error: unknown) => {
+    // Ctrl-C at a question: what was kept so far stays, and the next run carries on from there.
+    if ((error as { code?: string } | null)?.code === 'ABORT_ERR') {
+      console.log('\nStopped. Sentences already kept are saved; run the same command to carry on.');
+      process.exit(130);
+    }
     console.error(error);
     process.exit(1);
   },
