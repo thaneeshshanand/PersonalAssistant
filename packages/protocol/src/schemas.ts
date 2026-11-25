@@ -100,6 +100,7 @@ export type RiskTier = 0 | 1 | 2 | 3 | 4;
 // --- Todos, reminders, birthdays -------------------------------------------
 
 export const Priority = z.enum(['low', 'normal', 'high']);
+export type Priority = z.infer<typeof Priority>;
 
 // What a todo, reminder or birthday may hold. The screens and the model's
 // tools are both held to these, so there is one set of limits.

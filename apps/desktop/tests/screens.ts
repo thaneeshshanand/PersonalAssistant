@@ -149,6 +149,14 @@ async function main(): Promise<void> {
         await page.waitForTimeout(350);
         await capture(page, section, join(shots, `${prefix}-${look.name}-${section}`));
       }
+      // A todo and a reminder with their edit fields open.
+      for (const section of ['todos', 'reminders']) {
+        await goTo(section);
+        await page.getByRole('button', { name: 'Edit' }).first().click();
+        await page.waitForTimeout(350);
+        await page.screenshot({ path: join(shots, `${prefix}-${look.name}-${section}-edit.png`) });
+        await page.getByRole('button', { name: 'Keep as it was' }).click();
+      }
     }
     console.log(`Pictures saved to ${shots}`);
   } finally {

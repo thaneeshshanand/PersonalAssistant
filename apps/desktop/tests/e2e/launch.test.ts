@@ -299,6 +299,48 @@ describe('assistant', () => {
     await page.getByRole('heading', { name: 'Done (1)' }).waitFor();
   });
 
+  it('lets a todo be added, changed and removed on its screen, without the assistant', async () => {
+    const add = page.getByRole('form', { name: 'New todo' });
+    await add.getByLabel('Todo').fill('Book the dentist');
+    await add.getByLabel('Due').fill('2031-05-04');
+    await add.getByLabel('Priority').selectOption({ label: 'High priority' });
+    await add.getByRole('button', { name: 'Add' }).click();
+    const rows = page.getByTestId('todo-list').getByRole('listitem');
+    const row = rows.filter({ hasText: 'Book the dentist' });
+    await row.waitFor();
+    expect(await row.innerText()).toContain('high priority');
+    expect(await add.getByLabel('Todo').inputValue()).toBe('');
+
+    await row.getByRole('button', { name: 'Edit' }).click();
+    const edit = page.getByRole('form', { name: 'Change "Book the dentist"' });
+    await edit.getByLabel('Todo').fill('Book the hygienist');
+    await edit.getByLabel('Notes').fill('Ask about Friday');
+    await edit.getByLabel('Due', { exact: true }).fill('');
+    await edit.getByLabel('Tags').fill('health, #calls');
+    await edit.getByRole('button', { name: 'Save' }).click();
+    const changed = rows.filter({ hasText: 'Book the hygienist' });
+    await changed.waitFor();
+    const text = await changed.innerText();
+    expect(text).toContain('Ask about Friday');
+    expect(text).toContain('#health');
+    expect(text).toContain('#calls');
+    expect(text).not.toContain('Due');
+
+    // Leaving an edit does not change anything.
+    await changed.getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('form', { name: 'Change "Book the hygienist"' }).getByLabel('Todo').fill('Never mind');
+    await page.getByRole('button', { name: 'Keep as it was' }).click();
+    await changed.waitFor();
+
+    await changed.getByRole('button', { name: 'Remove' }).click();
+    await expect.poll(() => rows.filter({ hasText: 'Book the hygienist' }).count()).toBe(0);
+
+    // The assistant was not involved: the record shows these as yours.
+    await goTo('Activity');
+    await page.getByText('Todo "Book the hygienist" removed').first().waitFor();
+    await page.getByText('Todo "Book the dentist" added').first().waitFor();
+  });
+
   it('stops a bulk change and asks before going further', async () => {
     await goTo('Chat');
     await send('add 7 todos');
@@ -580,6 +622,23 @@ describe('background work', () => {
     expect(notices().some((notice) => notice.title === 'Daily briefing')).toBe(true);
   });
 
+  it('lets the daily briefing be deleted and restored', async () => {
+    await goTo('Automations');
+    const briefing = page.locator('[data-testid="task-card"][data-task="Daily briefing"]');
+    const restore = page.getByRole('button', { name: 'Restore daily briefing' });
+    await briefing.waitFor();
+    expect(await restore.count()).toBe(0);
+
+    await briefing.getByRole('button', { name: 'Delete' }).click();
+    await restore.waitFor();
+    expect(await briefing.count()).toBe(0);
+
+    await restore.click();
+    await briefing.waitFor();
+    expect(await briefing.getByRole('checkbox', { name: 'Daily briefing: enabled' }).isChecked()).toBe(true);
+    await expect.poll(() => restore.count()).toBe(0);
+  });
+
   it('leaves a scheduled task\'s change in the inbox until it is approved', async () => {
     await goTo('Automations');
     await page.getByRole('button', { name: 'New task' }).click();
@@ -821,6 +880,39 @@ describe('google calendar', () => {
     await page.getByRole('button', { name: 'Import from Google Calendar' }).click();
     await expect.poll(() => page.getByTestId('birthday-import-note').innerText()).toContain('Added 1 birthday');
     expect(await page.getByTestId('birthday-list').innerText()).toContain('Ada Lovelace');
+  });
+
+  it('lets a birthday be added, changed and removed on its screen', async () => {
+    await goTo('Birthdays');
+    const add = page.getByRole('form', { name: 'New birthday' });
+    await add.getByLabel('Name').fill('Grace Hopper');
+    await add.getByLabel('Day').fill('9');
+    await add.getByLabel('Month').selectOption({ label: 'December' });
+    await add.getByRole('button', { name: 'Add' }).click();
+    const rows = page.getByTestId('birthday-list').getByRole('listitem');
+    const row = rows.filter({ hasText: 'Grace Hopper' });
+    await row.waitFor();
+    expect(await row.innerText()).toContain('9 December');
+    expect(await row.innerText()).not.toContain('turning');
+
+    await row.getByRole('button', { name: 'Edit' }).click();
+    const edit = page.getByRole('form', { name: 'Change Grace Hopper' });
+    await edit.getByLabel('Year').fill('1906');
+    await edit.getByLabel('Notes').fill('Send a card');
+    await edit.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => row.innerText()).toContain('turning');
+    expect(await row.innerText()).toContain('Send a card');
+
+    // A date that does not exist is refused by the core, and the edit stays open.
+    await row.getByRole('button', { name: 'Edit' }).click();
+    await edit.getByLabel('Day').fill('31');
+    await edit.getByLabel('Month').selectOption({ label: 'April' });
+    await edit.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('alert').filter({ hasText: 'not a real date' }).waitFor();
+    await edit.getByRole('button', { name: 'Keep as it was' }).click();
+
+    await row.getByRole('button', { name: 'Remove' }).click();
+    await expect.poll(() => rows.filter({ hasText: 'Grace Hopper' }).count()).toBe(0);
   });
 
   it('lists the account under Permissions and withdraws access on Disconnect', async () => {

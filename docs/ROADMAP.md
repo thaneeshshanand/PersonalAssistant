@@ -45,7 +45,7 @@ From the original plan, checked against the code on 20 November 2026:
 - **Onboarding.** The plan had a first-run sequence: connect Claude, choose a workspace, connect Google, add other providers, review permissions. Today each is done on its own screen.
 - **Quick capture from the menu bar.** The plan had a popover with a capture box and today's events and todos. The menu bar icon offers Open, Pause and Quit.
 - **Rate limits on the assistant's actions.** The plan listed them beside the bulk threshold and size limits. The threshold, the size limits, the step limit and the inbox limits exist; a rate limit does not.
-- **Adding and editing todos and birthdays on their screens.** Todos can be ticked off and birthdays imported from Google there; adding and editing go through the assistant.
+- **Bringing back a removed todo or birthday.** Removing one only hides it, whether you or the assistant did it, but no screen shows the hidden ones yet (D-116).
 
 Found during the build:
 

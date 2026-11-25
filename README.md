@@ -19,7 +19,7 @@ Milestones M0 to M9 of the original plan are built, apart from a few things list
 
 While the app is running (its window can be closed; it stays in the menu bar), reminders notify you when they come due, birthdays are announced a week ahead and on the day, and scheduled tasks run on their own. A daily briefing at 08:00 is built in and switched on; change its time or switch it off under Automations. A scheduled task can read what you allow it, but anything it wants to change waits in an inbox for your approval. The Today screen gathers what is due, today's reminders, this week's birthdays and the latest briefing. Nothing fires while the app is not running; missed reminders are announced when it next starts.
 
-Reminders have their own screen: everything still to come, with Edit and Cancel on each, a form for a new one, and below them the ones that have fired or were cancelled. What you add or change there goes straight to the core, not through the assistant, and is recorded in Activity as yours.
+Todos, reminders and birthdays can each be added, changed and removed on their own screen as well as by asking. Reminders shows everything still to come and, below, the ones that have fired or were cancelled. What you do on these screens goes straight to the core, not through the assistant, and is recorded in Activity as yours. Under Automations every scheduled task can be deleted, the daily briefing included; "Restore daily briefing" brings it back.
 
 The assistant keeps a memory of lasting facts and preferences you tell it, and has them in mind at the start of every conversation. The Memory screen lists every item with who saved it and when; you can edit, add, restore and erase items, or erase everything.
 

@@ -69,9 +69,21 @@ export function AutomationsPage({ paused }: { paused: boolean }) {
         <div className="flex items-center justify-between">
           <h2 className="section-title">Scheduled tasks</h2>
           {editing === null && (
-            <button type="button" onClick={() => setEditing('new')} className="btn btn-sm">
-              New task
-            </button>
+            <span className="flex flex-wrap justify-end gap-2">
+              {/* The built-in briefing can be deleted like any task; this brings the same one back. */}
+              {!tasks.loading && !tasks.items.some((task) => task.kind === 'briefing') && (
+                <button
+                  type="button"
+                  onClick={() => void core.call('tasks.restoreBriefing', {}).catch(fail)}
+                  className="btn btn-sm"
+                >
+                  Restore daily briefing
+                </button>
+              )}
+              <button type="button" onClick={() => setEditing('new')} className="btn btn-sm">
+                New task
+              </button>
+            </span>
           )}
         </div>
 
@@ -256,15 +268,13 @@ function TaskCard(props: {
         <button type="button" onClick={props.onEdit} className="btn btn-sm">
           Edit
         </button>
-        {task.kind === 'custom' && (
-          <button
-            type="button"
-            onClick={() => void core.call('tasks.delete', { id: task.id }).catch(props.onError)}
-            className="btn btn-sm"
-          >
-            Delete
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => void core.call('tasks.delete', { id: task.id }).catch(props.onError)}
+          className="btn btn-sm"
+        >
+          Delete
+        </button>
       </div>
     </li>
   );
