@@ -12,6 +12,8 @@
 //                              margin=12 quiet=1200 above=15 floor=-45 minSpeech=300 max=25000 try
 //                              another way of cutting; only=3,7 reads just those; label=name names the
 //                              result kept in voice/listen-set/results/.
+//                              words=names shows the model the set's own names (also=todo,todos adds
+//                              more); words=a,b shows just those; earlier shows it the stretch before.
 //   words                      How many sentences, words and names the set has.
 //
 // The set is voice/listen-set/sentences.txt, copied from sentences.example.txt the
@@ -36,7 +38,7 @@ interface Stretch {
 /** What the trial page offers; see page/main.ts. */
 interface Trial {
   load(): Promise<number>;
-  read(url: string, options: { cut?: Record<string, number> }): Promise<Stretch[]>;
+  read(url: string, options: { cut?: Record<string, number>; words?: string[]; earlier?: boolean }): Promise<Stretch[]>;
   record(sound: { autoGainControl?: boolean; noiseSuppression?: boolean }): Promise<string>;
   stop(): Promise<string>;
 }
@@ -163,8 +165,13 @@ function report(totals: Totals): string {
 
 async function scoreSet(mic: string, args: string[]): Promise<void> {
   const set = sentences();
-  const { values } = parse(args);
+  const { values, flags } = parse(args);
   const only = numbers(values['only']);
+  // words=names shows the model the set's own names; words=a,b,c shows those words.
+  const given = values['words'];
+  const words = given === undefined ? [] : given === 'names' ? [...new Set(set.flatMap((line) => line.names))] : given.split(',').map((w) => w.trim()).filter(Boolean);
+  if (given === 'names' && values['also']) words.push(...values['also'].split(',').map((w) => w.trim()).filter(Boolean));
+  const earlier = flags.has('earlier');
   const cut: Record<string, number> = {};
   for (const [key, option] of Object.entries(CUT_KEYS)) {
     if (values[key] !== undefined && Number.isFinite(Number(values[key]))) cut[option] = Number(values[key]);
@@ -179,10 +186,11 @@ async function scoreSet(mic: string, args: string[]): Promise<void> {
   const lines: { sentence: number; said: string; heard: string; stretches: Stretch[]; score: Score }[] = [];
   try {
     const loaded = await page.evaluate(() => (globalThis as unknown as { trial: Trial }).trial.load());
-    console.log(`model loaded in ${loaded} ms; cutting: ${Object.keys(cut).length === 0 ? 'as the app does' : JSON.stringify(cut)}\n`);
+    console.log(`model loaded in ${loaded} ms; cutting: ${Object.keys(cut).length === 0 ? 'as the app does' : JSON.stringify(cut)}`);
+    console.log(`shown to the model: ${words.length === 0 ? 'no words' : words.join(', ')}${earlier ? '; and the stretch before' : ''}\n`);
     for (const index of indexes) {
       const url = `app://trial/audio/${encodeURIComponent(mic)}/${String(index + 1).padStart(2, '0')}.wav`;
-      const stretches = await page.evaluate(([u, c]) => (globalThis as unknown as { trial: Trial }).trial.read(u, { cut: c }), [url, cut] as const);
+      const stretches = await page.evaluate(([u, c, w, e]) => (globalThis as unknown as { trial: Trial }).trial.read(u, { cut: c, words: w, earlier: e }), [url, cut, words, earlier] as const);
       const heard = stretches.map((stretch) => stretch.text).join(' ');
       const result = score(set[index]!.text, heard, set[index]!.names);
       scores.push(result);
@@ -207,8 +215,9 @@ async function scoreSet(mic: string, args: string[]): Promise<void> {
   console.log(`  model time per stretch   median ${times[Math.floor(times.length / 2)] ?? 0} ms, longest ${times.at(-1) ?? 0} ms`);
   const results = join(SET, 'results');
   mkdirSync(results, { recursive: true });
-  const name = `${mic}-${values['label'] ?? (Object.keys(cut).length === 0 ? 'app' : Object.entries(cut).map(([k, v]) => `${k}${v}`).join('-'))}.json`;
-  writeFileSync(join(results, name), JSON.stringify({ mic, cut, totals, lines }, null, 2));
+  const made = [...Object.entries(cut).map(([k, v]) => `${k}${v}`), ...(words.length > 0 ? ['words'] : []), ...(earlier ? ['earlier'] : [])];
+  const name = `${mic}-${values['label'] ?? (made.length === 0 ? 'app' : made.join('-'))}.json`;
+  writeFileSync(join(results, name), JSON.stringify({ mic, cut, words, earlier, totals, lines }, null, 2));
   console.log(`\nkept in ${join(results, name)}`);
 }
 

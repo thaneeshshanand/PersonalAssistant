@@ -1,5 +1,6 @@
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import { Cutter, type Cut } from './cut';
+import { readSpeech } from './read';
 import { matchWake, restAfter } from './wake';
 
 /**
@@ -48,18 +49,13 @@ const loadWakeModel = (): Promise<AutomaticSpeechRecognitionPipeline> => {
   return wakeModel;
 };
 
-const textOf = (output: unknown): string => {
-  const result = output as { text: string } | Array<{ text: string }>;
-  return (Array.isArray(result) ? result.map((part) => part.text).join(' ') : result.text).trim();
-};
-
 /** Turns one stretch of sound into what is handed back, or null for nothing. */
 type Reader = (audio: Float32Array) => Promise<{ text: string; woke: boolean } | null>;
 
 /** Today's listening: every stretch, read by the speech model. */
 function speechReader(asr: AutomaticSpeechRecognitionPipeline, language: string): Reader {
   return async (audio) => {
-    const text = textOf(await asr(audio, { language, task: 'transcribe' }));
+    const text = await readSpeech(asr, audio, { language });
     return text === '' ? null : { text, woke: false };
   };
 }
@@ -67,13 +63,13 @@ function speechReader(asr: AutomaticSpeechRecognitionPipeline, language: string)
 /** Wake mode: only what follows the wake phrase ever leaves the page. */
 function wakeReader(wake: AutomaticSpeechRecognitionPipeline, language: string, phrase: string): Reader {
   return async (audio) => {
-    const first = textOf(await wake(audio, { language, task: 'transcribe', max_new_tokens: WAKE_TOKENS }));
+    const first = await readSpeech(wake, audio, { language, maxNewTokens: WAKE_TOKENS });
     const matched = matchWake(first, phrase);
     if (!matched) return null;
     if (matched.rest === '') return { text: '', woke: true };
     // The request is read again by the better model; the phrase is taken off
     // what it heard, or as many words as the wake model said it took.
-    const full = textOf(await (await loadModel())(audio, { language, task: 'transcribe' }));
+    const full = await readSpeech(await loadModel(), audio, { language });
     const again = matchWake(full, phrase);
     const rest = again ? again.rest : restAfter(full.split(/\s+/).filter(Boolean), matched.pieces);
     return { text: rest, woke: true };

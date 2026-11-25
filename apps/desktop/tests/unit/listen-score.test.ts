@@ -8,6 +8,7 @@ describe('scoring what was heard', () => {
     expect(comparable('945')).toEqual(['9', '45']);
     expect(comparable("Priya's")).toEqual(['priya']);
     expect(score('Call Doctor Rao on the eighth of February', 'Call Dr. Rao on 8 February').slips).toEqual([]);
+    expect(score('The file called budget twenty twenty six', 'the file called Budget 2026').slips).toEqual([]);
     expect(score('The card ending in four two seven one', 'The card ending in 4271.').slips).toEqual([]);
     expect(score("For Amma's sixtieth birthday, some time soon", "for Amma's 60th birthday sometime soon").slips).toEqual([]);
   });

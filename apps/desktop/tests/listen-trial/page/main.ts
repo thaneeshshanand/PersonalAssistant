@@ -1,5 +1,6 @@
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import { Cutter, type CutOptions } from '../../../src/listen/cut';
+import { readSpeech } from '../../../src/listen/read';
 
 /**
  * Throwaway page for measuring listening (D-103). It cuts a recording into
@@ -38,6 +39,10 @@ export interface ReadOptions {
   language?: string;
   /** How the sound is cut; anything left out is as the app has it. */
   cut?: Omit<CutOptions, 'frameMs'>;
+  /** Words the model is told to expect. */
+  words?: string[];
+  /** Show the model the stretch before, as the app would within one sentence. */
+  earlier?: boolean;
 }
 
 export interface Stretch {
@@ -80,8 +85,11 @@ async function read(url: string, options: ReadOptions = {}): Promise<Stretch[]> 
   const out: Stretch[] = [];
   for (const cut of cuts) {
     const started = performance.now();
-    const output = await asr(cut.audio, { language: options.language ?? 'en', task: 'transcribe' });
-    const text = (Array.isArray(output) ? output.map((part) => part.text).join(' ') : output.text).trim();
+    const text = await readSpeech(asr, cut.audio, {
+      language: options.language ?? 'en',
+      words: options.words,
+      earlier: options.earlier ? out.at(-1)?.text : undefined,
+    });
     out.push({ at: (cut.start * FRAME) / SAMPLE_RATE, seconds: cut.audio.length / SAMPLE_RATE, text, ms: Math.round(performance.now() - started) });
   }
   return out;

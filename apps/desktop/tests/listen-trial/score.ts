@@ -79,6 +79,10 @@ export function comparable(text: string): string[] {
     if (run - i >= 3) {
       joined.push(out.slice(i, run).join(''));
       i = run - 1;
+    } else if ((out[i] === '19' || out[i] === '20') && /^\d\d$/.test(out[i + 1] ?? '')) {
+      // A year said in two halves: "twenty twenty six".
+      joined.push(out[i]! + out[i + 1]!);
+      i += 1;
     } else {
       joined.push(out[i]!);
     }
