@@ -77,7 +77,7 @@ This produces `apps/desktop/release/mac-arm64/Personal Assistant.app`. Drag it t
 Things to know about this build:
 
 - **It is signed for this Mac only** ("ad hoc"), because no Developer ID certificate is installed. It runs here, but another Mac would refuse it. To sign it properly, install a Developer ID certificate and remove the `identity` line in `apps/desktop/electron-builder.yml`.
-- **macOS may ask for your login password after each rebuild**, to let the new build read the Keychain item that protects its secrets. That is a consequence of ad hoc signing: every build looks like a different app to the Keychain. Choose "Always Allow".
+- **macOS may ask for your login password after each rebuild**, to let the new build read the Keychain item that protects its secrets. That is a consequence of ad hoc signing: every build looks like a different app to the Keychain. Choose "Always Allow", and answer within about 20 seconds: until it is answered the core cannot start, and after 20 seconds the app says "The core did not start in time". If that happens, quit from the menu bar and open the app again.
 - **Start at login** is a switch in Settings, in the installed app only.
 - The app is about 1.4 GB, of which about 350 MB is the Claude engine it carries, about 520 MB the speech model, about 330 MB the voice model and about 83 MB the wake model.
 - **macOS asks for the microphone** the first time you start listening, under the app's own name. Nothing is heard unless Listen in the app is switched on.
