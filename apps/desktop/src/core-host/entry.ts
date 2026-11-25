@@ -30,13 +30,17 @@ const peer = new RpcPeer(transport, handleRequest, {
 });
 const host = createClient(hostPorts, peer);
 
+// The Keychain may first ask for your login password (after each rebuild of
+// an ad hoc signed app), so a secret can take as long as a person does, like
+// the folder dialog below.
+const KEYCHAIN_TIMEOUT_MS = 10 * 60_000;
 const secrets: SecretStore = {
-  get: (name) => host.call('secrets.get', { name }),
+  get: (name) => host.call('secrets.get', { name }, { timeoutMs: KEYCHAIN_TIMEOUT_MS }),
   set: async (name, value) => {
-    await host.call('secrets.set', { name, value });
+    await host.call('secrets.set', { name, value }, { timeoutMs: KEYCHAIN_TIMEOUT_MS });
   },
   delete: async (name) => {
-    await host.call('secrets.delete', { name });
+    await host.call('secrets.delete', { name }, { timeoutMs: KEYCHAIN_TIMEOUT_MS });
   },
 };
 

@@ -443,6 +443,12 @@ The switch is offered in the installed app only. macOS no longer tells an app it
 18 Nov 2026 · M0, M9 · In force
 Runs from source use `PersonalAssistant-dev`; the installed app uses `PersonalAssistant`. One copy runs per data folder: a second launch hands over to the one already running.
 
+### D-115 · The core's start waits for you to answer the Keychain
+24 Nov 2026 · In force
+At the first real launch of the installed app (24 Nov 2026) the core reported "did not start in time": it was waiting for its database key while macOS asked for your login password, which it does after every rebuild of an app signed for this Mac only. The main process allowed the core 20 seconds to start, and the core allowed 30 seconds for each secret.
+Now the 20 seconds count only the core's own work. While the main process is reading or writing the Keychain for the core, the start-up clock stops, and it starts afresh once that is answered (`main/startup-clock.ts`, unit-tested). The core gives a request for a secret ten minutes, as it already gave the folder dialog. A start that is still not finished after ten minutes in all has failed, Keychain or not.
+Nothing is loosened: the key is still read only through the Keychain, a refused or cancelled prompt still fails the start, and the core still has no secret of its own.
+
 ## Voice
 
 ### D-098 · Voice uses macOS Dictation and the Mac's own voices

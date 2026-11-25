@@ -8,8 +8,7 @@ import {
   SystemStatus,
   type Transport,
 } from '@assistant/protocol';
-
-const STARTUP_TIMEOUT_MS = 20_000;
+import { startupClock, type StartupClock } from './startup-clock';
 
 export interface CoreProcessOptions {
   /** Bundled entry script of the core host. */
@@ -69,6 +68,14 @@ export function startCore(options: CoreProcessOptions): CoreProcess {
     onMessage: (listener) => child.on('message', listener),
   };
 
+  // Reading a secret can wait on macOS asking for your login password; the
+  // start-up clock does not count that time (startup-clock.ts).
+  let clock: StartupClock = { waitStarted: () => {}, waitEnded: () => {}, stop: () => {} };
+  const keychain = <T>(request: () => Promise<T>): Promise<T> => {
+    clock.waitStarted();
+    return request().finally(() => clock.waitEnded());
+  };
+
   const peer = new RpcPeer(
     transport,
     createDispatcher(hostPorts, {
@@ -96,13 +103,13 @@ export function startCore(options: CoreProcessOptions): CoreProcess {
         options.notify(notice);
         return null;
       },
-      'secrets.get': ({ name }) => options.secrets.get(name),
+      'secrets.get': ({ name }) => keychain(() => options.secrets.get(name)),
       'secrets.set': async ({ name, value }) => {
-        await options.secrets.set(name, value);
+        await keychain(() => options.secrets.set(name, value));
         return null;
       },
       'secrets.delete': async ({ name }) => {
-        await options.secrets.delete(name);
+        await keychain(() => options.secrets.delete(name));
         return null;
       },
     }),
@@ -110,12 +117,9 @@ export function startCore(options: CoreProcessOptions): CoreProcess {
   );
 
   const ready = new Promise<SystemStatus>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error('The core did not start in time.')),
-      STARTUP_TIMEOUT_MS,
-    );
+    clock = startupClock(() => reject(new Error('The core did not start in time.')));
     const settle = (finish: () => void): void => {
-      clearTimeout(timer);
+      clock.stop();
       finish();
     };
     peer.onEvent((topic, payload) => {
