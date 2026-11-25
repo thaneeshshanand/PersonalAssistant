@@ -68,8 +68,9 @@ Every push to the main branch runs the type check, the unit tests, the headless 
 ## Installing the app
 
 ```bash
-npm run speech:model   # once; the app carries the speech and voice models
+npm run speech:model     # once; the app carries the speech, voice and wake models
 npm run package
+npm run package:verify   # checks the build before you use it
 ```
 
 This produces `apps/desktop/release/mac-arm64/Personal Assistant.app`. Drag it to Applications and open it. It keeps its own data, separate from development runs, so it starts empty: choose a workspace and set permissions again.
@@ -79,7 +80,8 @@ Things to know about this build:
 - **It is signed for this Mac only** ("ad hoc"), because no Developer ID certificate is installed. It runs here, but another Mac would refuse it. To sign it properly, install a Developer ID certificate and remove the `identity` line in `apps/desktop/electron-builder.yml`.
 - **macOS may ask for your login password after each rebuild**, to let the new build read the Keychain item that protects its secrets. That is a consequence of ad hoc signing: every build looks like a different app to the Keychain. Choose "Always Allow". The assistant waits for your answer before it starts (D-115).
 - **Start at login** is a switch in Settings, in the installed app only.
-- The app is about 1.4 GB, of which about 350 MB is the Claude engine it carries, about 520 MB the speech model, about 330 MB the voice model and about 83 MB the wake model.
+- **On a Mac without the models, `npm run speech:model` currently refuses to download.** Hugging Face now serves the large files from a host the script does not allow (ROADMAP, Known issues). Models already in place and matching their hashes are kept, so a Mac that has them is unaffected.
+- The app is about 1.6 GB, of which about 350 MB is the Claude engine it carries, about 520 MB the speech model, about 330 MB the voice model and about 83 MB the wake model.
 - **macOS asks for the microphone** the first time you start listening, under the app's own name. Nothing is heard unless Listen in the app is switched on.
 
 `npm run package:verify` checks the result: the switches fixed into the binary, the signatures, that the entitlements are exactly the three expected, what is in the bundle, the speech, voice and wake models against their pinned hashes, and that the app refuses debugger and sandbox switches, cannot be run as plain Node.js, ignores `NODE_OPTIONS` and the switches meant for tests, and will not start from a copy whose code was altered. It works by running the app's own `--self-test`, always against a throwaway data folder and a stand-in keychain, so it never touches real data.
