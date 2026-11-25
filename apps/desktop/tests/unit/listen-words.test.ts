@@ -33,6 +33,13 @@ describe('words the speech model is told to expect', () => {
     for (const word of hostile) expect(ListenWord.safeParse(word).success).toBe(false);
   });
 
+  it('never leans the model towards a word that answers a spoken confirmation', () => {
+    const answers = ['yes', 'Yes', 'yes please', 'confirm', 'Confirmed', 'no', 'cancel', 'stop', 'never mind', 'nevermind'];
+    expect(expectedWords(answers, answers, 'en')).toEqual([...APP_WORDS]);
+    // A name that only contains one is still a name.
+    expect(expectedWords(['Yesenia', 'Noel'], [], 'en')).toEqual(['Yesenia', 'Noel', ...APP_WORDS]);
+  });
+
   it('takes names with spaces, hyphens, apostrophes and accents', () => {
     for (const word of ["O'Brien", 'Anne-Marie', 'Saravana Bhavan', 'Zoë', 'மீரா']) {
       expect(ListenWord.safeParse(word).success, word).toBe(true);

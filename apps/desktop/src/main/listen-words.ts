@@ -1,4 +1,5 @@
 import { ListenWord, type ListenLanguage } from '@assistant/protocol';
+import { answerOf, isNeverMind } from './voice-session';
 
 /**
  * The words the speech model is told to expect when listening starts (D-115):
@@ -26,6 +27,9 @@ export function expectedWords(own: readonly unknown[], birthdayNames: readonly u
     words.flatMap((word) => {
       const parsed = ListenWord.safeParse(word);
       if (!parsed.success) return [];
+      // The words that answer a spoken confirmation are never ones to lean
+      // towards: the model must write "yes" only when it hears it (D-113).
+      if (answerOf(parsed.data) !== null || isNeverMind(parsed.data)) return [];
       const key = parsed.data.toLowerCase();
       if (seen.has(key)) return [];
       seen.add(key);

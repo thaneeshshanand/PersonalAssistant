@@ -15,11 +15,11 @@ describe('what the speech model is shown', () => {
     expect(startTokens(marks, [10, 11], [20, 21])).toEqual([1, 10, 11, 20, 21, ...usual]);
   });
 
-  it('keeps the beginning of too many words and the end of too much earlier speech', () => {
+  it('keeps the end of too many words and of too much earlier speech', () => {
     const tokens = startTokens(marks, count(500, 1000), count(500, 5000));
     expect(tokens).toHaveLength(1 + WORD_TOKENS + EARLIER_TOKENS + usual.length);
-    expect(tokens[1]).toBe(1000);
-    expect(tokens[WORD_TOKENS]).toBe(1000 + WORD_TOKENS - 1);
+    expect(tokens[1]).toBe(1500 - WORD_TOKENS);
+    expect(tokens[WORD_TOKENS]).toBe(1499);
     expect(tokens.at(-usual.length - 1)).toBe(5499);
     expect(WORD_TOKENS + EARLIER_TOKENS).toBeLessThanOrEqual(SHOWN_LIMIT);
   });

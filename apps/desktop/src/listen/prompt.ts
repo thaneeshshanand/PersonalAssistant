@@ -17,19 +17,21 @@ export interface Marks {
 }
 
 /** Most tokens of expected words, and of earlier speech, shown to the model. */
-export const WORD_TOKENS = 100;
+export const WORD_TOKENS = 160;
 export const EARLIER_TOKENS = 60;
 /** The model reads at most 448 tokens in all; what it is shown may take half. */
 export const SHOWN_LIMIT = 223;
 
 /**
  * The tokens the model starts from. With nothing to show it is the usual
- * start alone. Expected words keep their beginning when there are too many;
- * earlier speech keeps its end, the words nearest to what comes next.
+ * start alone. Both keep their end when there is too much: the model leans
+ * most on the expected words listed last, which is where the main process
+ * puts the ones that matter most (D-115), and the end of earlier speech is
+ * the nearest to what comes next.
  */
 export function startTokens(marks: Marks, words: readonly number[], earlier: readonly number[]): number[] {
   const usual = [marks.start, marks.language, marks.task, marks.noTimestamps];
-  const shown = [...words.slice(0, WORD_TOKENS), ...earlier.slice(-EARLIER_TOKENS)].slice(-SHOWN_LIMIT);
+  const shown = [...words.slice(-WORD_TOKENS), ...earlier.slice(-EARLIER_TOKENS)].slice(-SHOWN_LIMIT);
   return shown.length === 0 ? usual : [marks.previous, ...shown, ...usual];
 }
 
