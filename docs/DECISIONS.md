@@ -128,6 +128,12 @@ Costs: a stand-in can be wrong about the real service. What has and has not run 
 The screens are written directly in React with Tailwind and one stylesheet. shadcn/ui, Radix and Zustand, named in the original plan, are not used. Model replies are drawn with `react-markdown` set to drop raw HTML, remove images and show links as inert text; `rehype-sanitize`, also named in the plan, is not needed because no raw HTML is ever rendered.
 Why: (not written down at the time; my reading) the same preference for fewer dependencies as elsewhere, in a window that shows untrusted text.
 
+### D-116 · What you change on a screen goes straight to the core
+24 Nov 2026 · In force
+You asked to add, change and remove todos, reminders and birthdays on their own screens, not only through the assistant. Each is a client request beside the ones for ticking a todo off and cancelling a reminder: it goes to the store, not through the gateway, needs no approval and is written to the activity log as yours. The log names the todo, reminder or person, and never the notes. None of these is a tool, so the assistant gains nothing by them, and the limits on length and form are the same ones its tools are held to, kept in one place in the protocol. Only a reminder that is still scheduled can be changed, and ticking a todo off stays its own request.
+Why: these are your own lists. Asking a model to change one word of a todo is slow and can go wrong.
+Costs: a removed todo or birthday is only hidden, as when the assistant removes one, but there is no screen yet to bring it back.
+
 ## Security
 
 ### D-023 · Nothing is allowed unless it is a switched-on capability
@@ -361,7 +367,7 @@ Each scheduled task has its own on/off switch and its own list of allowed capabi
 They are created and changed only on the Automations screen. The assistant has no tool for it, so nothing it reads can make it schedule work for itself.
 
 ### D-070 · The daily briefing is on by default
-18 Nov 2026 · M7 · In force
+18 Nov 2026 · M7 · In force; that it cannot be deleted is replaced by D-117
 At 08:00, read-only, on the standard level. It makes one model request each morning while the app is running. Its time and its switch are under Automations.
 
 ### D-071 · Repeat rules are handled in-house
@@ -378,6 +384,11 @@ They involve no model, so they keep working while the assistant is paused. Birth
 ### D-073 · Clicking a notification opens the screen it is about
 18 Nov 2026 · M7 · In force
 The snooze button on a reminder notification needs a properly signed build. Clicking the notification opens the Today screen, which has the snooze buttons.
+
+### D-117 · The daily briefing can be deleted, and brought back
+24 Nov 2026 · In force
+You asked for a Delete on the daily briefing. Before, it could only be switched off, and the core refused to delete it. Now it is deleted like any task of yours and stays deleted across restarts: the core makes a briefing only where there has never been one. "Restore daily briefing" on the Automations screen brings the same task back, switched on, with the time and level it had.
+Replaces: the part of D-070 under which the briefing was always there.
 
 ## Memory
 

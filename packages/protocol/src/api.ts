@@ -7,6 +7,11 @@ import {
   ApprovalRule,
   BackgroundSettings,
   Birthday,
+  BirthdayDay,
+  BirthdayMonth,
+  BirthdayName,
+  BirthdayNotes,
+  BirthdayYear,
   CalendarAccess,
   CalendarEvent,
   Capability,
@@ -15,6 +20,8 @@ import {
   ChatEvent,
   ChatMessage,
   ConversationSummary,
+  DateOrDateTime,
+  DateTime,
   Effort,
   FolderAccess,
   FolderMode,
@@ -22,15 +29,21 @@ import {
   MemoryCategory,
   MemoryItem,
   PendingAction,
+  Priority,
   ProviderId,
   ProviderInfo,
   Reminder,
+  ReminderMessage,
+  RepeatRule,
   RoutingEntries,
   ScheduledTask,
   TaskRun,
   TaskSchedule,
   Tier,
   Todo,
+  TodoNotes,
+  TodoTags,
+  TodoTitle,
   TodaySummary,
 } from './schemas';
 
@@ -145,7 +158,53 @@ export const api = {
     params: z.object({ id: Id, done: z.boolean() }).strict(),
     result: Todo,
   },
+  // Your own changes on the Todos, Reminders and Birthdays screens. They are
+  // client requests, not tools: they go straight to the store and are logged
+  // as yours. The limits are the ones the assistant's tools are held to.
+  'todos.add': {
+    params: z
+      .object({
+        title: TodoTitle,
+        notes: TodoNotes.optional(),
+        dueAt: DateOrDateTime.optional(),
+        priority: Priority.optional(),
+        tags: TodoTags.optional(),
+      })
+      .strict(),
+    result: Todo,
+  },
+  /** Null for notes or dueAt clears it. Ticking a todo off is `todos.setDone`. */
+  'todos.update': {
+    params: z
+      .object({
+        id: Id,
+        title: TodoTitle.optional(),
+        notes: TodoNotes.nullable().optional(),
+        dueAt: DateOrDateTime.nullable().optional(),
+        priority: Priority.optional(),
+        tags: TodoTags.optional(),
+      })
+      .strict(),
+    result: Todo,
+  },
+  'todos.remove': { params: z.object({ id: Id }).strict(), result: Todo },
   'reminders.list': { params: NoParams, result: z.object({ reminders: z.array(Reminder) }) },
+  'reminders.add': {
+    params: z.object({ message: ReminderMessage, fireAt: DateTime, recurrence: RepeatRule.optional() }).strict(),
+    result: Reminder,
+  },
+  /** Only a reminder that is still scheduled can be changed. Null for recurrence stops it repeating. */
+  'reminders.update': {
+    params: z
+      .object({
+        id: Id,
+        message: ReminderMessage.optional(),
+        fireAt: DateTime.optional(),
+        recurrence: RepeatRule.nullable().optional(),
+      })
+      .strict(),
+    result: Reminder,
+  },
   // Direct user actions on a reminder, from a notification button or the Today screen.
   'reminders.snooze': {
     params: z.object({ id: Id, minutes: z.number().int().min(1).max(7 * 24 * 60) }).strict(),
@@ -193,6 +252,8 @@ export const api = {
     result: ScheduledTask,
   },
   'tasks.delete': { params: z.object({ id: Id }).strict(), result: z.null() },
+  /** Brings the built-in daily briefing back after it was deleted. */
+  'tasks.restoreBriefing': { params: NoParams, result: ScheduledTask },
   'tasks.runNow': { params: z.object({ id: Id }).strict(), result: z.object({ runId: z.string() }) },
   'tasks.runs': {
     params: z.object({ taskId: Id.optional(), limit: z.number().int().min(1).max(100).optional() }).strict(),
@@ -214,6 +275,33 @@ export const api = {
   /** The host calls this when the computer wakes, so anything missed is caught up at once. */
   'system.wake': { params: NoParams, result: z.null() },
   'birthdays.list': { params: NoParams, result: z.object({ birthdays: z.array(Birthday) }) },
+  'birthdays.add': {
+    params: z
+      .object({
+        name: BirthdayName,
+        month: BirthdayMonth,
+        day: BirthdayDay,
+        year: BirthdayYear.optional(),
+        notes: BirthdayNotes.optional(),
+      })
+      .strict(),
+    result: Birthday,
+  },
+  /** Null for year or notes clears it. */
+  'birthdays.update': {
+    params: z
+      .object({
+        id: Id,
+        name: BirthdayName.optional(),
+        month: BirthdayMonth.optional(),
+        day: BirthdayDay.optional(),
+        year: BirthdayYear.nullable().optional(),
+        notes: BirthdayNotes.nullable().optional(),
+      })
+      .strict(),
+    result: Birthday,
+  },
+  'birthdays.remove': { params: z.object({ id: Id }).strict(), result: Birthday },
 
   // The Google connection is made and removed only here. The agent has no
   // tool for it and never sees the client secret or the sign-in token.

@@ -31,6 +31,7 @@ Each of these is a property the code has today. Most are held in place by a test
 
 - The model has no built-in tools. It can only request the narrow tools the core defines, and each request is validated, checked against your permissions, and logged before anything runs.
 - The agent cannot change permissions, answer its own approval requests, or pause and resume itself; those are client-only actions.
+- What you change yourself on the Todos, Reminders and Birthdays screens does not pass through the assistant at all. It is checked against the same limits, goes straight to the store and is logged as your action. The assistant has no way to make such a request.
 
 ### Approvals
 

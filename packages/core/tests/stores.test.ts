@@ -96,6 +96,15 @@ describe('reminders', () => {
     expect(reminders.list('all')).toHaveLength(2);
     expect(() => reminders.cancel(later.id)).toThrow(/no longer scheduled/);
   });
+
+  it('changes the wording of a reminder whose time has just come without refusing it as past', () => {
+    const reminders = new ReminderStore(testDb.db, clock, changed);
+    const due = reminders.add({ message: 'Tea', fireAt: '2026-03-10T12:30:00Z' });
+    clock.advance(45 * 60_000);
+    expect(reminders.update(due.id, { message: 'Green tea' })).toMatchObject({ message: 'Green tea', fireAt: due.fireAt });
+    expect(() => reminders.update(due.id, { fireAt: '2026-03-10T12:40:00Z' })).toThrow(/past/);
+    expect(reminders.update(due.id, { fireAt: '2026-03-10T14:00:00Z' }).fireAt).toBe('2026-03-10T14:00:00Z');
+  });
 });
 
 describe('birthdays', () => {

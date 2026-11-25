@@ -1,12 +1,8 @@
 import { z } from 'zod';
+import { Priority, TodoNotes as Notes, TodoTags as Tags, TodoTitle as Title } from '@assistant/protocol';
 import { defineTool, type AnyTool, type ToolDescription } from '../gateway/tool';
 import type { TodoStore } from '../stores/todos';
 import { compact, DateOrDateTime, field, Id, named } from './shared';
-
-const Title = z.string().trim().min(1).max(200);
-const Notes = z.string().trim().max(2000);
-const Priority = z.enum(['low', 'normal', 'high']);
-const Tags = z.array(z.string().trim().min(1).max(30)).max(10);
 
 export function createTodoTools(todos: TodoStore): AnyTool[] {
   return [

@@ -1,13 +1,14 @@
 import { z } from 'zod';
+import {
+  BirthdayDay as Day,
+  BirthdayMonth as Month,
+  BirthdayName as Name,
+  BirthdayNotes as Notes,
+  BirthdayYear as Year,
+} from '@assistant/protocol';
 import { defineTool, type AnyTool } from '../gateway/tool';
 import type { BirthdayStore } from '../stores/birthdays';
 import { compact, field, Id, named } from './shared';
-
-const Name = z.string().trim().min(1).max(100);
-const Month = z.number().int().min(1).max(12);
-const Day = z.number().int().min(1).max(31);
-const Year = z.number().int().min(1900).max(2100);
-const Notes = z.string().trim().max(500);
 
 export function createBirthdayTools(birthdays: BirthdayStore): AnyTool[] {
   return [

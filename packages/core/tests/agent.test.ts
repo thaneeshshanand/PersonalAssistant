@@ -287,4 +287,72 @@ describe('agent: the user acting directly', () => {
     expect(entries[0]).toMatchObject({ kind: 'user.todo', actor: 'user' });
     expect(await h.client.call('activity.verify', {})).toMatchObject({ ok: true });
   });
+
+  it('lets the user add, change and remove a todo without the model, each recorded as theirs', async () => {
+    const h = await start(async (turn) => turn.say('not asked'));
+    const added = await h.client.call('todos.add', { title: '  Renew passport ', dueAt: '2026-04-01', tags: ['admin'] });
+    expect(added).toMatchObject({ title: 'Renew passport', dueAt: '2026-04-01', priority: 'normal', status: 'open' });
+
+    const changed = await h.client.call('todos.update', {
+      id: added.id,
+      title: 'Renew my passport',
+      notes: 'Photos first',
+      dueAt: null,
+      priority: 'high',
+    });
+    expect(changed).toMatchObject({ title: 'Renew my passport', notes: 'Photos first', dueAt: null, priority: 'high', tags: ['admin'] });
+
+    await h.client.call('todos.remove', { id: added.id });
+    expect((await h.client.call('todos.list', {})).todos).toEqual([]);
+
+    const { entries } = await h.client.call('activity.list', {});
+    expect(entries.map((entry) => [entry.kind, entry.actor, entry.data['action']])).toEqual([
+      ['user.todo', 'user', 'removed'],
+      ['user.todo', 'user', 'changed'],
+      ['user.todo', 'user', 'added'],
+    ]);
+    // Notes are yours to keep; the log names the todo and nothing more.
+    expect(JSON.stringify(entries)).not.toContain('Photos first');
+    expect(await h.client.call('activity.verify', {})).toMatchObject({ ok: true });
+  });
+
+  it('lets the user add, change and remove a birthday, and refuses a date that does not exist', async () => {
+    const h = await start(async (turn) => turn.say('not asked'));
+    const added = await h.client.call('birthdays.add', { name: 'Maya Chen', month: 3, day: 14 });
+    expect(added).toMatchObject({ name: 'Maya Chen', month: 3, day: 14, year: null });
+    const changed = await h.client.call('birthdays.update', { id: added.id, year: 1990, notes: 'Likes tulips' });
+    expect(changed).toMatchObject({ name: 'Maya Chen', year: 1990, notes: 'Likes tulips' });
+    await expect(h.client.call('birthdays.update', { id: added.id, month: 2, day: 30 })).rejects.toMatchObject({
+      code: 'refused',
+    });
+    await expect(h.client.call('birthdays.add', { name: 'Nobody', month: 4, day: 31 })).rejects.toMatchObject({
+      code: 'refused',
+    });
+
+    await h.client.call('birthdays.remove', { id: added.id });
+    expect((await h.client.call('birthdays.list', {})).birthdays).toEqual([]);
+    const { entries } = await h.client.call('activity.list', {});
+    expect(entries.map((entry) => [entry.kind, entry.actor, entry.data['action']])).toEqual([
+      ['user.birthday', 'user', 'removed'],
+      ['user.birthday', 'user', 'changed'],
+      ['user.birthday', 'user', 'added'],
+    ]);
+    expect(JSON.stringify(entries)).not.toContain('tulips');
+  });
+
+  it('holds the user to the same limits as the model, and refuses what it does not know', async () => {
+    const h = await start(async (turn) => turn.say('not asked'));
+    const todo = await h.client.call('todos.add', { title: 'Fine' });
+    const invalid = { code: 'invalid_params' };
+    await expect(h.peer.request('todos.add', { title: 'x'.repeat(201) })).rejects.toMatchObject(invalid);
+    await expect(h.peer.request('todos.add', { title: 'Due', dueAt: 'next week' })).rejects.toMatchObject(invalid);
+    // Ticking off is its own request; a change cannot carry a status or any other extra field.
+    await expect(h.peer.request('todos.update', { id: todo.id, status: 'done' })).rejects.toMatchObject(invalid);
+    await expect(h.peer.request('todos.update', { id: todo.id, deletedAt: null })).rejects.toMatchObject(invalid);
+    await expect(h.peer.request('birthdays.add', { name: 'Old', month: 1, day: 1, year: 1700 })).rejects.toMatchObject(invalid);
+    await expect(h.client.call('todos.update', { id: 'no-such-id', title: 'x' })).rejects.toMatchObject({ code: 'refused' });
+    await expect(h.client.call('todos.remove', { id: 'no-such-id' })).rejects.toMatchObject({ code: 'refused' });
+    await expect(h.client.call('birthdays.remove', { id: 'no-such-id' })).rejects.toMatchObject({ code: 'refused' });
+    expect((await h.client.call('todos.list', {})).todos.map((item) => item.title)).toEqual(['Fine']);
+  });
 });

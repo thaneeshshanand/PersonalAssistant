@@ -104,6 +104,24 @@ describe('activity log across restarts', () => {
   });
 });
 
+describe('the daily briefing across restarts', () => {
+  it('stays deleted once the user deleted it, until they restore it', async () => {
+    type Tasks = { tasks: Array<{ id: string; kind: string }> };
+    const secrets = new MemorySecretStore();
+    const first = await createCore({ dataDir, appVersion: 'test', secrets });
+    const [briefing] = ((await first.handleRequest('tasks.list', {})) as Tasks).tasks;
+    expect(briefing).toMatchObject({ kind: 'briefing' });
+    await first.handleRequest('tasks.delete', { id: briefing!.id });
+    first.close();
+
+    const second = await createCore({ dataDir, appVersion: 'test', secrets });
+    expect(((await second.handleRequest('tasks.list', {})) as Tasks).tasks).toEqual([]);
+    await second.handleRequest('tasks.restoreBriefing', {});
+    expect(((await second.handleRequest('tasks.list', {})) as Tasks).tasks).toMatchObject([{ id: briefing!.id }]);
+    second.close();
+  });
+});
+
 describe('claude sign-in', () => {
   const token = 'sk-ant-oat01-' + 'x'.repeat(40);
 

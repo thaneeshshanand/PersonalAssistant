@@ -16,6 +16,12 @@ export interface ReminderInput {
   todoId?: string | null;
 }
 
+export interface ReminderPatch {
+  message?: string;
+  fireAt?: string;
+  recurrence?: string | null;
+}
+
 export class ReminderStore {
   readonly #db: Db;
   readonly #clock: Clock;
@@ -55,17 +61,7 @@ export class ReminderStore {
 
   add(input: ReminderInput): Reminder {
     const now = this.#clock.now();
-    if (input.recurrence) {
-      try {
-        parseRecurrence(input.recurrence);
-      } catch (error) {
-        if (error instanceof RecurrenceError) throw new ToolError(error.message);
-        throw error;
-      }
-    } else if (new Date(input.fireAt).getTime() < now.getTime() - 60_000) {
-      // A one-off reminder in the past could never fire; allow a minute of slack.
-      throw new ToolError('That time is already in the past.');
-    }
+    this.#check(input.fireAt, input.recurrence ?? null, now);
     const stamp = now.toISOString();
     const row: Row = {
       id: randomUUID(),
@@ -81,6 +77,40 @@ export class ReminderStore {
     this.#db.insert(schema.reminders).values(row).run();
     this.#changed();
     return toReminder(row);
+  }
+
+  /** Changes a reminder that has not fired yet. Null for recurrence stops it repeating. */
+  update(id: string, patch: ReminderPatch): Reminder {
+    const row = this.#require(id);
+    if (row.status !== 'scheduled') throw new ToolError('That reminder is no longer scheduled.');
+    const now = this.#clock.now();
+    const next: Row = {
+      ...row,
+      message: patch.message ?? row.message,
+      fireAt: patch.fireAt ?? row.fireAt,
+      recurrence: patch.recurrence === undefined ? row.recurrence : patch.recurrence,
+      updatedAt: now.toISOString(),
+    };
+    // A change of wording alone must not be refused because the time has just passed.
+    if (next.fireAt !== row.fireAt || next.recurrence !== row.recurrence) this.#check(next.fireAt, next.recurrence, now);
+    this.#db.update(schema.reminders).set(next).where(eq(schema.reminders.id, id)).run();
+    this.#changed();
+    return toReminder(next);
+  }
+
+  /** Refuses a repeat rule that cannot be honoured, and a one-off time that has already gone. */
+  #check(fireAt: string, recurrence: string | null, now: Date): void {
+    if (recurrence) {
+      try {
+        parseRecurrence(recurrence);
+      } catch (error) {
+        if (error instanceof RecurrenceError) throw new ToolError(error.message);
+        throw error;
+      }
+    } else if (new Date(fireAt).getTime() < now.getTime() - 60_000) {
+      // A one-off reminder in the past could never fire; allow a minute of slack.
+      throw new ToolError('That time is already in the past.');
+    }
   }
 
   /** Message for display, or null when the id is unknown. */

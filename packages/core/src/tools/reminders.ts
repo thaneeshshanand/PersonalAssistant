@@ -1,15 +1,8 @@
 import { z } from 'zod';
+import { ReminderMessage, RepeatRule as Recurrence } from '@assistant/protocol';
 import { defineTool, type AnyTool } from '../gateway/tool';
 import type { ReminderStore } from '../stores/reminders';
 import { compact, DateTime, field, Id, named } from './shared';
-
-// A deliberately narrow subset of iCalendar recurrence rules.
-const Recurrence = z
-  .string()
-  .trim()
-  .max(200)
-  .regex(/^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;[A-Z]+=[A-Z0-9,+-]+)*$/)
-  .describe('iCalendar RRULE, for example FREQ=WEEKLY;BYDAY=MO or FREQ=DAILY;INTERVAL=2.');
 
 export function createReminderTools(reminders: ReminderStore): AnyTool[] {
   return [
@@ -33,7 +26,7 @@ export function createReminderTools(reminders: ReminderStore): AnyTool[] {
         'Schedule a reminder that notifies the user at a given time, optionally repeating. ' +
         'Work out the exact date and time from what the user said before calling this.',
       input: z.strictObject({
-        message: z.string().trim().min(1).max(300),
+        message: ReminderMessage,
         fireAt: DateTime,
         recurrence: Recurrence.optional(),
         todoId: Id.optional().describe('Link the reminder to an existing todo.'),

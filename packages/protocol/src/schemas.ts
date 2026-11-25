@@ -101,6 +101,42 @@ export type RiskTier = 0 | 1 | 2 | 3 | 4;
 
 export const Priority = z.enum(['low', 'normal', 'high']);
 
+// What a todo, reminder or birthday may hold. The screens and the model's
+// tools are both held to these, so there is one set of limits.
+
+/** A moment in time. The offset is required so there is no guessing about time zones. */
+export const DateTime = z.iso
+  .datetime({ offset: true })
+  .describe('ISO 8601 date-time with a UTC offset, for example 2026-03-14T09:30:00+01:00.');
+
+/** Either a calendar day or an exact moment. */
+export const DateOrDateTime = z
+  .union([z.iso.date(), z.iso.datetime({ offset: true })])
+  .describe(
+    'Either a calendar date (YYYY-MM-DD) or an ISO 8601 date-time with a UTC offset ' +
+      '(for example 2026-03-14T09:30:00+01:00).',
+  );
+
+export const TodoTitle = z.string().trim().min(1).max(200);
+export const TodoNotes = z.string().trim().max(2000);
+export const TodoTags = z.array(z.string().trim().min(1).max(30)).max(10);
+
+export const ReminderMessage = z.string().trim().min(1).max(300);
+
+// A deliberately narrow subset of iCalendar recurrence rules.
+export const RepeatRule = z
+  .string()
+  .trim()
+  .max(200)
+  .regex(/^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;[A-Z]+=[A-Z0-9,+-]+)*$/)
+  .describe('iCalendar RRULE, for example FREQ=WEEKLY;BYDAY=MO or FREQ=DAILY;INTERVAL=2.');
+
+export const BirthdayName = z.string().trim().min(1).max(100);
+export const BirthdayMonth = z.number().int().min(1).max(12);
+export const BirthdayDay = z.number().int().min(1).max(31);
+export const BirthdayYear = z.number().int().min(1900).max(2100);
+export const BirthdayNotes = z.string().trim().max(500);
+
 export const Todo = z.object({
   id: z.string(),
   title: z.string(),

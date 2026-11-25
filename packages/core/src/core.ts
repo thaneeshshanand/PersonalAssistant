@@ -489,7 +489,32 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       });
       return todo;
     },
+    'todos.add': (input) => {
+      const todo = direct(() => todos.add(input));
+      audit.append({ kind: 'user.todo', actor: 'user', data: { id: todo.id, action: 'added', title: todo.title } });
+      return todo;
+    },
+    'todos.update': ({ id, ...patch }) => {
+      const todo = direct(() => todos.update(id, patch));
+      audit.append({ kind: 'user.todo', actor: 'user', data: { id, action: 'changed', title: todo.title } });
+      return todo;
+    },
+    'todos.remove': ({ id }) => {
+      const todo = direct(() => todos.remove(id));
+      audit.append({ kind: 'user.todo', actor: 'user', data: { id, action: 'removed', title: todo.title } });
+      return todo;
+    },
     'reminders.list': () => ({ reminders: reminders.list('all') }),
+    'reminders.add': (input) => {
+      const reminder = direct(() => reminders.add(input));
+      audit.append({ kind: 'user.reminder', actor: 'user', data: { action: 'added', message: reminder.message } });
+      return reminder;
+    },
+    'reminders.update': ({ id, ...patch }) => {
+      const reminder = direct(() => reminders.update(id, patch));
+      audit.append({ kind: 'user.reminder', actor: 'user', data: { action: 'changed', message: reminder.message } });
+      return reminder;
+    },
     'reminders.snooze': ({ id, minutes }) => {
       const reminder = direct(() => reminders.snooze(id, minutes));
       audit.append({ kind: 'user.reminder', actor: 'user', data: { action: `snoozed ${minutes} min`, message: reminder.message } });
@@ -584,6 +609,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       audit.append({ kind: 'task.deleted', actor: 'user', data: { task: task.name } });
       return null;
     },
+    'tasks.restoreBriefing': () => {
+      const task = tasks.restoreBriefing();
+      audit.append({
+        kind: 'task.saved',
+        actor: 'user',
+        data: { task: task.name, schedule: task.schedule, capabilities: task.capabilities, enabled: task.enabled },
+      });
+      return task;
+    },
     'tasks.runNow': ({ id }) => ({ runId: tasks.runNow(id) }),
     'tasks.runs': ({ taskId, limit }) => ({ runs: tasks.runs(taskId, limit ?? 20) }),
 
@@ -621,6 +655,21 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return null;
     },
     'birthdays.list': () => ({ birthdays: birthdays.list() }),
+    'birthdays.add': (input) => {
+      const birthday = direct(() => birthdays.add(input));
+      audit.append({ kind: 'user.birthday', actor: 'user', data: { action: 'added', name: birthday.name } });
+      return birthday;
+    },
+    'birthdays.update': ({ id, ...patch }) => {
+      const birthday = direct(() => birthdays.update(id, patch));
+      audit.append({ kind: 'user.birthday', actor: 'user', data: { action: 'changed', name: birthday.name } });
+      return birthday;
+    },
+    'birthdays.remove': ({ id }) => {
+      const birthday = direct(() => birthdays.remove(id));
+      audit.append({ kind: 'user.birthday', actor: 'user', data: { action: 'removed', name: birthday.name } });
+      return birthday;
+    },
 
     'google.status': () => google.status(),
     'google.connect': async ({ clientId, clientSecret, access }) => {

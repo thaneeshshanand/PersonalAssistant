@@ -189,6 +189,70 @@ describe('reminders', () => {
     await expect(h.client.call('reminders.cancel', { id: 'no-such-id' })).rejects.toMatchObject({ code: 'refused' });
   });
 
+  it('lets the user add one and change its time, and fires it at the new time', async () => {
+    const h = await start();
+    const added = await h.client.call('reminders.add', { message: 'Call mum', fireAt: inMinutes(30) });
+    expect(added).toMatchObject({ message: 'Call mum', status: 'scheduled', recurrence: null });
+
+    const moved = await h.client.call('reminders.update', { id: added.id, message: 'Call Mum', fireAt: inMinutes(90) });
+    expect(moved).toMatchObject({ id: added.id, message: 'Call Mum' });
+    clock.advance(60 * MINUTE);
+    await h.tick();
+    expect(h.notices).toEqual([]);
+    clock.advance(31 * MINUTE);
+    await h.tick();
+    expect(h.notices.map((notice) => notice.body)).toEqual(['Call Mum']);
+
+    const { entries } = await h.client.call('activity.list', { limit: 50 });
+    const mine = entries.filter((entry) => entry.kind === 'user.reminder');
+    expect(mine.map((entry) => [entry.actor, entry.data['action']])).toEqual([
+      ['user', 'changed'],
+      ['user', 'added'],
+    ]);
+  });
+
+  it('lets the user make one repeat and stop it repeating', async () => {
+    const h = await start();
+    const added = await h.client.call('reminders.add', { message: 'Stretch', fireAt: inMinutes(5) });
+    const daily = await h.client.call('reminders.update', { id: added.id, recurrence: 'FREQ=DAILY' });
+    expect(daily.recurrence).toBe('FREQ=DAILY');
+    clock.advance(6 * MINUTE);
+    await h.tick();
+    // It fired and moved on to tomorrow, still scheduled.
+    const [next] = await reminderList(h);
+    expect(next).toMatchObject({ id: added.id, status: 'scheduled' });
+    expect((await h.client.call('reminders.update', { id: added.id, recurrence: null })).recurrence).toBeNull();
+  });
+
+  it('refuses a change to a reminder that is over, a time already past and a repeat rule it cannot honour', async () => {
+    const h = await start();
+    const fired = await h.client.call('reminders.add', { message: 'Done', fireAt: inMinutes(5) });
+    const cancelled = await h.client.call('reminders.add', { message: 'Dropped', fireAt: inMinutes(60) });
+    const waiting = await h.client.call('reminders.add', { message: 'Waiting', fireAt: inMinutes(60) });
+    await h.client.call('reminders.cancel', { id: cancelled.id });
+    clock.advance(6 * MINUTE);
+    await h.tick();
+
+    const refused = { code: 'refused' };
+    await expect(h.client.call('reminders.update', { id: fired.id, message: 'Again' })).rejects.toMatchObject(refused);
+    await expect(h.client.call('reminders.update', { id: cancelled.id, message: 'Again' })).rejects.toMatchObject(refused);
+    await expect(h.client.call('reminders.update', { id: 'no-such-id', message: 'x' })).rejects.toMatchObject(refused);
+    await expect(h.client.call('reminders.update', { id: waiting.id, fireAt: inMinutes(-30) })).rejects.toMatchObject(refused);
+    await expect(h.client.call('reminders.add', { message: 'Late', fireAt: inMinutes(-30) })).rejects.toMatchObject(refused);
+    await expect(
+      h.client.call('reminders.update', { id: waiting.id, recurrence: 'FREQ=DAILY;BYSETPOS=1' }),
+    ).rejects.toMatchObject(refused);
+    // A rule outside the narrow pattern never reaches the store at all.
+    await expect(
+      h.peer.request('reminders.update', { id: waiting.id, recurrence: 'FREQ=SECONDLY' }),
+    ).rejects.toMatchObject({ code: 'invalid_params' });
+    expect((await reminderList(h)).find((reminder) => reminder.id === waiting.id)).toMatchObject({
+      message: 'Waiting',
+      recurrence: null,
+      fireAt: waiting.fireAt,
+    });
+  });
+
   it('still fires while the assistant is paused: reminders are yours, not the agent acting', async () => {
     const h = await start();
     await call(h, [['reminder_set', { message: 'Medication', fireAt: inMinutes(5) }]]);
@@ -252,7 +316,28 @@ describe('scheduled tasks: the daily briefing', () => {
       },
     ]);
     expect(new Date(tasks[0]!.nextRunAt!).toISOString()).toBe('2026-03-11T07:00:00.000Z');
-    await expect(h.client.call('tasks.delete', { id: tasks[0]!.id })).rejects.toMatchObject({ code: 'refused' });
+  });
+
+  it('can be deleted by the user, does not run after that, and can be restored', async () => {
+    const h = await start({ briefing: true });
+    const [briefing] = (await h.client.call('tasks.list', {})).tasks;
+    await expect(h.client.call('tasks.restoreBriefing', {})).rejects.toMatchObject({ code: 'refused' });
+
+    await h.client.call('tasks.delete', { id: briefing!.id });
+    expect((await h.client.call('tasks.list', {})).tasks).toEqual([]);
+    clock.advance(DAY);
+    await h.tick();
+    expect((await h.client.call('tasks.runs', {})).runs).toEqual([]);
+
+    const restored = await h.client.call('tasks.restoreBriefing', {});
+    expect(restored).toMatchObject({ id: briefing!.id, kind: 'briefing', enabled: true });
+    // 13:00 on Wednesday 11 March, so the next 08:00 is Thursday's.
+    expect(new Date(restored.nextRunAt!).toISOString()).toBe('2026-03-12T07:00:00.000Z');
+    const { entries } = await h.client.call('activity.list', { limit: 2 });
+    expect(entries.map((entry) => [entry.kind, entry.actor])).toEqual([
+      ['task.saved', 'user'],
+      ['task.deleted', 'user'],
+    ]);
   });
 
   it('runs at its time with only its own tools, reports, and does not run twice', async () => {

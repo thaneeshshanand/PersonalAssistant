@@ -124,9 +124,6 @@ export class TaskService {
 
   remove(id: string): ScheduledTask {
     const row = this.#require(id);
-    if (row.kind === 'briefing') {
-      throw new RpcError('refused', 'The daily briefing cannot be deleted. Switch it off instead.');
-    }
     const stamp = this.#deps.clock.now().toISOString();
     this.#deps.db
       .update(schema.scheduledTasks)
@@ -135,6 +132,23 @@ export class TaskService {
       .run();
     this.#deps.onChanged();
     return toTask(row);
+  }
+
+  /** Brings the daily briefing back after it was deleted: the same task, switched on. */
+  restoreBriefing(): ScheduledTask {
+    const row = this.#briefing();
+    if (!row) throw new RpcError('not_found', 'There is no daily briefing to restore.');
+    if (row.deletedAt === null) throw new RpcError('refused', 'The daily briefing is already there.');
+    const now = this.#deps.clock.now();
+    const fields = {
+      deletedAt: null,
+      enabled: true,
+      nextRunAt: nextRun(JSON.parse(row.schedule) as TaskSchedule, now).toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    this.#deps.db.update(schema.scheduledTasks).set(fields).where(eq(schema.scheduledTasks.id, row.id)).run();
+    this.#deps.onChanged();
+    return toTask({ ...row, ...fields });
   }
 
   runs(taskId: string | undefined, limit: number): TaskRun[] {
@@ -392,8 +406,14 @@ export class TaskService {
     this.#deps.onChanged();
   }
 
+  /** The briefing's row, deleted or not. */
+  #briefing(): TaskRow | undefined {
+    return this.#deps.db.select().from(schema.scheduledTasks).where(eq(schema.scheduledTasks.kind, 'briefing')).get();
+  }
+
   #ensureBriefing(): void {
-    if (this.#rows().some((row) => row.kind === 'briefing')) return;
+    // A briefing you deleted stays deleted: it is made only where there has never been one.
+    if (this.#briefing()) return;
     const now = this.#deps.clock.now();
     const schedule: TaskSchedule = { kind: 'daily', time: '08:00' };
     this.#deps.db
