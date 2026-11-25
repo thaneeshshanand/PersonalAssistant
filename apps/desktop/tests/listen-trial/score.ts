@@ -22,7 +22,7 @@ const ORDINALS: Record<string, number> = {
  * Words made comparable, so that the same thing written two ways is not
  * counted as a mistake: "9:45" and "nine forty five", "25th" and "twenty
  * fifth", "p.m." and "pm", "okay" and "ok", "Dr." and "doctor", "the eighth of
- * February" and "8 February", "four two seven one" and "4271". Numbers become
+ * February" and "8 February", "four two seven one" and "4271", "to-do" and "todo". Numbers become
  * digits; a number of three or four digits written as a time ("945") is split
  * as a time is. A possessive's ending is dropped, so a name is the same word
  * with it and without.
@@ -34,6 +34,7 @@ export function comparable(text: string): string[] {
       .replace(/\b([ap])\.\s?m\b\.?/gi, '$1m')
       .replace(/(\d)(am|pm)\b/gi, '$1 $2')
       .replace(/\bsome time\b/gi, 'sometime')
+      .replace(/\bto[- ]do(?:'?(s))?\b/gi, 'todo$1')
       .replace(/-/g, ' '),
   );
   const out: string[] = [];

@@ -11,6 +11,7 @@ describe('scoring what was heard', () => {
     expect(score('The file called budget twenty twenty six', 'the file called Budget 2026').slips).toEqual([]);
     expect(score('The card ending in four two seven one', 'The card ending in 4271.').slips).toEqual([]);
     expect(score("For Amma's sixtieth birthday, some time soon", "for Amma's 60th birthday sometime soon").slips).toEqual([]);
+    expect(score('Which of my todos are overdue, add a todo', "Which of my to-do's are overdue? Add a to-do").slips).toEqual([]);
   });
 
   it('counts a name heard as something else as a name wrong', () => {
