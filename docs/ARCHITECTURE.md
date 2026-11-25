@@ -96,7 +96,8 @@ apps/desktop/src/
   preload/        index.ts (the bridge), listen.ts and speak.ts (the model windows' own bridges)
   listen/         the listening window's page, built on its own by listen.vite.config.mts
                   into out/listen: main.ts (microphone and model), endpoint.ts (end of speech), cut.ts (the sound of each stretch),
-                  read.ts (one stretch to text), prompt.ts (words the model is shown first)
+                  read.ts (one stretch to text), prompt.ts (words the model is shown first),
+                  warm.ts (when a microphone just opened is really giving sound)
   speak/          the speaking window's page, built on its own by speak.vite.config.mts
                   into out/speak: main.ts (model and sound), phonemes.ts (text to
                   phonemes), queue.ts (sentences in order, without gaps)

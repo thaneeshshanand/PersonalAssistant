@@ -22,6 +22,12 @@ const roots = {
 };
 const page = join(desktop, 'out', 'listen-trial');
 
+// For checking the trial itself: LISTEN_FAKE_MIC names a recording played as the microphone.
+if (process.env.LISTEN_FAKE_MIC) {
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+  app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.LISTEN_FAKE_MIC);
+  app.commandLine.appendSwitch('disable-features', 'AudioServiceSandbox');
+}
 app.enableSandbox();
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 

@@ -1,6 +1,7 @@
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import { Cutter, type Cut } from './cut';
 import { readSpeech } from './read';
+import { Warmth } from './warm';
 import { matchWake, restAfter } from './wake';
 
 /**
@@ -90,6 +91,13 @@ const loadModel = (): Promise<AutomaticSpeechRecognitionPipeline> => {
 
 class Capture {
   private readonly cutter = new Cutter({ frameMs: FRAME_MS });
+  private readonly warmth = new Warmth();
+  private warm = false;
+  private nowWarm: () => void = () => undefined;
+  /** Settles once the microphone is really giving sound, or listening has been stopped. */
+  readonly ready = new Promise<void>((resolve) => {
+    this.nowWarm = resolve;
+  });
   private queue: Promise<void> = Promise.resolve();
 
   private constructor(
@@ -98,6 +106,11 @@ class Capture {
     private readonly node: ScriptProcessorNode,
     private readonly read: Reader,
   ) {}
+
+  /** True while someone is speaking. */
+  get speaking(): boolean {
+    return this.cutter.speaking;
+  }
 
   static async open(read: Reader): Promise<Capture> {
     // Raw sound, as the model was measured with (D-103). Nothing is being
@@ -127,8 +140,12 @@ class Capture {
   private take(samples: Float32Array): void {
     const before = this.cutter.speaking;
     const cut = this.cutter.take(samples);
-    // Saying when speech starts and stops lets hands-free wait while you talk.
-    if (this.cutter.speaking !== before) {
+    if (!this.warm) {
+      // What is said meanwhile is still read; only "listening" waits (warm.ts).
+      this.warm = this.warmth.push(samples, performance.now());
+      if (this.warm) this.nowWarm();
+    } else if (this.cutter.speaking !== before) {
+      // Saying when speech starts and stops lets hands-free wait while you talk.
       window.listening.state({ state: this.cutter.speaking ? 'hearing' : 'listening', problem: null });
     }
     if (cut) this.transcribe(cut);
@@ -148,6 +165,7 @@ class Capture {
 
   /** Stops the microphone at once, then finishes what was already heard. */
   async close(): Promise<void> {
+    this.nowWarm();
     this.node.onaudioprocess = null;
     this.node.disconnect();
     for (const track of this.stream.getTracks()) track.stop();
@@ -172,13 +190,19 @@ async function start(language: string, wake: { phrase: string } | null, words: s
     window.listening.state({ state: 'off', problem: 'model' });
     return;
   }
+  let opened: Capture;
   try {
-    capture = await Capture.open(read);
+    opened = await Capture.open(read);
   } catch {
     window.listening.state({ state: 'off', problem: 'microphone' });
     return;
   }
-  window.listening.state({ state: 'listening', problem: null });
+  capture = opened;
+  // A headset gives nothing while it wakes, so "listening" is said only once
+  // sound is arriving. Stopped meanwhile, nothing more is said here.
+  await opened.ready;
+  if (capture !== opened) return;
+  window.listening.state({ state: opened.speaking ? 'hearing' : 'listening', problem: null });
 }
 
 /** The words the model is told to expect (D-115), taken only as a short list of short strings. */

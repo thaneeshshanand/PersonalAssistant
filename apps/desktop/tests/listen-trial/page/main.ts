@@ -1,12 +1,13 @@
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import { Cutter, type CutOptions } from '../../../src/listen/cut';
 import { readSpeech } from '../../../src/listen/read';
+import { Warmth } from '../../../src/listen/warm';
 
 /**
  * Throwaway page for measuring listening (D-103). It cuts a recording into
  * stretches with the app's own cutter, reads each with the speech model as
  * the listening page does, and hands back the words. It also records the
- * microphone, one sentence at a time, to make the set. Driven from run.ts
+ * microphone, held open for the whole run, to make the set. Driven from run.ts
  * through Playwright; nothing here is product code.
  */
 
@@ -99,13 +100,19 @@ interface Recording {
   stream: MediaStream;
   context: AudioContext;
   node: ScriptProcessorNode;
-  frames: Float32Array[];
+  /** The sentence being recorded, or null between sentences. */
+  frames: Float32Array[] | null;
 }
 let recording: Recording | null = null;
 
-/** Opens the microphone as the listening page does, unless told otherwise, and keeps what it hears. */
-async function record(sound: { autoGainControl?: boolean; noiseSuppression?: boolean } = {}): Promise<string> {
-  if (recording) throw new Error('already recording');
+/**
+ * Opens the microphone as the listening page does, unless told otherwise, and
+ * holds it open for the whole run. A headset gives nothing while it wakes
+ * (src/listen/warm.ts), and opening it for every sentence lost the first
+ * words of most; so this answers only once sound is arriving.
+ */
+async function open(sound: { autoGainControl?: boolean; noiseSuppression?: boolean } = {}): Promise<string> {
+  if (recording) throw new Error('already open');
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       channelCount: 1,
@@ -118,27 +125,36 @@ async function record(sound: { autoGainControl?: boolean; noiseSuppression?: boo
   const context = new AudioContext({ sampleRate: SAMPLE_RATE });
   const source = context.createMediaStreamSource(stream);
   const node = context.createScriptProcessor(FRAME, 1, 1);
-  const frames: Float32Array[] = [];
-  node.onaudioprocess = (event) => frames.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+  const current: Recording = { stream, context, node, frames: null };
+  const warmth = new Warmth();
+  const warm = new Promise<void>((resolve) => {
+    node.onaudioprocess = (event) => {
+      const frame = new Float32Array(event.inputBuffer.getChannelData(0));
+      if (warmth.push(frame, performance.now())) resolve();
+      current.frames?.push(frame);
+    };
+  });
   source.connect(node);
   node.connect(context.destination);
   await context.resume();
-  recording = { stream, context, node, frames };
+  recording = current;
+  await warm;
   return stream.getAudioTracks()[0]?.label ?? '';
 }
 
-/** Lets go of the microphone and hands back what it heard, as 16-bit samples in base64. */
-async function stop(): Promise<string> {
-  const current = recording;
-  recording = null;
-  if (!current) return '';
-  current.node.onaudioprocess = null;
-  current.node.disconnect();
-  for (const track of current.stream.getTracks()) track.stop();
-  await current.context.close();
-  const bytes = new Uint8Array(current.frames.length * FRAME * 2);
+/** Starts keeping what the open microphone hears. */
+function begin(): void {
+  if (!recording) throw new Error('the microphone is not open');
+  recording.frames = [];
+}
+
+/** Stops keeping it and hands back the sentence, as 16-bit samples in base64. */
+function end(): string {
+  const frames = recording?.frames ?? [];
+  if (recording) recording.frames = null;
+  const bytes = new Uint8Array(frames.length * FRAME * 2);
   const view = new DataView(bytes.buffer);
-  current.frames.forEach((frame, f) =>
+  frames.forEach((frame, f) =>
     frame.forEach((sample, i) => view.setInt16((f * FRAME + i) * 2, Math.round(Math.max(-1, Math.min(1, sample)) * 32767), true)),
   );
   let binary = '';
@@ -146,7 +162,18 @@ async function stop(): Promise<string> {
   return btoa(binary);
 }
 
-const trial = { load, read, record, stop };
+/** Lets go of the microphone. */
+async function close(): Promise<void> {
+  const current = recording;
+  recording = null;
+  if (!current) return;
+  current.node.onaudioprocess = null;
+  current.node.disconnect();
+  for (const track of current.stream.getTracks()) track.stop();
+  await current.context.close();
+}
+
+const trial = { load, read, open, begin, end, close };
 export type Trial = typeof trial;
 Object.assign(globalThis, { trial });
 document.title = 'ready';

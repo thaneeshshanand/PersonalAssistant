@@ -39,8 +39,10 @@ interface Stretch {
 interface Trial {
   load(): Promise<number>;
   read(url: string, options: { cut?: Record<string, number>; words?: string[]; earlier?: boolean }): Promise<Stretch[]>;
-  record(sound: { autoGainControl?: boolean; noiseSuppression?: boolean }): Promise<string>;
-  stop(): Promise<string>;
+  open(sound: { autoGainControl?: boolean; noiseSuppression?: boolean }): Promise<string>;
+  begin(): void;
+  end(): string;
+  close(): Promise<void>;
 }
 const trial = (): Trial => (globalThis as unknown as { trial: Trial }).trial;
 
@@ -119,15 +121,17 @@ async function record(mic: string, args: string[]): Promise<void> {
   try {
     console.log(`${todo.length} of ${set.length} sentences to record for "${mic}".`);
     console.log('For each: press Return, read it aloud as you would say it to the app, press Return again.');
-    console.log('Then Return keeps it, r records it again, q stops for now.\n');
+    console.log('Then Return keeps it, r records it again, q stops for now.');
+    // Held open for the whole run: a headset gives nothing for a moment each time it is opened.
+    const label = await page.evaluate((s) => (globalThis as unknown as { trial: Trial }).trial.open(s), sound);
+    console.log(`Microphone: ${label || 'unnamed'}. It is open and ready.\n`);
     for (let at = 0; at < todo.length; ) {
       const index = todo[at]!;
       console.log(`\n${index + 1} of ${set.length}:  ${set[index]!.text}`);
       await ask.question('  Return to start ');
-      const label = await page.evaluate((s) => (globalThis as unknown as { trial: Trial }).trial.record(s), sound);
-      if (at === 0) console.log(`  (microphone: ${label || 'unnamed'})`);
+      await page.evaluate(() => (globalThis as unknown as { trial: Trial }).trial.begin());
       await ask.question('  recording; Return when you have finished ');
-      const pcm = Buffer.from(await page.evaluate(() => (globalThis as unknown as { trial: Trial }).trial.stop()), 'base64');
+      const pcm = Buffer.from(await page.evaluate(() => (globalThis as unknown as { trial: Trial }).trial.end()), 'base64');
       const answer = (await ask.question(`  ${(pcm.length / 32_000).toFixed(1)} s. Return to keep, r to redo, q to stop `)).trim().toLowerCase();
       if (answer === 'r') continue;
       writeWav(fileOf(mic, index), pcm);
@@ -136,6 +140,7 @@ async function record(mic: string, args: string[]): Promise<void> {
     }
   } finally {
     ask.close();
+    await page.evaluate(() => (globalThis as unknown as { trial: Trial }).trial.close()).catch(() => undefined);
     await app.close();
   }
   console.log(`\nRecordings are in ${join(SET, mic)}. Score them with: run.ts score ${mic}`);
