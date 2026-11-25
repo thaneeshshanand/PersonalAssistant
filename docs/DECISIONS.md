@@ -390,6 +390,11 @@ The snooze button on a reminder notification needs a properly signed build. Clic
 You asked for a Delete on the daily briefing. Before, it could only be switched off, and the core refused to delete it. Now it is deleted like any task of yours and stays deleted across restarts: the core makes a briefing only where there has never been one. "Restore daily briefing" on the Automations screen brings the same task back, switched on, with the time and level it had.
 Replaces: the part of D-070 under which the briefing was always there.
 
+### D-118 · Reminders have their own screen
+24 Nov 2026 · In force
+You could not find your reminders: they showed only on Today, and only the ones due that day. Reminders is now a screen in the sidebar, after Todos. It lists everything still scheduled, soonest first, and under "Earlier" the last thirty that fired or were cancelled. Today keeps its short list and the snooze buttons.
+A reminder is changed in place: its words, its time, and whether it repeats every day, week, month or year. A rule the assistant set that this choice cannot express, such as every other Monday, is shown as "Repeats as set" and kept unless you choose another.
+
 ## Memory
 
 ### D-074 · Memory is notes in the prompt, plus a lookup tool

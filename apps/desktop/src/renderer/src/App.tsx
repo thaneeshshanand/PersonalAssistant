@@ -13,6 +13,7 @@ import { ChatPage } from './pages/ChatPage';
 import { ComingSoon } from './pages/ComingSoon';
 import { MemoryPage } from './pages/MemoryPage';
 import { PermissionsPage } from './pages/PermissionsPage';
+import { RemindersPage } from './pages/RemindersPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TodayPage } from './pages/TodayPage';
 import { TodosPage } from './pages/TodosPage';
@@ -48,6 +49,8 @@ export function App() {
               <TodayPage onOpen={setActive} />
             ) : section.id === 'todos' ? (
               <TodosPage />
+            ) : section.id === 'reminders' ? (
+              <RemindersPage />
             ) : section.id === 'calendar' ? (
               <CalendarPage />
             ) : section.id === 'birthdays' ? (

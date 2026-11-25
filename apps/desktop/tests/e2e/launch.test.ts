@@ -529,6 +529,43 @@ describe('background work', () => {
     await expect.poll(() => row.getAttribute('data-status')).toBe('scheduled');
   });
 
+  it('lists every reminder on its own screen and lets one be added, changed and cancelled there', async () => {
+    await goTo('Reminders');
+    const upcoming = page.getByTestId('reminder-list');
+    // The one snoozed on Today is here too, though Today is not where it was looked for.
+    await upcoming.getByRole('listitem').filter({ hasText: 'stretch your legs' }).waitFor();
+
+    const add = page.getByRole('form', { name: 'New reminder' });
+    await add.getByLabel('Reminder').fill('Water the plants');
+    await add.getByLabel('When').fill('2031-05-04T09:30');
+    await add.getByLabel('Repeats').selectOption({ label: 'Every week' });
+    await add.getByRole('button', { name: 'Add' }).click();
+    const row = upcoming.getByRole('listitem').filter({ hasText: 'Water the plants' });
+    await row.waitFor();
+    expect(await row.innerText()).toContain('every week');
+    expect(await add.getByLabel('Reminder').inputValue()).toBe('');
+
+    await row.getByRole('button', { name: 'Edit' }).click();
+    const edit = page.getByRole('form', { name: 'Change "Water the plants"' });
+    await edit.getByLabel('Reminder').fill('Water the ferns');
+    await edit.getByLabel('Repeats').selectOption({ label: 'Does not repeat' });
+    await edit.getByRole('button', { name: 'Save' }).click();
+    const changed = upcoming.getByRole('listitem').filter({ hasText: 'Water the ferns' });
+    await changed.waitFor();
+    expect(await changed.innerText()).not.toContain('every week');
+
+    // A time that has gone is refused by the core, and said so here.
+    await add.getByLabel('Reminder').fill('Too late');
+    await add.getByLabel('When').fill('2020-01-01T09:00');
+    await add.getByRole('button', { name: 'Add' }).click();
+    await page.getByRole('alert').filter({ hasText: 'already in the past' }).waitFor();
+
+    await changed.getByRole('button', { name: 'Cancel' }).click();
+    const earlier = page.getByTestId('reminder-earlier').getByRole('listitem').filter({ hasText: 'Water the ferns' });
+    await earlier.waitFor();
+    expect(await earlier.getAttribute('data-status')).toBe('cancelled');
+  });
+
   it('runs the daily briefing on request and shows it on Today', async () => {
     await goTo('Automations');
     const briefing = page.locator('[data-testid="task-card"][data-task="Daily briefing"]');
@@ -1142,6 +1179,11 @@ describe('voice', () => {
     await expect.poll(() => replies().count(), { timeout: 10_000 }).toBe(before + 1);
   };
   const speakReplies = () => page.getByTestId('voice-settings').getByRole('checkbox', { name: 'Speak replies' });
+  /** Flips the switch once the saved settings have arrived; flipped sooner, they would arrive and undo it. */
+  const setSpeakReplies = async (on: boolean): Promise<void> => {
+    await speakReplies().and(page.locator(':enabled')).waitFor();
+    await speakReplies().setChecked(on);
+  };
   const stopSpeaking = () => page.getByRole('button', { name: 'Stop speaking' });
   const setSpeech = (params: object) =>
     page.evaluate(
@@ -1162,7 +1204,7 @@ describe('voice', () => {
 
   it('speaks a reply when speaking is switched on', async () => {
     await goTo('Settings');
-    await speakReplies().check();
+    await setSpeakReplies(true);
     await expect.poll(() => speakReplies().isChecked()).toBe(true);
     await ask('add todo hear this');
     await expect.poll(async () => (await heard()).said).toEqual(['Added "hear this" to your list.']);
@@ -1470,7 +1512,7 @@ describe('voice', () => {
     beforeAll(async () => {
       // Hands-free reads replies whether or not Speak replies is on.
       await goTo('Settings');
-      await speakReplies().uncheck();
+      await setSpeakReplies(false);
       await page.getByTestId('voice-settings').getByRole('checkbox', { name: 'Speak replies', checked: false }).waitFor();
       // And it listens in the app, so that has to be on.
       await listenSwitch().check();
@@ -1627,7 +1669,7 @@ describe('voice', () => {
       await page.keyboard.press('Escape');
       await finishSpeaking();
       await goTo('Settings');
-      await speakReplies().check();
+      await setSpeakReplies(true);
       await page.getByTestId('voice-settings').getByRole('checkbox', { name: 'Speak replies', checked: true }).waitFor();
     });
 
@@ -1842,7 +1884,7 @@ describe('voice', () => {
       // replies whatever Speak replies says, it needs Listen in the app, and
       // its button appears only once something has been sent in this chat.
       await goTo('Settings');
-      await speakReplies().uncheck();
+      await setSpeakReplies(false);
       await page.getByTestId('voice-settings').getByRole('checkbox', { name: 'Speak replies', checked: false }).waitFor();
       await listenSwitch().check();
       await page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app', checked: true }).waitFor();

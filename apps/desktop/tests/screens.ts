@@ -17,7 +17,7 @@ import { startFakeProviders } from '../../../packages/core/tests/fake-providers'
 
 const appDir = join(import.meta.dirname, '..');
 const shots = join(appDir, '..', '..', 'test-results');
-const SECTIONS = ['chat', 'today', 'todos', 'calendar', 'birthdays', 'automations', 'activity', 'memory', 'permissions', 'settings'];
+const SECTIONS = ['chat', 'today', 'todos', 'reminders', 'calendar', 'birthdays', 'automations', 'activity', 'memory', 'permissions', 'settings'];
 const LOOKS = [
   { name: 'whiteboard', colorScheme: 'light' },
   { name: 'chalkboard', colorScheme: 'dark' },

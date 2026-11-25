@@ -92,6 +92,40 @@ export function formatWhen(value: string): string {
   return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+const pad = (part: number): string => String(part).padStart(2, '0');
+
+/** A stored moment as the value of a date-and-time field, in this computer's own time. */
+export function toLocalInput(value: string): string {
+  const date = new Date(value);
+  return `${toDateInput(value)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** A stored day or moment as the value of a date field. */
+export function toDateInput(value: string): string {
+  if (DATE_ONLY.test(value)) return value;
+  const date = new Date(value);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** What a date-and-time field holds, as a moment the core accepts. Null when the field is empty or unreadable. */
+export function fromLocalInput(value: string): string | null {
+  const date = new Date(value);
+  return value === '' || Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+/** The repeat rules the screens offer. Anything else was set by the assistant and is kept as it is. */
+export const REPEATS = [
+  { rule: 'FREQ=DAILY', label: 'Every day' },
+  { rule: 'FREQ=WEEKLY', label: 'Every week' },
+  { rule: 'FREQ=MONTHLY', label: 'Every month' },
+  { rule: 'FREQ=YEARLY', label: 'Every year' },
+] as const;
+
+/** A repeat rule in a few words. */
+export function repeatText(rule: string): string {
+  return REPEATS.find((repeat) => repeat.rule === rule)?.label.toLowerCase() ?? 'repeats';
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
 }

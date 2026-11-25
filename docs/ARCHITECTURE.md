@@ -61,7 +61,7 @@ A request can change hands part-way, to a more capable model or to another provi
 packages/protocol/src/
   api.ts          the public API, the events, and the app's own settings list
   ports.ts        what the core may ask its host for
-  schemas.ts      shared shapes (capabilities, risk levels, todos, messages, ...)
+  schemas.ts      shared shapes (capabilities, risk levels, todos, messages, ...), and the limits on what a todo, reminder or birthday may hold
   rpc.ts, contract.ts   the plumbing
 
 packages/core/src/
@@ -75,7 +75,7 @@ packages/core/src/
   security/       policy.ts (the rules), capabilities.ts (the fixed list), acl.ts,
                   approvals.ts, rules.ts (saved approvals), judge.ts, inbox.ts,
                   paths.ts (the path guard), audit.ts (the log)
-  tools/          todos, reminders, birthdays, files, memory, calendar; shared.ts (input shapes they share)
+  tools/          todos, reminders, birthdays, files, memory, calendar; shared.ts (what they share; the limits themselves are in the protocol, so the screens are held to the same ones)
   stores/         todos, reminders, birthdays, memory, folders
   files/          file-service.ts (reading and writing within the path guard)
   integrations/google/   oauth.ts, account.ts, calendar.ts, endpoints.ts
