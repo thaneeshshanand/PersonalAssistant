@@ -534,6 +534,20 @@ export const WakePhrase = z
   .max(60)
   .regex(/^\p{L}[\p{L}']*(?: \p{L}[\p{L}']*){1,3}$/u);
 
+/**
+ * A name or word the speech model is told to expect (D-115): letters, with
+ * spaces, hyphens and apostrophes inside it, and nothing else. It is shown to
+ * the model as text, so it is kept to what a name can be.
+ */
+export const ListenWord = z
+  .string()
+  .trim()
+  .min(2)
+  .max(40)
+  .regex(/^\p{L}[\p{L}\p{M}' -]*$/u);
+export const LISTEN_WORDS_LIMIT = 50;
+export const ListenWords = z.array(ListenWord).max(LISTEN_WORDS_LIMIT);
+
 /** What the listening window can be doing, and what stopped it, if anything did. */
 export const ListenState = z.object({
   /** `hearing`: listening, and someone is speaking now. */
@@ -626,6 +640,8 @@ export const SpeechSettings = z.object({
    */
   alwaysListen: z.boolean(),
   wakePhrase: WakePhrase,
+  /** Names and words you say that the speech model should expect (D-115). None at first. */
+  listenWords: ListenWords,
 });
 export type SpeechSettings = z.infer<typeof SpeechSettings>;
 

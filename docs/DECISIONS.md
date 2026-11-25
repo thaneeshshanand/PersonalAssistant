@@ -618,6 +618,19 @@ Turned down: making Hands-free a client of the session, as the brief suggested; 
 
 ## The look
 
+
+### D-115 · The speech model is told which names and words to expect
+25 Nov 2026 · In force
+You found listening still mis-heard names and ordinary words, and asked how Claude's own microphone button does better. It sends your voice to Anthropic's servers and gives the model there words to expect. You chose to stay on this Mac (D-103 stands), so only the second idea is taken.
+- `listenWords` is a host setting beside the others (D-099): up to 50 names or words, each two to forty letters with spaces, hyphens and apostrophes inside and nothing else (`ListenWord` in the protocol). It is edited under Settings, Voice and saved through `host.settings.setSpeech`. The agent can neither read nor change it.
+- Each time listening starts, the main process builds the list (`src/main/listen-words.ts`, unit-tested): the names on your birthdays list, then your words, then the app's own ("todo", "todos", in English only). Every word passes the same shape check whatever its source, a word given twice is kept once, and at most 60 go. The model leans most on the words listed last (D-103), so when there are too many, birthday names are the ones left out. If the core does not answer within a second, listening starts without the birthday names.
+- The list goes to the listening page with the start command and nowhere else. The page takes it only as a short list of short strings and shows it to Whisper medium ahead of the sound (`src/listen/read.ts`). The bridge still has its three things, and what the page hands back is still only text.
+- The wake model is shown nothing. What may leave the listening page in wake mode is decided by the wake phrase alone, exactly as before (D-111). So changing the words needs no native dialog, unlike the phrase; with always listening on, a change starts the listening page over so the new words apply.
+- Calendar and file text never becomes a word to expect. It is other people's text, and a planted event title could otherwise lean what the app hears towards words of its choosing. Birthday names are yours: they are added from the Birthdays screen, or by the assistant when you ask it to, and a turn that has read other people's text must ask you before it adds one. Each still has to pass the shape check.
+Why it is safe to lean the model: the words only change how sound is spelled. What is heard still goes into the message box or to the voice session as before, every change it leads to is checked by the gateway like a typed one, and a spoken yes is still matched against fixed words in the main process (D-113).
+Measured on a Mac voice (D-103): 22 of 618 words wrong became none with the set's names shown. In the built app `npm run speech:check` heard "todo" as "Toto" before and hears it right now. Your own voice is not yet measured.
+Turned down: taking words from the calendar or from todos (other people's text can be in both), letting the agent add words (it would then steer what is heard), and showing the wake model the words.
+Costs: a word on the list can be written when something like it was said; a short list of real names keeps that rare. Names are shown to the model in the listening page, which holds the microphone; they stay on this Mac.
 ### D-087 · Whiteboard in light mode, Chalkboard in dark
 20 Nov 2026 · In force
 You asked for the app to be "interesting and captivating" with "fonts like in excalidraw". Four directions were drawn: A Whiteboard, B Chalkboard, C Notebook, D Poster. You chose "A, with B for dark": ink outlines and pastel fills on a dotted canvas in light mode, chalk lines on a green board in dark mode, both with A's sidebar on the left. C and D were not chosen.

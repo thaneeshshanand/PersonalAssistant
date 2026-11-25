@@ -1,0 +1,39 @@
+import { ListenWord, type ListenLanguage } from '@assistant/protocol';
+
+/**
+ * The words the speech model is told to expect when listening starts (D-115):
+ * the names on your birthdays list, the names and words you gave in Settings,
+ * and the app's own words. Only your own words are used. Calendar and file
+ * text never is: it is other people's, and a planted title could otherwise
+ * lean what the app hears towards words of its choosing.
+ */
+
+/** Words of the app's own that the model otherwise mis-hears ("toto"). English only. */
+export const APP_WORDS = ['todo', 'todos'] as const;
+
+/** Most words shown to the model. More than this and the earliest stop counting. */
+export const SHOWN_WORDS_LIMIT = 60;
+
+/**
+ * Every word is checked by its shape, whatever its source. The model leans
+ * most on the words listed last, so the app's own come last, yours before
+ * them, and birthday names first; when there are too many, birthday names
+ * are the ones left out.
+ */
+export function expectedWords(own: readonly unknown[], birthdayNames: readonly unknown[], language: ListenLanguage): string[] {
+  const seen = new Set<string>();
+  const checked = (words: readonly unknown[]): string[] =>
+    words.flatMap((word) => {
+      const parsed = ListenWord.safeParse(word);
+      if (!parsed.success) return [];
+      const key = parsed.data.toLowerCase();
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [parsed.data];
+    });
+  // Checked last to first, so that when a word is given twice the later place is kept.
+  const app = language === 'en' ? checked(APP_WORDS) : [];
+  const mine = checked(own);
+  const names = checked(birthdayNames);
+  return [...names, ...mine, ...app].slice(-SHOWN_WORDS_LIMIT);
+}

@@ -34,6 +34,7 @@ export function readSettings(preferencesFile: string): HostSettings {
     // Never on without Listen in the app, whatever the file says.
     alwaysListen: (saved.alwaysListen ?? false) && (saved.listenInApp ?? false),
     wakePhrase: saved.wakePhrase ?? DEFAULT_WAKE_PHRASE,
+    listenWords: saved.listenWords ?? [],
   };
 }
 

@@ -2,7 +2,9 @@
 interface ListeningBridge {
   onCommand(
     listener: (
-      command: { kind: 'start'; language: string; wake: { phrase: string } | null } | { kind: 'stop' },
+      command:
+        | { kind: 'start'; language: string; wake: { phrase: string } | null; words?: unknown }
+        | { kind: 'stop' },
     ) => void,
   ): void;
   /** In wake mode only what followed the wake phrase, or '' when only the phrase was said. */

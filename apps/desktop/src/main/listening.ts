@@ -77,6 +77,12 @@ export interface ListeningOptions {
   manifest: ModelManifest;
   wakeModelRoot: string;
   wakeManifest: ModelManifest;
+  /**
+   * The words the speech model is told to expect (D-115), asked for each time
+   * listening starts and already checked by their shape. They go to the
+   * listening page with the start command and nowhere else.
+   */
+  words: (language: ListenLanguage) => Promise<string[]>;
 }
 
 const OFF: ListenState = { state: 'off', problem: null };
@@ -103,6 +109,9 @@ export function createListening(options: ListeningOptions): Listening {
   /** In wake mode, the phrase; text that does not follow it is never taken. */
   let wakePhrase: string | null = null;
   let standInPoll: ReturnType<typeof setInterval> | null = null;
+
+  /** Listening starts without the words rather than not at all. */
+  const expected = (language: ListenLanguage): Promise<string[]> => options.words(language).catch(() => []);
 
   const report = (next: ListenState): void => {
     current = next;
@@ -358,6 +367,8 @@ export function createListening(options: ListeningOptions): Listening {
     }
     await ready(mode.wake !== null);
     await openWindow();
+    // Fetched before the check below, so that nothing waits between it and the start.
+    const words = standInFile === undefined ? await expected(mode.language) : [];
     if (owner !== 'session' || !window || window.isDestroyed()) return;
     accepting = true;
     if (standInFile !== undefined) {
@@ -370,7 +381,7 @@ export function createListening(options: ListeningOptions): Listening {
       return;
     }
     report({ state: 'loading', problem: null });
-    window.webContents.send('listen:command', { kind: 'start', language: mode.language, wake: mode.wake });
+    window.webContents.send('listen:command', { kind: 'start', language: mode.language, wake: mode.wake, words });
   }
 
   function stopForSession(): void {
@@ -429,6 +440,8 @@ export function createListening(options: ListeningOptions): Listening {
     }
 
     await openWindow();
+    // Fetched before the check below, so that nothing waits between it and the start.
+    const words = standInFile === undefined ? await expected(language) : [];
     // The window may have been left while the model was checked or macOS asked.
     if (!chat.isVisible() || !chat.isFocused() || !window || window.isDestroyed()) {
       throw new RpcError('refused', 'Listening starts only while the assistant window is in front.');
@@ -450,7 +463,7 @@ export function createListening(options: ListeningOptions): Listening {
     }
 
     report({ state: 'loading', problem: null });
-    window.webContents.send('listen:command', { kind: 'start', language, wake: null });
+    window.webContents.send('listen:command', { kind: 'start', language, wake: null, words });
     return current;
   }
 

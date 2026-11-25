@@ -53,23 +53,24 @@ const loadWakeModel = (): Promise<AutomaticSpeechRecognitionPipeline> => {
 type Reader = (audio: Float32Array) => Promise<{ text: string; woke: boolean } | null>;
 
 /** Today's listening: every stretch, read by the speech model. */
-function speechReader(asr: AutomaticSpeechRecognitionPipeline, language: string): Reader {
+function speechReader(asr: AutomaticSpeechRecognitionPipeline, language: string, words: string[]): Reader {
   return async (audio) => {
-    const text = await readSpeech(asr, audio, { language });
+    const text = await readSpeech(asr, audio, { language, words });
     return text === '' ? null : { text, woke: false };
   };
 }
 
 /** Wake mode: only what follows the wake phrase ever leaves the page. */
-function wakeReader(wake: AutomaticSpeechRecognitionPipeline, language: string, phrase: string): Reader {
+function wakeReader(wake: AutomaticSpeechRecognitionPipeline, language: string, phrase: string, words: string[]): Reader {
   return async (audio) => {
+    // The wake model is shown no words: what may leave this page is decided by the phrase alone.
     const first = await readSpeech(wake, audio, { language, maxNewTokens: WAKE_TOKENS });
     const matched = matchWake(first, phrase);
     if (!matched) return null;
     if (matched.rest === '') return { text: '', woke: true };
     // The request is read again by the better model; the phrase is taken off
     // what it heard, or as many words as the wake model said it took.
-    const full = await readSpeech(await loadModel(), audio, { language });
+    const full = await readSpeech(await loadModel(), audio, { language, words });
     const again = matchWake(full, phrase);
     const rest = again ? again.rest : restAfter(full.split(/\s+/).filter(Boolean), matched.pieces);
     return { text: rest, woke: true };
@@ -157,7 +158,7 @@ class Capture {
   }
 }
 
-async function start(language: string, wake: { phrase: string } | null): Promise<void> {
+async function start(language: string, wake: { phrase: string } | null, words: string[]): Promise<void> {
   if (capture) return;
   window.listening.state({ state: 'loading', problem: null });
   let read: Reader;
@@ -165,8 +166,8 @@ async function start(language: string, wake: { phrase: string } | null): Promise
     // In wake mode only the small model is loaded at first; the speech model
     // loads for the first request and the sound waits for it.
     read = wake
-      ? wakeReader(await loadWakeModel(), language, wake.phrase)
-      : speechReader(await loadModel(), language);
+      ? wakeReader(await loadWakeModel(), language, wake.phrase, words)
+      : speechReader(await loadModel(), language, words);
   } catch {
     window.listening.state({ state: 'off', problem: 'model' });
     return;
@@ -179,6 +180,14 @@ async function start(language: string, wake: { phrase: string } | null): Promise
   }
   window.listening.state({ state: 'listening', problem: null });
 }
+
+/** The words the model is told to expect (D-115), taken only as a short list of short strings. */
+const WORDS_LIMIT = 60;
+const WORD_LENGTH = 40;
+const wordsOf = (words: unknown): string[] =>
+  Array.isArray(words)
+    ? words.filter((word): word is string => typeof word === 'string' && word.length <= WORD_LENGTH).slice(-WORDS_LIMIT)
+    : [];
 
 let stopping: Promise<void> | null = null;
 async function stop(): Promise<void> {
@@ -194,7 +203,7 @@ async function stop(): Promise<void> {
 
 window.listening.onCommand((command) => {
   if (command.kind === 'start') {
-    void (stopping ?? Promise.resolve()).then(() => start(command.language, command.wake));
+    void (stopping ?? Promise.resolve()).then(() => start(command.language, command.wake, wordsOf(command.words)));
   } else {
     void stop();
   }

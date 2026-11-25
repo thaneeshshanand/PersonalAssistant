@@ -16,6 +16,7 @@ import { events, type HostSettings, type VoiceState } from '@assistant/protocol'
 import { applySavedAppearance, createHostHandler, openedAtLogin, readSettings } from './host-settings';
 import { EVENT_CHANNEL, forwardEvent, registerIpc } from './ipc';
 import { createListening, type Listening } from './listening';
+import { expectedWords } from './listen-words';
 import { createSpeaking, type Speaking } from './speaking';
 import { savePreferences } from './preferences';
 import { VoiceSession } from './voice-session';
@@ -42,7 +43,7 @@ let listening: Listening | null = null;
 let speaking: Speaking | null = null;
 let voice: VoiceSession | null = null;
 /** What the voice session listens for, from the saved settings. */
-let voiceSettings: { phrase: string; language: HostSettings['listenLanguage'] } | null = null;
+let voiceSettings: { phrase: string; language: HostSettings['listenLanguage']; words: string } | null = null;
 let voiceShown: VoiceState['state'] = 'off';
 let paused = false;
 let quitting = false;
@@ -115,6 +116,26 @@ if (!app.requestSingleInstanceLock()) {
 /** Sends a request to whichever core is running. Failures are the caller's to ignore or not. */
 function askCore(method: string, params: unknown): Promise<unknown> {
   return supervisor ? supervisor.current().peer.request(method, params) : Promise.reject(new Error('No core'));
+}
+
+/** How long listening waits for the birthdays list before starting without it. */
+const BIRTHDAY_NAMES_WAIT_MS = 1000;
+
+/**
+ * The names on the birthdays list, for the speech model to expect (D-115).
+ * Each is checked by its shape before it is used; none at all if the core is
+ * slow, locked or away.
+ */
+function birthdayNames(): Promise<unknown[]> {
+  const asked = askCore('birthdays.list', {}).then(
+    (reply) => {
+      const list = (reply as { birthdays?: unknown } | null)?.birthdays;
+      return Array.isArray(list) ? list.map((each: unknown) => (each as { name?: unknown } | null)?.name) : [];
+    },
+    () => [],
+  );
+  const waited = new Promise<unknown[]>((resolve) => setTimeout(() => resolve([]), BIRTHDAY_NAMES_WAIT_MS));
+  return Promise.race([asked, waited]);
 }
 
 function start(): void {
@@ -191,6 +212,7 @@ function start(): void {
     toSessionState: (state) => {
       if (state.problem !== null) console.error(`[main] Always listening stopped: ${state.problem}`);
     },
+    words: async (language) => expectedWords(readSettings(preferencesFile).listenWords, await birthdayNames(), language),
     pageRoot: join(__dirname, '../listen'),
     // Shipped beside the code archive; when running from source, fetched by npm run speech:model.
     modelRoot: app.isPackaged
@@ -305,9 +327,16 @@ function createVoiceSession(): VoiceSession {
 /** Starts, restarts or stops the voice session to match the saved settings. */
 function followSettings(settings: HostSettings): void {
   if (!voice) return;
-  const wanted = settings.alwaysListen ? { phrase: settings.wakePhrase, language: settings.listenLanguage } : null;
+  // The words are among what the listening page is started with, so a change to them starts it over.
+  const wanted = settings.alwaysListen
+    ? { phrase: settings.wakePhrase, language: settings.listenLanguage, words: settings.listenWords.join('\n') }
+    : null;
   const changed =
-    wanted === null || voiceSettings === null || wanted.phrase !== voiceSettings.phrase || wanted.language !== voiceSettings.language;
+    wanted === null ||
+    voiceSettings === null ||
+    wanted.phrase !== voiceSettings.phrase ||
+    wanted.language !== voiceSettings.language ||
+    wanted.words !== voiceSettings.words;
   if (!changed) return;
   voice.disable();
   voiceSettings = wanted;
