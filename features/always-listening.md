@@ -1,6 +1,6 @@
 # Always listening: a wake word, automatic sending, spoken confirmation
 
-Status: step 1 done and accepted by the owner on 24 Nov 2026; steps 2 to 4 built 24 Nov 2026 (the core, the main process and listening page, the chat). The installed app passes `npm run package:verify` with the wake model and starts on this Mac; the spoken round by ear has not been reported yet. Written 23 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md), [listening.md](listening.md) and [natural-voice.md](natural-voice.md), which are built. It changes rules those three set, so read the "Decisions this replaces" section before writing anything.
+Status: built 24 Nov 2026. Step 1 accepted by the owner on its present results; steps 2 to 4 built (the core, the main process and listening page, the chat). The installed app passes `npm run package:verify` with the wake model, and the owner tried the spoken round by ear in it on 24 Nov 2026 and reported it working. Still unproven: false wakes from an hour of real talk and of television, and waking from across a room (ROADMAP). Written 23 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md), [listening.md](listening.md) and [natural-voice.md](natural-voice.md), which are built. It changes rules those three set, so read the "Decisions this replaces" section before writing anything.
 
 ## What the owner asked for
 
