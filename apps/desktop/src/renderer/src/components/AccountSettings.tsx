@@ -388,6 +388,24 @@ function VoiceSettings({
             </select>
           </div>
         </div>
+        <div className="row" data-testid="interrupt-settings">
+          <label className="flex items-center gap-3">
+            <input
+              type="checkbox"
+              checked={settings?.interruptByVoice ?? true}
+              disabled={settings === null || !settings.listenInApp}
+              onChange={(event) =>
+                change(host.call('host.settings.setSpeech', { interruptByVoice: event.target.checked }))
+              }
+            />
+            <span>Say stop to interrupt</span>
+          </label>
+          <p className="meta mt-1">
+            With hands-free or always listening on, say stop, wait or no while a reply is read and it stops. Then say
+            what you want. Only those words are heard while the assistant speaks. This works with the natural voice;
+            a reply read by a Mac voice cannot be interrupted, because the microphone would hear it.
+          </p>
+        </div>
         <ListenWordsSettings settings={settings} change={change} />
         <AlwaysListenSettings settings={settings} change={change} />
       </div>

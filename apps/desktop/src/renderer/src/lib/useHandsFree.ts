@@ -12,6 +12,8 @@ export interface Listener {
   on: boolean;
   hearing: boolean;
   start(): void;
+  /** Hear stop words only; nothing heard comes back as text (D-124). */
+  guard(): void;
   stop(): void;
 }
 
@@ -21,9 +23,11 @@ export interface Listener {
  * after a short countdown that typing, speaking again or Escape stops.
  *
  * The end of what you say is heard by the listening window (D-103), not
- * guessed from the message box standing still. It listens only when nothing
- * is being said and no reply is under way, so the assistant never hears
- * itself. It never answers an approval: what is heard only goes into the
+ * guessed from the message box standing still. It listens for your words only
+ * when nothing is being said and no reply is under way, so the assistant never
+ * hears itself. While a reply is under way it can hear a stop word, and
+ * nothing else, if the natural voice is reading (D-124). It never answers an
+ * approval: what is heard only goes into the
  * message box, and hands-free ends when an approval is asked for. It is never
  * stored, so it is off whenever the app starts.
  */
@@ -32,12 +36,14 @@ export function useHandsFree(options: {
   busy: boolean;
   /** Something stops listening for now, such as an approval waiting. */
   held: boolean;
+  /** A reply can be stopped by voice: the setting is on and the natural voice reads. */
+  interruptible: boolean;
   draft: string;
   listen: Listener;
   /** Sends the draft; false when it could not be sent. */
   send: () => Promise<boolean>;
 }) {
-  const { busy, held, draft, listen } = options;
+  const { busy, held, draft, listen, interruptible } = options;
   const [phase, setPhase] = useState<HandsFreePhase>('off');
   const [countdown, setCountdown] = useState<number | null>(null);
   /** You started typing: what is in the box is yours to send. */
@@ -67,6 +73,16 @@ export function useHandsFree(options: {
     sending.current = false;
     listen.start();
   }, [phase, busy, held]);
+
+  // While the reply is under way, hear a stop word. Once it has ended, or
+  // something holds listening, that stops before listening for words begins.
+  useEffect(() => {
+    if (phase !== 'waiting' || !busy || held || !interruptible) return;
+    listen.guard();
+    return () => {
+      if (latest.current.listen.on) latest.current.listen.stop();
+    };
+  }, [phase, busy, held, interruptible]);
 
   // A reply has begun, whether sent by the countdown or by hand: stop, and listen again after it.
   useEffect(() => {

@@ -650,6 +650,12 @@ export const events = {
    * from `approval.requested`; while `needs-click`, one fixed sentence.
    */
   'host.voice.state': VoiceState,
+  /**
+   * Sent by the host: a stop word was heard while a reply was under way
+   * (D-124). The chat stops reading and stops the turn, as its Stop button
+   * does. It carries nothing of what was heard.
+   */
+  'host.voice.interrupted': z.object({}).strict(),
   /** Sent by the host: listening started, stopped or could not go on. */
   'host.listen.state': ListenState,
   /** Sent by the host: the natural voice started or finished speaking, or its model failed. */
@@ -695,6 +701,11 @@ export const SpeechSettings = z.object({
   wakePhrase: WakePhrase,
   /** Names and words you say that the speech model should expect (D-115). None at first. */
   listenWords: ListenWords,
+  /**
+   * Whether a reply read by the natural voice can be stopped by saying a stop
+   * word (D-124). On at first; it matters only while the app is listening.
+   */
+  interruptByVoice: z.boolean(),
 });
 export type SpeechSettings = z.infer<typeof SpeechSettings>;
 
@@ -727,7 +738,15 @@ export const hostApi = {
    * say into text on this Mac (D-102). Refused unless Listen in the app is on
    * and the window is in front. What is heard arrives as `host.listen.heard`.
    */
-  'host.listen.start': { params: NoParams, result: ListenState },
+  'host.listen.start': {
+    /**
+     * `interrupt`: a reply is under way, so only a stop word is heard and no
+     * text comes back (D-124). Refused unless that setting is on and the
+     * natural voice is the one that reads.
+     */
+    params: z.object({ interrupt: z.boolean().optional() }).strict(),
+    result: ListenState,
+  },
   'host.listen.stop': { params: NoParams, result: ListenState },
   /**
    * Reads sentences aloud with the voice model, in the app's hidden speaking

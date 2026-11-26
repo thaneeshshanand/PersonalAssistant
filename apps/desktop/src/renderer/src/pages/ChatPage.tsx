@@ -45,7 +45,9 @@ export function ChatPage({ paused }: { paused: boolean }) {
   conversationRef.current = conversationId;
 
   // Only the reply's own words are read aloud: never tool titles, approvals or anything else.
-  const { speakReplies, listenInApp, alwaysListen, wakePhrase } = useSpeechSettings();
+  const { speakReplies, listenInApp, alwaysListen, wakePhrase, interruptByVoice, speaker: reader } = useSpeechSettings();
+  /** A reply can be stopped by a stop word: only the natural voice is kept out of the microphone (D-124). */
+  const interruptible = interruptByVoice && reader === 'model';
   const speaking = useSpeaking();
   const spoken = useRef(new SentenceStream());
   /** The turn whose reading was stopped: the rest of it stays unsaid. */
@@ -82,6 +84,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
   const handsFree = useHandsFree({
     busy: live !== null || speaking,
     held: approvals.length > 0 || paused,
+    interruptible,
     draft,
     listen: listening,
     send: () => send(),
@@ -215,6 +218,13 @@ export function ChatPage({ paused }: { paused: boolean }) {
     }
   });
 
+  // A stop word was heard while the reply was under way (D-124): the same as the Stop button.
+  useCoreEvent('host.voice.interrupted', () => {
+    silence();
+    const turn = liveRef.current;
+    if (turn) void core.call('chat.cancel', { turnId: turn.turnId }).catch(() => undefined);
+  });
+
   // If the core stops in the middle of a reply, nothing more will arrive for
   // that turn, and whatever was waiting for approval was never run.
   useCoreEvent('core.failed', () => {
@@ -342,7 +352,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
 
       {voice.active && (
         <p className="meta shrink-0 px-11 pb-1.5" role="status" data-testid="voice-status" data-state={voice.state.state}>
-          {voiceStatus(voice.state.state, wakePhrase)}
+          {voiceStatus(voice.state.state, wakePhrase, interruptible)}
         </p>
       )}
 
@@ -362,7 +372,9 @@ export function ChatPage({ paused }: { paused: boolean }) {
                 ? listening.hearing
                   ? 'Hearing you.'
                   : 'Listening. Speak, then pause.'
-                : 'Hands-free: listening starts again after the reply.'}
+                : interruptible && listening.on
+                  ? 'Hands-free: say stop or wait to interrupt.'
+                  : 'Hands-free: listening starts again after the reply.'}
         </p>
       )}
 

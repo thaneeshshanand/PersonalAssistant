@@ -6,8 +6,12 @@ import type { Heard } from './listening';
  * wake phrase to the follow-up after a reply. It lives in the main process
  * because the chat page's timers cannot be trusted while its window is hidden.
  *
- * It owns the microphone. It is off while anything is being read aloud, so
- * the app does not hear itself, and while the assistant is paused. It never
+ * It owns the microphone. It is off while the assistant is paused and while
+ * a confirmation, a reminder or a Mac voice is being read aloud, so the app
+ * does not hear itself. While a reply is under way it hears stop words only,
+ * with echo cancelling on, and only when the natural voice is the one that
+ * reads: a stop word ends the reply and nothing else heard then is taken
+ * (D-124). It never
  * approves anything itself: a spoken yes is only passed to the core, which
  * refuses it for any request not marked for a spoken answer (D-109), and the
  * words that count as yes or no are a fixed list matched here, never in a page.
@@ -59,13 +63,15 @@ export function isNeverMind(text: string): boolean {
 }
 
 export interface VoiceSessionActions {
-  /** Listen in wake mode (only what follows the phrase) or to every stretch. */
-  listen(mode: 'wake' | 'speech'): void;
+  /** Listen in wake mode (only what follows the phrase), for stop words only, or to every stretch. */
+  listen(mode: 'wake' | 'speech' | 'interrupt'): void;
   /** The microphone off; the listening window and its models stay. */
   mute(): void;
   /** Close the listening window, letting the speech model's memory go. */
   release(): void;
   beep(): void;
+  /** Stop the reply: what is being read aloud, and the turn if it is still under way (D-124). */
+  interrupt(): void;
   show(state: VoiceState): void;
   /** Select the chat section, without showing or focusing the window. */
   toChat(): void;
@@ -92,6 +98,8 @@ export class VoiceSession {
   #enabled = false;
   #paused = false;
   #english = true;
+  /** A reply may be stopped by voice: the setting is on and the natural voice reads (D-124). */
+  #interruptible = false;
   #state: State = 'off';
   #approvalId: string | null = null;
   #again = false;
@@ -103,7 +111,7 @@ export class VoiceSession {
   #voiceSpeaking = false;
   /** A due reminder is sounding: its chime, and its words if they are read (D-122). */
   #alertSounding = false;
-  #mic: 'off' | 'wake' | 'speech' = 'off';
+  #mic: 'off' | 'wake' | 'speech' | 'interrupt' = 'off';
   /** The speech model has been used since the listening window was last opened. */
   #usedSpeech = false;
   #timer: unknown = null;
@@ -120,8 +128,9 @@ export class VoiceSession {
   }
 
   /** Always listening switched on, or the app started with it on. */
-  enable(options: { english: boolean }): void {
+  enable(options: { english: boolean; interruptible?: boolean }): void {
     this.#english = options.english;
+    this.#interruptible = options.interruptible === true;
     if (this.#enabled) return;
     this.#enabled = true;
     this.#go('waiting');
@@ -159,6 +168,11 @@ export class VoiceSession {
   /** What the listening window heard, already checked by the listening module. */
   heard(heard: Heard): void {
     if (!this.#active()) return;
+    if (heard.stop) {
+      // A stop word only ever stops a reply. It is no request and no answer.
+      if (this.#state === 'replying' && this.#mic === 'interrupt') this.#interrupted();
+      return;
+    }
     const text = heard.text.trim();
     switch (this.#state) {
       case 'waiting': {
@@ -309,6 +323,13 @@ export class VoiceSession {
     this.#publish();
   }
 
+  /** You said a stop word during a reply: it ends, and what you say next is taken without the phrase. */
+  #interrupted(): void {
+    this.#actions.interrupt();
+    this.#actions.beep();
+    this.#go('follow-up');
+  }
+
   #answer(decision: 'approve' | 'deny'): void {
     const id = this.#approvalId;
     if (id === null) return;
@@ -388,10 +409,17 @@ export class VoiceSession {
     return this.#pageSpeaking || this.#voiceSpeaking || this.#alertSounding;
   }
 
-  /** The microphone as the state wants it: off whenever anything is read aloud. */
+  /**
+   * The microphone as the state wants it. During a reply that may be stopped
+   * by voice it hears stop words only, whether or not the reading has begun.
+   * Otherwise it is off whenever anything is read aloud.
+   */
   #applyMic(): void {
-    let wanted: 'off' | 'wake' | 'speech' = 'off';
-    if (this.#active() && !this.#speakingNow()) {
+    let wanted: 'off' | 'wake' | 'speech' | 'interrupt' = 'off';
+    if (this.#active() && this.#state === 'replying') {
+      // Never during a reminder: its words are not a reply's, and it is not echo-cancelled by this rule (D-122).
+      if (this.#interruptible && !this.#alertSounding) wanted = 'interrupt';
+    } else if (this.#active() && !this.#speakingNow()) {
       if (this.#state === 'waiting') wanted = 'wake';
       else if (this.#state === 'request' || this.#state === 'follow-up') wanted = 'speech';
       else if (this.#state === 'confirming' && !this.#readingBack) wanted = 'speech';

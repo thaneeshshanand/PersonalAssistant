@@ -530,7 +530,7 @@ Tests use a stand-in, honoured only when running from source, that "hears" lines
 Turned down: listening in the chat window itself (it shows untrusted text, so a page taken over would hold the microphone), and Whisper as a native program in a process of its own (faster, but it adds a native library and sound crosses a process boundary; not needed, see D-103).
 
 ### D-103 · Listening is Whisper medium, on this Mac
-23 Nov 2026 · In force
+23 Nov 2026 · In force · Echo cancelling is on while listening for stop words only (D-124)
 Replaces the listening half of D-098. You found that macOS Dictation mis-heard too much and chose a speech model running on this Mac inside the app, knowing that this replaced D-078 (D-102). Turned down: cloud transcription (your voice would leave the Mac) and a separate dictation app (another program on the microphone, and no hands-free).
 It runs in the listening window through `@huggingface/transformers` on the Mac's graphics chip (WebGPU). Measured on an M2 Pro on 20 and 23 Nov 2026, in a locked-down hidden window like the one shipped:
 
@@ -573,7 +573,7 @@ The model is fetched only by `npm run speech:model`, from the one address in `ap
 `npm run speech:check` plays a recording made with a Mac voice into the built app through Chromium's stand-in microphone and checks the words that arrive in the message box. It is local only, not on GitHub, since it needs the model, the Mac's voices and its graphics chip. Running from source with a recording named, the app lets Chromium's audio service read it.
 
 ### D-106 · Hands-free listens in the app; the end of speech is heard
-23 Nov 2026 · In force · What it says about approvals is extended by D-109; with always listening on, the voice session (D-113) takes the place of hands-free
+23 Nov 2026 · In force · What it says about approvals is extended by D-109; with always listening on, the voice session (D-113) takes the place of hands-free · while the natural voice reads a reply, stop words are heard (D-124)
 Replaces D-100 and D-101. Hands-free now starts listening in the app (D-102) instead of Dictation, and is offered only while Listen in the app is on. `host.dictation.start` and the code behind it are gone, so the app no longer starts Dictation at all; the dictation key still works in the message box as a feature of macOS, with no help from the app.
 The end of what you say is heard, not guessed: the listening window says when speech starts and when it has paused (D-103), and the words of each stretch arrive in the message box. The three-second countdown to sending starts once words have arrived and you have paused, and starting to speak again, typing or Escape stops it. The two-second wait for the message box to stand still is gone. Listening is stopped before sending, and starts again only after the reply has been read aloud, so the assistant does not hear itself.
 Everything else in D-101 holds. Approvals stay a click: what is heard only goes into the message box, hands-free ends when an approval is asked for, and while one is waiting nothing can be sent. It also ends on the switch, Escape, pausing, the window losing focus or being hidden, listening stopping for any other reason, and thirty seconds with no words. It is off whenever the app starts and is not a setting.
@@ -617,7 +617,7 @@ Costs: several changes mean several confirmations. Any voice the microphone pick
 The independent check (D-030) runs where it would for the same request typed: before a change that asks, and before one a saved approval runs. A plain low-risk change ran without it when typed, so its spoken confirmation is not checked either. Nothing is loosened, and a model call before every "please confirm" would make each spoken change several seconds slower. If the check raises a doubt about a change that would otherwise be confirmed aloud, the request needs a click instead, as any doubt does.
 
 ### D-111 · The wake word is heard by Whisper base, inside the listening page
-24 Nov 2026 · In force
+24 Nov 2026 · In force · The same model reads stop words during a reply (D-124)
 For always listening you asked for a spoken name that wakes the assistant, the name to be chosen later. Step 1 of `features/always-listening.md` measured two small Whisper models through the speech library already fixed (D-104), on Mac voices and on fifty of your own tries close by, and you accepted the results on 24 Nov 2026 without the hour-long runs.
 - The wake model is OpenAI's Whisper base, Apache-2.0, as converted by onnx-community: `huggingface.co/onnx-community/whisper-base-ONNX` at revision `e2227b9835949f10a62424b0a84b5ed5b62e1267`, q4f16, its seven files and SHA-256 pinned in `apps/desktop/wake-model.json` (about 83 MB). `npm run speech:model` fetches it under D-104's rules, it ships beside the speech model, `npm run package:verify` requires exactly its pinned files, and the listening session serves it only once every file has matched. It has a manifest and folder of its own, like the voice model, rather than sharing the speech model's.
 - In wake mode the listening page reads every stretch of speech with it and compares the start of the text with the wake phrase (`src/listen/wake.ts`, unit-tested). Each word may differ from the phrase's by a quarter of its letters, so "hey" must be heard exactly, and one filler may come first. A phrase that starts with "hey" also counts when Whisper writes it "hay", "he", "he is", "here", "here is" or "here you", the ways it wrote your "hey" in step 1 (56 of 60 tries with them, 50 without, no false wake added on the measured talk). The model gives at most 24 tokens a stretch, since tiny once repeated a word for 3.4 seconds.
@@ -637,7 +637,7 @@ Replaces, for always listening only, D-102's "listening starts only while the ap
 Costs: the microphone is open whenever the app runs, and macOS shows its orange dot all the time.
 
 ### D-113 · The voice session lives in the main process, and only fixed words answer a confirmation
-24 Nov 2026 · In force
+24 Nov 2026 · In force · "Keeps it off while anything is read aloud" is replaced by D-124 for a reply read by the natural voice
 A small state machine in the main process (`src/main/voice-session.ts`, unit-tested with its own clock) runs always listening, because the chat page's timers cannot be trusted while its window is hidden. Its states: waiting for the phrase, taking a request (8 seconds after the phrase alone, with a beep), replying, the follow-up (8 seconds after a reply has been read, without the phrase), confirming, and needs-click.
 - It owns the microphone and keeps it off while anything is read aloud: the chat says when it starts and stops reading (`host.voice.speaking`), and the natural voice's own state counts too. If the chat never says it stopped, the microphone comes back after two minutes. Getting this wrong opens the microphone early or late; it approves nothing.
 - A request heard after the phrase is handed to the chat as `host.listen.heard` with `send: true`, after selecting the chat section (`host.navigate` now takes `chat`). A request that is only "cancel" or "never mind" is dropped.
@@ -657,6 +657,32 @@ The chat's part in always listening (step 4 of `features/always-listening.md`). 
 - While always listening is on, the chat's own microphone button and Hands-free are hidden, since the session is listening already; a status line says what it is doing. With it off, both are as before.
 - Settings, Voice gains Always listen, the wake name and a plain account of what it costs: the microphone stays open, macOS shows its dot, and any voice that says the name counts as yours.
 Turned down: making Hands-free a client of the session, as the brief suggested; with always listening on it would do nothing the session does not.
+
+### D-124 · A stop word interrupts a reply; nothing else is heard while it speaks
+25 Nov 2026 · In force · Replaces "it listens again only after the reply has been read aloud" in D-106 and "keeps it off while anything is read aloud" in D-113, for a reply read by the natural voice
+You asked to be able to interrupt the assistant while it speaks, and chose a fixed list of words ("no", "wait" and the like) over any speech, in both always listening and hands-free. Until now the microphone was off whenever the app spoke, and `features/always-listening.md` left interrupting out because it "needs echo cancelling".
+What: while a reply is under way and the natural voice is the one that reads, the listening window listens in a third way, interrupt mode. It can do one thing: stop the reply.
+- The words are fixed, in `src/listen/interrupt.ts` (unit-tested): stop, wait, no, hold on, hang on, pause, quiet, enough, that's enough, never mind, cancel, one moment, one second, excuse me, and the wake phrase. What was heard must begin with one, after at most one filler ("okay, stop"). English only, like the confirmation words; in another language only the wake phrase interrupts. "Okay", "yes" and "you" are left out, since the model writes them for noise, and no word on the list can approve a confirmation (tested).
+- The listening page reads each stretch with the wake model, shown no words, and drops anything that does not match, as in wake mode (D-111). The main process matches again and passes on only that a stop was heard, never the words. So whatever follows the stop word is thrown away: "wait, make it Tuesday" stops the reply, and you say "make it Tuesday" after the beep.
+- A stop does what the Stop button does: the natural voice is stopped by the main process, and the chat is told (`host.voice.interrupted`, which carries nothing) and stops the turn with `chat.cancel`. With always listening the session then beeps and takes what you say next without the phrase, once the voice is silent; hands-free listens again as it does after any reply.
+- In interrupt mode the sound is taken with the browser's echo cancelling on, and cut short and quickly (400 ms of quiet ends a stretch, 3 seconds at most). Requests are still taken raw, as measured in D-103.
+- The setting is "Say stop to interrupt" (`interruptByVoice`, on at first, a host setting like the others, D-099).
+Why this is safe: nothing heard while the app speaks is ever a request or an answer. A stop word resolves no approval (a request waiting in the stopped turn ends as cancelled, like any stopped turn). So the worst the app's own voice, a visitor or a recording can do during a reply is silence it.
+What stays off: the microphone is still off while a confirmation is read out ("Please confirm" holds a yes word), for a request that needs a click, and for a reminder's chime and words (D-122), in every mode. And it is still off while a Mac voice reads a reply, because of what was measured.
+Measured on 25 Nov 2026 on an M2 Pro's own speakers at volume 81, with `apps/desktop/tests/interrupt-trial/` (throwaway, like the other trials): one hidden window played ten seconds of speech, another in its own process held the microphone, and frames were counted as the endpointer counts speech (15 dB above the room). Nobody spoke, so every such frame is the app hearing itself.
+
+| Played by | Echo cancelling | While speaking | Heard as speech | Longest quiet |
+|---|---|---|---|---|
+| Web Audio in another window, as the natural voice is | off | -36 dB | 59% | 1.0 s |
+| the same | on | -61 dB (the room was -58) | 0% | all 10.8 s |
+| A Mac voice (`speechSynthesis`) | off | -31 dB | 77% | 0.4 s |
+| the same | on | -31 dB | 75% | 0.4 s |
+
+So Chromium cancels what the app's own windows play and nothing of what macOS plays for it. With a Mac voice the microphone would hear the reply three quarters of the time, could never find the end of your word, and could stop itself on a sentence beginning "No"; so a Mac voice cannot be interrupted, the setting says so, and the main process refuses to listen for stop words then.
+Not yet measured: your own voice over the natural voice (whether "wait" still gets through the canceller, and how fast), how often it stops itself over a long run of replies, and AirPods. These are in the roadmap.
+Also in this change: the listening module and its page now count starts and stops, so one overtaken while it waited for a model or for the page does nothing. Listening changes its way more often now (words, then stop words, then words), and before this a stop that arrived while a model loaded could be followed by the microphone opening.
+Turned down: stopping on any speech (any voice in the room, or leaked echo, would cut every reply, and the words would have to become a request); keeping what follows the stop word as the request (a reply that says "Wait. Add milk" and leaks past the canceller would then be a request from the app to itself); matching only in the page (a page would then decide, D-113); echo cancelling for requests too (it would change the sound the speech model was measured on, D-103).
+Costs: the microphone is open during a reply, in hands-free too, though only stop words leave the page. Anyone's "stop" stops the reply. What you say after the stop word in the same breath is lost. A stop is acted on after you finish the word and the model has read it, not at your first sound. Switching between ways of listening reopens the microphone, so a Bluetooth headset can lose the first moment after the beep (see the known limits).
 
 ## The look
 

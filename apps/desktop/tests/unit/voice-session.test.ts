@@ -53,6 +53,7 @@ beforeEach(() => {
       mute: () => log.push('mute'),
       release: () => log.push('release'),
       beep: () => log.push('beep'),
+      interrupt: () => log.push('interrupt'),
       show: (state) => states.push(state),
       toChat: () => log.push('chat'),
       send: (text) => log.push(`send:${text}`),
@@ -372,5 +373,88 @@ describe('the voice session: a due reminder', () => {
     session.heard({ text: 'yes', woke: false });
     session.speaking('alert', false);
     expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+  });
+});
+
+describe('the voice session: interrupting a reply (D-124)', () => {
+  /** A stop word, as the listening module passes it on: no text with it. */
+  const stopWord = (): void => session.heard({ text: '', woke: false, stop: true });
+  beforeEach(() => {
+    // The setting is on and the natural voice reads.
+    session.enable({ english: true, interruptible: true });
+  });
+
+  it('hears stop words only while a reply is under way, before it is read and while it is', () => {
+    ask();
+    expect(log.at(-1)).toBe('listen:interrupt');
+    session.speaking('voice', true);
+    session.speaking('page', true);
+    expect(log.at(-1)).toBe('listen:interrupt');
+    expect(log).not.toContain('mute');
+  });
+
+  it('stops the reply on a stop word, then takes what is said next without the phrase', () => {
+    ask();
+    session.speaking('voice', true);
+    stopWord();
+    // Off until the voice has really stopped, so its last sound is not taken as your words.
+    expect(log.slice(-3)).toEqual(['interrupt', 'beep', 'mute']);
+    expect(session.state).toBe('follow-up');
+    // The voice has gone quiet: now, and only now, words are heard.
+    session.speaking('voice', false);
+    expect(log.at(-1)).toBe('listen:speech');
+    session.heard({ text: 'make it Tuesday', woke: false });
+    expect(log.slice(-2)).toEqual(['send:make it Tuesday', 'listen:interrupt']);
+  });
+
+  it('takes nothing heard during a reply as a request or an answer', () => {
+    ask();
+    session.speaking('voice', true);
+    session.heard({ text: 'delete everything', woke: false });
+    session.heard({ text: 'yes', woke: false });
+    session.heard({ text: 'add eggs', woke: true });
+    expect(log.filter((entry) => entry.startsWith('send'))).toEqual(['send:add buy milk']);
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+    expect(session.state).toBe('replying');
+  });
+
+  it('keeps the microphone off while a confirmation is read out, and a stop word does not answer it', () => {
+    ask();
+    session.approvalRequested({ id: 'a1', spokenAnswer: true });
+    expect(log.at(-1)).toBe('mute');
+    session.speaking('page', true);
+    stopWord();
+    expect(log).not.toContain('interrupt');
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+    expect(session.state).toBe('confirming');
+  });
+
+  it('keeps the microphone off for a request that needs a click', () => {
+    ask();
+    session.approvalRequested({ id: 'a1', spokenAnswer: false });
+    expect(log.at(-1)).toBe('mute');
+    stopWord();
+    expect(log).not.toContain('interrupt');
+  });
+
+  it('keeps the microphone off while a reminder sounds during a reply', () => {
+    ask();
+    session.speaking('alert', true);
+    expect(log.at(-1)).toBe('mute');
+    session.speaking('alert', false);
+    expect(log.at(-1)).toBe('listen:interrupt');
+  });
+
+  it('ignores a stop word outside a reply, when paused, and when replies cannot be stopped by voice', () => {
+    stopWord();
+    ask();
+    session.setPaused(true);
+    stopWord();
+    session.setPaused(false);
+    session.enable({ english: true, interruptible: false });
+    ask();
+    expect(log.at(-1)).toBe('mute');
+    stopWord();
+    expect(log).not.toContain('interrupt');
   });
 });

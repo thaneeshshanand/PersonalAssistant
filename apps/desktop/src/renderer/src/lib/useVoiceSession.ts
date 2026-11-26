@@ -12,7 +12,7 @@ export const NEEDS_CLICK = 'This needs your approval in the app.';
 /**
  * The chat's part in always listening (D-113). The voice session runs in the
  * main process; here the chat reads out what the session is waiting on and
- * says when it is reading aloud, so the session can keep the microphone off.
+ * says when it is reading aloud, so the session knows when the reading ends.
  *
  * What is read for a spoken confirmation is the request's own title, built by
  * the core from the checked input, never the model's words (D-109). Whether a
@@ -57,14 +57,16 @@ export function useVoiceSession(options: { approvals: ApprovalRequest[]; speakin
 }
 
 /** What the status line says the session is doing. */
-export function voiceStatus(state: VoiceState['state'], phrase: string): string {
+export function voiceStatus(state: VoiceState['state'], phrase: string, interruptible = false): string {
   switch (state) {
     case 'waiting':
       return `Always listening. Say "${phrase}" and what you want.`;
     case 'request':
       return 'Listening. Go ahead.';
     case 'replying':
-      return 'Answering. The microphone is off while I speak.';
+      return interruptible
+        ? 'Answering. Say stop or wait to interrupt.'
+        : 'Answering. The microphone is off while I speak.';
     case 'follow-up':
       return 'Listening for anything else, without the name.';
     case 'confirming':

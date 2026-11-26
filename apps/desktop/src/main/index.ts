@@ -49,7 +49,7 @@ let alerts: ReminderAlerts | null = null;
 /** Set while the natural voice is reading a reminder; called when it has finished. */
 let alertVoiceDone: (() => void) | null = null;
 /** What the voice session listens for, from the saved settings. */
-let voiceSettings: { phrase: string; language: HostSettings['listenLanguage']; words: string } | null = null;
+let voiceSettings: { phrase: string; language: HostSettings['listenLanguage']; words: string; interruptible: boolean } | null = null;
 let voiceShown: VoiceState['state'] = 'off';
 let paused = false;
 let quitting = false;
@@ -241,6 +241,7 @@ function start(): void {
     getChatWindow: () => mainWindow,
     toChat: (topic, payload) => forwardEvent(mainWindow, topic, payload),
     toSession: (heard) => voice?.heard(heard),
+    onStopWord: stopReply,
     toSessionState: (state) => {
       if (state.problem !== null) console.error(`[main] Always listening stopped: ${state.problem}`);
     },
@@ -367,6 +368,16 @@ async function soundAlert(say: string[], settings: HostSettings): Promise<void> 
   }
 }
 
+/**
+ * A stop word was heard while a reply was under way (D-124). The natural
+ * voice is stopped here, so that does not wait on the page; the chat stops
+ * the turn, as its Stop button does. Nothing of what was heard goes with it.
+ */
+function stopReply(): void {
+  speaking?.stop();
+  forwardEvent(mainWindow, 'host.voice.interrupted', {});
+}
+
 /** The voice session, reaching the rest of the app only through these actions (D-113). */
 function createVoiceSession(): VoiceSession {
   return new VoiceSession({
@@ -374,12 +385,17 @@ function createVoiceSession(): VoiceSession {
       if (!listening || !voiceSettings) return;
       const { phrase, language } = voiceSettings;
       void listening
-        .startForSession({ language, wake: mode === 'wake' ? { phrase } : null })
+        .startForSession({
+          language,
+          wake: mode === 'wake' ? { phrase } : null,
+          interrupt: mode === 'interrupt' ? { phrase, english: language === 'en' } : null,
+        })
         .catch((error: unknown) => console.error('[main] Always listening could not start:', error));
     },
     mute: () => listening?.stopForSession(),
     release: () => listening?.close(),
     beep: () => shell.beep(),
+    interrupt: stopReply,
     show: (state) => {
       voiceShown = state.state;
       refreshTrayMenu();
@@ -399,20 +415,27 @@ function followSettings(settings: HostSettings): void {
   if (!voice) return;
   // The words are among what the listening page is started with, so a change to them starts it over.
   const wanted = settings.alwaysListen
-    ? { phrase: settings.wakePhrase, language: settings.listenLanguage, words: settings.listenWords.join('\n') }
+    ? {
+        phrase: settings.wakePhrase,
+        language: settings.listenLanguage,
+        words: settings.listenWords.join('\n'),
+        // Only the natural voice is taken out of what the microphone hears (measured, D-124).
+        interruptible: settings.interruptByVoice && settings.speaker === 'model',
+      }
     : null;
   const changed =
     wanted === null ||
     voiceSettings === null ||
     wanted.phrase !== voiceSettings.phrase ||
     wanted.language !== voiceSettings.language ||
-    wanted.words !== voiceSettings.words;
+    wanted.words !== voiceSettings.words ||
+    wanted.interruptible !== voiceSettings.interruptible;
   if (!changed) return;
   voice.disable();
   voiceSettings = wanted;
   if (wanted) {
     voice.setPaused(paused);
-    voice.enable({ english: wanted.language === 'en' });
+    voice.enable({ english: wanted.language === 'en', interruptible: wanted.interruptible });
   }
   refreshTrayMenu();
 }

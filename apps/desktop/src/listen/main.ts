@@ -1,5 +1,6 @@
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
-import { Cutter, type Cut } from './cut';
+import { Cutter, type Cut, type CutOptions } from './cut';
+import { matchInterrupt, type InterruptOptions } from './interrupt';
 import { readSpeech } from './read';
 import { Warmth } from './warm';
 import { matchWake, restAfter } from './wake';
@@ -14,6 +15,11 @@ import { matchWake, restAfter } from './wake';
  * Anything that does not begin with the wake phrase is dropped here and never
  * leaves the page. When it does, the same sound is read again by the speech
  * model and only what followed the phrase is handed back.
+ *
+ * In interrupt mode (D-124) a reply is being read aloud meanwhile. The sound
+ * is taken with echo cancelling on, so the app's own voice is not in it, and
+ * cut short and quickly. Each stretch is read by the wake model, and anything
+ * that does not begin with a stop word or the wake phrase is dropped here.
  */
 
 // The model and the runtime come only from the app's own files. Without these
@@ -34,6 +40,11 @@ const SAMPLE_RATE = 16_000;
 const FRAME = 512;
 const FRAME_MS = (FRAME / SAMPLE_RATE) * 1000;
 const MESSAGE_LIMIT = 8000;
+/**
+ * Cutting in interrupt mode: a stop word is short and said alone, so the wait
+ * for quiet is short too, and a stretch longer than a few seconds is not one.
+ */
+const INTERRUPT_CUT: Partial<CutOptions> = { quietMs: 400, minSpeechMs: 150, maxStretchMs: 3000 };
 
 let model: Promise<AutomaticSpeechRecognitionPipeline> | null = null;
 let wakeModel: Promise<AutomaticSpeechRecognitionPipeline> | null = null;
@@ -78,6 +89,14 @@ function wakeReader(wake: AutomaticSpeechRecognitionPipeline, language: string, 
   };
 }
 
+/** Interrupt mode: only a stretch that begins with a stop word or the wake phrase leaves the page. */
+function interruptReader(wake: AutomaticSpeechRecognitionPipeline, language: string, options: InterruptOptions): Reader {
+  return async (audio) => {
+    const text = await readSpeech(wake, audio, { language, maxNewTokens: WAKE_TOKENS });
+    return matchInterrupt(text, options) ? { text, woke: false } : null;
+  };
+}
+
 const loadModel = (): Promise<AutomaticSpeechRecognitionPipeline> => {
   model ??= pipeline('automatic-speech-recognition', MODEL, {
     device: 'webgpu',
@@ -90,7 +109,7 @@ const loadModel = (): Promise<AutomaticSpeechRecognitionPipeline> => {
 };
 
 class Capture {
-  private readonly cutter = new Cutter({ frameMs: FRAME_MS });
+  private readonly cutter: Cutter;
   private readonly warmth = new Warmth();
   private warm = false;
   private nowWarm: () => void = () => undefined;
@@ -105,18 +124,23 @@ class Capture {
     private readonly context: AudioContext,
     private readonly node: ScriptProcessorNode,
     private readonly read: Reader,
-  ) {}
+    cut: Partial<CutOptions>,
+  ) {
+    this.cutter = new Cutter({ frameMs: FRAME_MS, ...cut });
+  }
 
   /** True while someone is speaking. */
   get speaking(): boolean {
     return this.cutter.speaking;
   }
 
-  static async open(read: Reader): Promise<Capture> {
-    // Raw sound, as the model was measured with (D-103). Nothing is being
-    // played while it listens, so there is no echo to cancel.
+  static async open(read: Reader, interrupting: boolean): Promise<Capture> {
+    // Raw sound, as the model was measured with (D-103): nothing is being
+    // played while it listens, so there is no echo to cancel. In interrupt
+    // mode a reply is being read, and echo cancelling takes the app's own
+    // voice out of what is heard (measured, D-124).
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      audio: { channelCount: 1, echoCancellation: interrupting, noiseSuppression: false, autoGainControl: false },
       video: false,
     });
     const context = new AudioContext({ sampleRate: SAMPLE_RATE });
@@ -124,7 +148,7 @@ class Capture {
     // A script processor rather than an audio worklet: a worklet would need a
     // second script file and a wider content policy, for no gain at this size.
     const node = context.createScriptProcessor(FRAME, 1, 1);
-    const capture = new Capture(stream, context, node, read);
+    const capture = new Capture(stream, context, node, read, interrupting ? INTERRUPT_CUT : {});
     node.onaudioprocess = (event) => capture.take(new Float32Array(event.inputBuffer.getChannelData(0)));
     source.connect(node);
     node.connect(context.destination);
@@ -176,25 +200,42 @@ class Capture {
   }
 }
 
-async function start(language: string, wake: { phrase: string } | null, words: string[]): Promise<void> {
+/** Counts starts and stops, so that a start overtaken while its model loaded opens nothing. */
+let asked = 0;
+
+async function start(
+  mine: number,
+  language: string,
+  wake: { phrase: string } | null,
+  interrupt: InterruptOptions | null,
+  words: string[],
+): Promise<void> {
   if (capture) return;
   window.listening.state({ state: 'loading', problem: null });
   let read: Reader;
   try {
     // In wake mode only the small model is loaded at first; the speech model
     // loads for the first request and the sound waits for it.
-    read = wake
-      ? wakeReader(await loadWakeModel(), language, wake.phrase, words)
-      : speechReader(await loadModel(), language, words);
+    read = interrupt
+      ? interruptReader(await loadWakeModel(), language, interrupt)
+      : wake
+        ? wakeReader(await loadWakeModel(), language, wake.phrase, words)
+        : speechReader(await loadModel(), language, words);
   } catch {
-    window.listening.state({ state: 'off', problem: 'model' });
+    if (mine === asked) window.listening.state({ state: 'off', problem: 'model' });
     return;
   }
+  // Stopped while the model loaded: "off" has been said already.
+  if (mine !== asked) return;
   let opened: Capture;
   try {
-    opened = await Capture.open(read);
+    opened = await Capture.open(read, interrupt !== null);
   } catch {
-    window.listening.state({ state: 'off', problem: 'microphone' });
+    if (mine === asked) window.listening.state({ state: 'off', problem: 'microphone' });
+    return;
+  }
+  if (mine !== asked) {
+    await opened.close();
     return;
   }
   capture = opened;
@@ -213,8 +254,17 @@ const wordsOf = (words: unknown): string[] =>
     ? words.filter((word): word is string => typeof word === 'string' && word.length <= WORD_LENGTH).slice(-WORDS_LIMIT)
     : [];
 
+/** Interrupt mode as asked for, taken only in its exact shape. */
+function interruptOf(asked: unknown): InterruptOptions | null {
+  if (typeof asked !== 'object' || asked === null) return null;
+  const { phrase, english } = asked as { phrase?: unknown; english?: unknown };
+  if (typeof english !== 'boolean' || (phrase !== null && typeof phrase !== 'string')) return null;
+  return { phrase, english };
+}
+
 let stopping: Promise<void> | null = null;
 async function stop(): Promise<void> {
+  asked += 1;
   const current = capture;
   capture = null;
   if (current) {
@@ -227,7 +277,8 @@ async function stop(): Promise<void> {
 
 window.listening.onCommand((command) => {
   if (command.kind === 'start') {
-    void (stopping ?? Promise.resolve()).then(() => start(command.language, command.wake, wordsOf(command.words)));
+    const mine = (asked += 1);
+    void (stopping ?? Promise.resolve()).then(() => start(mine, command.language, command.wake, interruptOf(command.interrupt), wordsOf(command.words)));
   } else {
     void stop();
   }
