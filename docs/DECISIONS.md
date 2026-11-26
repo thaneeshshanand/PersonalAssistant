@@ -134,6 +134,12 @@ You asked to add, change and remove todos, reminders and birthdays on their own 
 Why: these are your own lists. Asking a model to change one word of a todo is slow and can go wrong.
 Costs: a removed todo or birthday is only hidden, as when the assistant removes one, but there is no screen yet to bring it back.
 
+### D-120 · A change is confirmed in a few words
+25 Nov 2026 · In force
+You said the replies could be smarter: "Remind me to start cooking in 30 minutes" should get "Reminder set", not the whole date and time, and the full detail only when it is really needed. The system prompt, which every provider gets (`agent/prompts.ts`), now says so: confirm a change that worked in a few words, do not repeat back what was just said, and give a date or time only when a choice was made between two readings, what was saved differs from what was asked, you asked for it, or items could be confused.
+How: the prompt only. What a tool hands back to the model is unchanged, so the model still has the exact time if you ask for it. A reply that is read aloud is the same reply, so it is shorter too.
+Costs: a model's wording is guided, not fixed, so a reply may still say more than it should. If the assistant misheard the time, a short confirmation will not show it; the reminder's own row on Today and Reminders does.
+
 ## Security
 
 ### D-023 · Nothing is allowed unless it is a switched-on capability

@@ -142,7 +142,7 @@ export const demoScript: FakeScript = async (turn) => {
       message: match[2],
       fireAt: new Date(Date.now() + Number(match[1]) * 1000).toISOString(),
     });
-    turn.say(result.ok ? `I will remind you: ${match[2]}.` : `I could not set that. ${result.content}`);
+    turn.say(result.ok ? 'Reminder set.' : `I could not set that. ${result.content}`);
   } else if ((match = message.match(/^remember (.+)$/i))) {
     const result = await turn.callTool('memory_save', { content: match[1] });
     turn.say(result.ok ? 'I will remember that.' : `I could not remember that. ${result.content}`);

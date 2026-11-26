@@ -27,6 +27,18 @@ const decisions = async (h: Harness): Promise<string[]> => {
 };
 
 describe('agent: normal operation', () => {
+  it('tells every model to confirm a change in a few words and to give a date only when it is needed', async () => {
+    let prompt = '';
+    const h = await start(async (turn) => {
+      prompt = turn.systemPrompt;
+      turn.say('ok');
+    });
+    await h.runTurn('remind me to start cooking in 30 minutes');
+    expect(prompt).toContain('confirm it in a few words');
+    expect(prompt).toContain('Do not repeat back what the user just told you');
+    expect(prompt).toContain('Say a date or time in a confirmation only when it is needed');
+  });
+
   it('adds a todo, streams the reply and records what happened', async () => {
     const h = await start(async (turn) => {
       const result = await turn.callTool('todo_add', { title: 'Buy milk', priority: 'high' });
