@@ -229,8 +229,9 @@ export class VoiceSession {
     else if (source === 'voice') this.#voiceSpeaking = on;
     else this.#alertSounding = on;
     const now = this.#speakingNow();
-    if (now === before) return;
-    if (now) {
+    if (on) {
+      // The cap counts from the latest thing to start, so one that joins a
+      // stretch already under way is never cut short by the earlier one's cap.
       this.#clear('speakingCap');
       this.#speakingCap = this.#timers.set(() => {
         this.#speakingCap = null;
@@ -239,6 +240,9 @@ export class VoiceSession {
         this.#alertSounding = false;
         this.#stoppedSpeaking();
       }, SPEAKING_CAP_MS);
+    }
+    if (now === before) return;
+    if (now) {
       this.#applyMic();
       return;
     }

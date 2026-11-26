@@ -352,6 +352,19 @@ describe('the voice session: a due reminder', () => {
     expect(session.quiet).toBe(false);
   });
 
+  it('keeps the microphone off for a reminder that starts late in a long reply', () => {
+    ask();
+    session.turnFinished();
+    session.speaking('page', true);
+    clock.advance(SPEAKING_CAP_MS - 10_000);
+    session.speaking('alert', true);
+    log.length = 0;
+    // The reply's own cap would have ended here, with the reminder still sounding.
+    clock.advance(30_000);
+    expect(log).toEqual([]);
+    expect(session.state).toBe('replying');
+  });
+
   it('never answers a confirmation because a reminder sounded', () => {
     ask();
     session.approvalRequested({ id: 'a1', spokenAnswer: true });
