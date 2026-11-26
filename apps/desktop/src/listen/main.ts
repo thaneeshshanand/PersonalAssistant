@@ -118,6 +118,7 @@ class Capture {
     this.nowWarm = resolve;
   });
   private queue: Promise<void> = Promise.resolve();
+  private closed = false;
 
   private constructor(
     private readonly stream: MediaStream,
@@ -125,6 +126,12 @@ class Capture {
     private readonly node: ScriptProcessorNode,
     private readonly read: Reader,
     cut: Partial<CutOptions>,
+    /**
+     * Interrupt mode: nothing is handed back once this has been closed. By
+     * then the host is listening another way, and a stop word finished late
+     * would arrive there as if it were a request (D-124).
+     */
+    private readonly silentOnceClosed: boolean,
   ) {
     this.cutter = new Cutter({ frameMs: FRAME_MS, ...cut });
   }
@@ -148,7 +155,7 @@ class Capture {
     // A script processor rather than an audio worklet: a worklet would need a
     // second script file and a wider content policy, for no gain at this size.
     const node = context.createScriptProcessor(FRAME, 1, 1);
-    const capture = new Capture(stream, context, node, read, interrupting ? INTERRUPT_CUT : {});
+    const capture = new Capture(stream, context, node, read, interrupting ? INTERRUPT_CUT : {}, interrupting);
     node.onaudioprocess = (event) => capture.take(new Float32Array(event.inputBuffer.getChannelData(0)));
     source.connect(node);
     node.connect(context.destination);
@@ -180,6 +187,7 @@ class Capture {
     this.queue = this.queue.then(async () => {
       try {
         const heard = await this.read(cut.audio);
+        if (this.closed && this.silentOnceClosed) return;
         if (heard) window.listening.heard(heard.text.slice(0, MESSAGE_LIMIT));
       } catch {
         // One stretch the model could not read is skipped; listening goes on.
@@ -189,6 +197,7 @@ class Capture {
 
   /** Stops the microphone at once, then finishes what was already heard. */
   async close(): Promise<void> {
+    this.closed = true;
     this.nowWarm();
     this.node.onaudioprocess = null;
     this.node.disconnect();
