@@ -195,7 +195,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   });
 
   const todos = new TodoStore(db, clock, changed('todos'));
-  const reminders = new ReminderStore(db, clock, changed('reminders'));
+  // Set once the scheduler exists: a reminder set, moved or cancelled moves its timer (D-123).
+  let rearmScheduler = (): void => {};
+  const remindersChanged = changed('reminders');
+  const reminders = new ReminderStore(db, clock, () => {
+    remindersChanged();
+    rearmScheduler();
+  });
   const birthdays = new BirthdayStore(db, clock, changed('birthdays'));
   const memory = new MemoryStore(db, clock, changed('memory'));
 
@@ -360,6 +366,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     runTimeoutMs: options.taskRunTimeoutMs,
   });
   const scheduler = new Scheduler({ db, clock, reminders, birthdays, tasks, inbox, notifier, onInternalError });
+  rearmScheduler = () => scheduler.rearm();
   const tick = async (): Promise<void> => {
     await scheduler.tick();
     await tasks.idle();

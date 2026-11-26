@@ -178,6 +178,39 @@ describe('reminders', () => {
     expect(new Date(original!.fireAt).getDate()).toBe(11);
   });
 
+  it('fires at the moment a reminder is due, without waiting for the regular look', async () => {
+    harness = await startHarness(async (turn) => turn.say('ok'), { core: { clock, schedulerIntervalMs: HOUR } });
+    const h = harness;
+    const inMs = (ms: number): string => new Date(clock.now().getTime() + ms).toISOString();
+    const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+    await h.client.call('reminders.add', { message: 'On the dot', fireAt: inMs(150) });
+    const gone = await h.client.call('reminders.add', { message: 'Cancelled first', fireAt: inMs(100) });
+    await h.client.call('reminders.cancel', { id: gone.id });
+    clock.advance(200);
+    await wait(400);
+    const rung = (): string[] => h.notices.filter((notice) => notice.about.kind === 'reminder').map((notice) => notice.body);
+    expect(rung()).toEqual(['On the dot']);
+
+    // Snoozed, its timer moves with it.
+    const fired = (await reminderList(h)).find((reminder) => reminder.message === 'On the dot');
+    await h.client.call('reminders.snooze', { id: fired!.id, minutes: 10 });
+    await h.client.call('reminders.update', { id: fired!.id, message: 'On the dot', fireAt: inMs(150) });
+    clock.advance(200);
+    await wait(400);
+    expect(rung()).toEqual(['On the dot', 'On the dot']);
+  });
+
+  it('sets no timer of its own when the clockwork is driven by hand', async () => {
+    const h = await start();
+    await h.client.call('reminders.add', { message: 'By hand', fireAt: new Date(clock.now().getTime() + 50).toISOString() });
+    clock.advance(1000);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(h.notices).toEqual([]);
+    await h.tick();
+    expect(h.notices).toHaveLength(1);
+  });
+
   it('lets the user cancel one directly, and reports a missing one plainly', async () => {
     const h = await start();
     await call(h, [['reminder_set', { message: 'Never mind', fireAt: inMinutes(60) }]]);

@@ -136,6 +136,12 @@ export class ReminderStore {
     return toReminder({ ...row, status: 'cancelled' });
   }
 
+  /** When the next scheduled reminder is due, or null when none is waiting. */
+  nextDue(): Date | null {
+    const times = this.list('scheduled').map((reminder) => new Date(reminder.fireAt).getTime());
+    return times.length === 0 ? null : new Date(Math.min(...times));
+  }
+
   /** Reminders whose time has come. */
   due(): Reminder[] {
     const now = this.#clock.now().getTime();

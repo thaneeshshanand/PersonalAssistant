@@ -391,6 +391,12 @@ Costs: times follow the computer's own time zone. A cloud-hosted core will need 
 18 Nov 2026 · M7 · In force
 They involve no model, so they keep working while the assistant is paused. Birthdays are announced a week ahead and on the day, once each, not before 8 in the morning, with an off switch. Nothing fires while the app is not running; missed reminders are announced when it next starts.
 
+### D-123 · A reminder fires at its own time, not at the next look
+25 Nov 2026 · In force
+You noticed a snoozed reminder arrive 52 seconds after its time. The scheduler only looked every 30 seconds, so up to half a minute late was built in, and a timer in a background process can run later still. Now, beside the regular look, the scheduler keeps one timer set for the moment the next reminder is due (`scheduler/scheduler.ts`, `rearm`). It is set again after every pass and whenever a reminder is set, changed, snoozed or cancelled. When it goes off it does an ordinary pass, so nothing else about firing changed: the reminder is still marked before it is shown, and a pass after wake still catches up. The regular look stays for birthdays, scheduled tasks and the inbox, and as the fallback.
+Measured from the built app on 25 Nov 2026: the core fired 6 and 15 ms after the due time, and the card was on screen within 150 ms. Before, a ten-minute snooze came back 28 seconds late from source.
+Costs: none known. A reminder already overdue that a pass could not take is tried again a second later, never in a tight loop. Not yet seen in the installed app, where the 52 seconds were measured; the rest of that delay, beyond the 30-second look, was not explained.
+
 ### D-073 · Clicking a notification opens the screen it is about
 18 Nov 2026 · M7 · In force · since D-121 a reminder also shows the app's own card, which has the snooze button
 The snooze button on a reminder notification needs a properly signed build. Clicking the notification opens the Today screen, which has the snooze buttons.
