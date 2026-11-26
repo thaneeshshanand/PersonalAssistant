@@ -23,6 +23,7 @@ const DEFAULTS: SpeechSettings = {
   modelVoice: 'af_heart',
   voice: null,
   speechRate: 1,
+  readReminders: true,
   listenInApp: false,
   listenLanguage: 'en',
   alwaysListen: false,
@@ -38,7 +39,7 @@ const settingsListeners = new Set<() => void>();
 
 /** Takes the speech settings from a reply of the host. */
 export function takeHostSettings(next: HostSettings): void {
-  const { speakReplies, speaker: who, modelVoice, voice, speechRate, listenInApp, listenLanguage, alwaysListen, wakePhrase, listenWords } =
+  const { speakReplies, speaker: who, modelVoice, voice, speechRate, readReminders, listenInApp, listenLanguage, alwaysListen, wakePhrase, listenWords } =
     next;
   // Choosing the natural voice again gives it another try after a problem.
   if (who !== settings.speaker) speaker.clearProblem();
@@ -48,13 +49,14 @@ export function takeHostSettings(next: HostSettings): void {
     modelVoice !== settings.modelVoice ||
     voice !== settings.voice ||
     speechRate !== settings.speechRate ||
+    readReminders !== settings.readReminders ||
     listenInApp !== settings.listenInApp ||
     listenLanguage !== settings.listenLanguage ||
     alwaysListen !== settings.alwaysListen ||
     wakePhrase !== settings.wakePhrase ||
     listenWords.join('\n') !== settings.listenWords.join('\n');
   if (!changed) return;
-  settings = { speakReplies, speaker: who, modelVoice, voice, speechRate, listenInApp, listenLanguage, alwaysListen, wakePhrase, listenWords };
+  settings = { speakReplies, speaker: who, modelVoice, voice, speechRate, readReminders, listenInApp, listenLanguage, alwaysListen, wakePhrase, listenWords };
   for (const listener of settingsListeners) listener();
 }
 

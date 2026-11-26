@@ -29,6 +29,7 @@ How the Personal Assistant is put together today. This describes what exists, ch
 - **The listening window** (only once Listen in the app is switched on) is a second, hidden page that shows nothing and is the only thing ever granted the microphone. It runs the speech model on the graphics chip and hands back text through a bridge of its own (`preload/listen.ts`); the main process checks that text and passes it to the chat window as the `host.listen.heard` event (`main/listening.ts`). With always listening on (D-112) it also holds the small wake model and, in wake mode, hands back only what followed the wake phrase (`listen/wake.ts`, D-111).
 - **The voice session** (`main/voice-session.ts`, D-113) runs always listening from the main process: it switches the listening window between wake mode and every stretch, keeps the microphone off while anything is read aloud, hands a heard request to the chat to send at once marked spoken, follows the core's approval events, and answers a spoken confirmation with `approvals.resolveSpoken` (D-109) only for one of a fixed list of words. It reaches the rest of the app only through the actions it is given, so its logic is unit-tested with its own clock. Its other half is in the chat (`renderer/src/lib/useVoiceSession.ts`, D-114): sending a heard request at once, reading a spoken confirmation's title, and saying when it is reading aloud.
 - **The speaking window** (only once the natural voice is chosen and something is said) is a third, hidden page that shows nothing and is granted nothing. It runs the voice model on the graphics chip and plays the sound itself. The chat window hands reply sentences to the main process as `host.speak.say`, which passes them on, and the speaking window's bridge (`preload/speak.ts`) carries back only whether it has finished, which the main process checks and passes on as `host.speak.state` (`main/speaking.ts`). What both model windows share, the hash check and the page's session, is in `main/model-page.ts`.
+- **The reminder card** (only while a due reminder or birthday notice is unanswered) is a fourth window, a small panel on top of other apps that cannot take the keyboard (`main/reminder-card.ts`, D-121). The core's notification port reaches it beside the macOS notification. Its page (`out/card`) shows the notices as text and makes the chime; its bridge (`preload/card.ts`) carries back only which button was pressed and that a sound has ended. The sound itself is run by `main/reminder-alerts.ts` (D-122): one reminder at a time, waiting for quiet, with the voice session keeping the microphone off, read by the card's page in a Mac voice or by the speaking window in the natural voice.
 - **The core process** is started with six environment variables and no network port. Its entry point (`apps/desktop/src/core-host/entry.ts`) backs the core's ports with calls to the main process: secrets, the folder dialog, notifications, the Trash, and opening Google's sign-in page. Those port calls are a third list, which only the core can use and the window cannot reach.
 
 The core also runs with no app at all: `npm run core:smoke` starts it in plain Node and talks to it, which is what makes a cloud host possible later.
@@ -90,10 +91,13 @@ apps/desktop/src/
                   preferences.ts, appearance.ts, listen-words.ts (words the speech
                   model is told to expect), listening.ts (the listening
                   window), speaking.ts (the speaking window), model-page.ts
-                  (what both share), notifications.ts, menu.ts, tray-icon.ts,
+                  (what both share), notifications.ts, reminder-card.ts (the
+                  reminder card), reminder-alerts.ts (its chime and reading
+                  aloud), menu.ts, tray-icon.ts,
                   startup-guard.ts, self-test.ts
   core-host/      entry.ts (the core process's entry point)
-  preload/        index.ts (the bridge), listen.ts and speak.ts (the model windows' own bridges)
+  preload/        index.ts (the bridge), listen.ts and speak.ts (the model windows' own bridges),
+                  card.ts (the reminder card's)
   listen/         the listening window's page, built on its own by listen.vite.config.mts
                   into out/listen: main.ts (microphone and model), endpoint.ts (end of speech), cut.ts (the sound of each stretch),
                   read.ts (one stretch to text), prompt.ts (words the model is shown first),
@@ -101,6 +105,8 @@ apps/desktop/src/
   speak/          the speaking window's page, built on its own by speak.vite.config.mts
                   into out/speak: main.ts (model and sound), phonemes.ts (text to
                   phonemes), queue.ts (sentences in order, without gaps)
+  card/           the reminder card's page, built on its own by card.vite.config.mts
+                  into out/card: main.ts (the cards, the chime, a Mac voice)
   renderer/src/   App.tsx, sections.ts, pages/ (one per screen), components/,
                   lib/ (the typed clients and small hooks; speech.ts and
                   speakable.ts read replies aloud, useHandsFree.ts is hands-free,

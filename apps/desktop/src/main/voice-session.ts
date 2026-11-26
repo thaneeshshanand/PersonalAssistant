@@ -101,6 +101,8 @@ export class VoiceSession {
   #replyEnded = false;
   #pageSpeaking = false;
   #voiceSpeaking = false;
+  /** A due reminder is sounding: its chime, and its words if they are read (D-122). */
+  #alertSounding = false;
   #mic: 'off' | 'wake' | 'speech' = 'off';
   /** The speech model has been used since the listening window was last opened. */
   #usedSpeech = false;
@@ -207,11 +209,25 @@ export class VoiceSession {
     }
   }
 
-  /** The chat (`page`) or the natural voice (`voice`) started or stopped reading aloud. */
-  speaking(source: 'page' | 'voice', on: boolean): void {
+  /**
+   * Whether a due reminder may sound now: nothing is being read aloud and the
+   * session is not in the middle of a request, a reply or a confirmation. True
+   * whenever always listening is off or paused and nothing is speaking.
+   */
+  get quiet(): boolean {
+    if (this.#speakingNow()) return false;
+    return !this.#active() || this.#state === 'waiting';
+  }
+
+  /**
+   * The chat (`page`) or the natural voice (`voice`) started or stopped reading
+   * aloud, or a due reminder (`alert`) started or stopped sounding.
+   */
+  speaking(source: 'page' | 'voice' | 'alert', on: boolean): void {
     const before = this.#speakingNow();
     if (source === 'page') this.#pageSpeaking = on;
-    else this.#voiceSpeaking = on;
+    else if (source === 'voice') this.#voiceSpeaking = on;
+    else this.#alertSounding = on;
     const now = this.#speakingNow();
     if (now === before) return;
     if (now) {
@@ -220,6 +236,7 @@ export class VoiceSession {
         this.#speakingCap = null;
         this.#pageSpeaking = false;
         this.#voiceSpeaking = false;
+        this.#alertSounding = false;
         this.#stoppedSpeaking();
       }, SPEAKING_CAP_MS);
       this.#applyMic();
@@ -364,7 +381,7 @@ export class VoiceSession {
   }
 
   #speakingNow(): boolean {
-    return this.#pageSpeaking || this.#voiceSpeaking;
+    return this.#pageSpeaking || this.#voiceSpeaking || this.#alertSounding;
   }
 
   /** The microphone as the state wants it: off whenever anything is read aloud. */

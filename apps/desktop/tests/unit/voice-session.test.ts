@@ -310,3 +310,54 @@ describe('the voice session: pause, switching off and memory', () => {
     expect(log).toEqual([]);
   });
 });
+
+describe('the voice session: a due reminder', () => {
+  it('keeps the microphone off from the chime until a reminder has been read', () => {
+    log.length = 0;
+    session.speaking('alert', true);
+    expect(log).toEqual(['mute']);
+    session.speaking('alert', false);
+    expect(log).toEqual(['mute', 'listen:wake']);
+    expect(session.state).toBe('waiting');
+  });
+
+  it('says a reminder may sound only while it waits for the phrase and nothing is being read', () => {
+    expect(session.quiet).toBe(true);
+    session.speaking('page', true);
+    expect(session.quiet).toBe(false);
+    session.speaking('page', false);
+    session.heard({ text: '', woke: true });
+    expect(session.quiet).toBe(false);
+    clock.advance(REQUEST_WINDOW_MS);
+    expect(session.quiet).toBe(true);
+    ask();
+    expect(session.quiet).toBe(false);
+  });
+
+  it('holds a reminder back while a spoken confirmation is waiting', () => {
+    ask();
+    session.approvalRequested({ id: 'a1', spokenAnswer: true });
+    expect(session.state).toBe('confirming');
+    expect(session.quiet).toBe(false);
+    session.approvalRequested({ id: 'a2', spokenAnswer: false });
+    expect(session.quiet).toBe(false);
+  });
+
+  it('lets a reminder sound when always listening is off or paused, unless something is being read', () => {
+    session.setPaused(true);
+    expect(session.quiet).toBe(true);
+    session.disable();
+    expect(session.quiet).toBe(true);
+    session.speaking('voice', true);
+    expect(session.quiet).toBe(false);
+  });
+
+  it('never answers a confirmation because a reminder sounded', () => {
+    ask();
+    session.approvalRequested({ id: 'a1', spokenAnswer: true });
+    session.speaking('alert', true);
+    session.heard({ text: 'yes', woke: false });
+    session.speaking('alert', false);
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+  });
+});

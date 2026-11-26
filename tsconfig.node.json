@@ -16,6 +16,7 @@
     "apps/desktop/electron.vite.config.ts",
     "apps/desktop/listen.vite.config.mts",
     "apps/desktop/speak.vite.config.mts",
+    "apps/desktop/card.vite.config.mts",
     "apps/desktop/model-page.vite.mts",
     "vitest.config.ts"
   ],

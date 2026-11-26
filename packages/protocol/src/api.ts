@@ -509,6 +509,57 @@ export const SpeakPageState = z
   .object({ seq: z.number().int().min(0), ...SpeakState.shape })
   .strict();
 
+/** How many notices the reminder card shows at once; later ones wait their turn (D-121). */
+export const CARD_LIMIT = 4;
+/** How much of a due reminder is read aloud after the chime (D-122). */
+export const ALERT_SENTENCES_LIMIT = 6;
+export const ALERT_SENTENCE_LIMIT = 300;
+
+/**
+ * What the reminder card's page is given to show. The key is the host's own
+ * count, never a reminder's id, and the text is shown as text.
+ */
+export const CardView = z
+  .object({
+    cards: z
+      .array(
+        z
+          .object({
+            key: z.string().min(1).max(32),
+            title: z.string().max(120),
+            body: z.string().max(600),
+            /** A reminder can be snoozed; a birthday can only be closed. */
+            snooze: z.boolean(),
+          })
+          .strict(),
+      )
+      .max(CARD_LIMIT),
+    /** How many more are waiting behind the ones shown. */
+    more: z.number().int().min(0),
+  })
+  .strict();
+export type CardView = z.infer<typeof CardView>;
+
+/** The sound the card's page is asked to make: a chime, words in one of the Mac's voices, or one then the other. */
+export const CardSound = z
+  .object({
+    seq: z.number().int().min(0),
+    chime: z.boolean(),
+    say: z.array(z.string().min(1).max(ALERT_SENTENCE_LIMIT)).max(ALERT_SENTENCES_LIMIT),
+    voice: z.string().min(1).max(200).nullable(),
+    rate: z.number().min(0.5).max(2),
+  })
+  .strict();
+export type CardSound = z.infer<typeof CardSound>;
+
+/** All the card's page may tell the host: which button was pressed on which card, or that a sound has ended. */
+export const CardReport = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('done'), key: z.string().min(1).max(32) }).strict(),
+  z.object({ kind: z.literal('snooze'), key: z.string().min(1).max(32) }).strict(),
+  z.object({ kind: z.literal('sounded'), seq: z.number().int().min(0) }).strict(),
+]);
+export type CardReport = z.infer<typeof CardReport>;
+
 /**
  * What the voice session is doing (D-113). `approvalId` names the request
  * being confirmed aloud, or the one that needs a click; `again` is the second
@@ -630,6 +681,8 @@ export const SpeechSettings = z.object({
   voice: z.string().min(1).max(200).nullable(),
   /** 1 is the voice's ordinary pace. */
   speechRate: z.number().min(0.5).max(2),
+  /** Whether a due reminder is read aloud after its chime (D-122). On at first. */
+  readReminders: z.boolean(),
   /** Whether the app may listen through the microphone and turn speech into text on this Mac. Off at first. */
   listenInApp: z.boolean(),
   /** The language spoken to the assistant. */

@@ -10,6 +10,7 @@
     "apps/desktop/src/renderer/**/*.tsx",
     "apps/desktop/src/listen/**/*.ts",
     "apps/desktop/src/speak/**/*.ts",
+    "apps/desktop/src/card/**/*.ts",
     "packages/protocol/src/**/*.ts"
   ]
 }

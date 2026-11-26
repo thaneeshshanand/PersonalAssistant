@@ -31,6 +31,8 @@ export default defineConfig({
           listen: resolve(__dirname, 'src/preload/listen.ts'),
           // So has the speaking window.
           speak: resolve(__dirname, 'src/preload/speak.ts'),
+          // And the reminder card.
+          card: resolve(__dirname, 'src/preload/card.ts'),
         },
       },
     },

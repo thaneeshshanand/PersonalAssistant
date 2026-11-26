@@ -52,6 +52,7 @@ async function main(): Promise<void> {
       ASSISTANT_E2E_HOME: home,
       ASSISTANT_E2E_PICK_FILE: pickFile,
       ASSISTANT_E2E_NOTICES_FILE: join(userData, 'notices.jsonl'),
+      ASSISTANT_E2E_CARD_FILE: join(userData, 'card.jsonl'),
       ASSISTANT_E2E_TICK_MS: '300',
       ASSISTANT_E2E_GOOGLE_URL: google.url,
       ASSISTANT_E2E_BROWSER_FILE: browserFile,
@@ -138,6 +139,24 @@ async function main(): Promise<void> {
     await page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app' }).check();
     // And the natural voice chosen, so Settings shows its voices.
     await page.getByTestId('voice-settings').getByRole('radio', { name: 'Natural voice' }).click();
+
+    // The card a due reminder shows on top of other apps: a short one and one long enough to be cut.
+    await goTo('chat');
+    await say('remind 1s Start cooking');
+    await say('remind 1s Call the plumber about the kitchen tap before they close at five, and ask about the boiler too');
+    let card: Page | undefined;
+    for (let attempt = 0; attempt < 100 && !card; attempt++) {
+      await page.waitForTimeout(100);
+      card = app.windows().find((window) => window.url().startsWith('app://card'));
+    }
+    if (!card) throw new Error('The reminder card did not appear.');
+    await card.getByTestId('notice-card').nth(1).waitFor({ timeout: 10_000 });
+    for (const look of LOOKS) {
+      await card.emulateMedia({ colorScheme: look.colorScheme });
+      // The buttons fade from one look to the other.
+      await card.waitForTimeout(350);
+      await card.screenshot({ path: join(shots, `${prefix}-${look.name}-reminder-card.png`) });
+    }
 
     // Last, a request that stops to ask: the approval card stays on the Chat screen.
     await goTo('chat');

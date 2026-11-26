@@ -42,6 +42,7 @@ let noticesFile: string;
 /** Lines the listening window will "hear" the next time it starts. */
 let listenFile: string;
 let speakFile: string;
+let cardFile: string;
 /** The answer the native "listen always" dialog gives: yes, or anything else for no. */
 let confirmFile: string;
 // A stand-in for Google's sign-in and Calendar services, and the file in which
@@ -78,6 +79,7 @@ beforeAll(async () => {
   noticesFile = join(userData, 'notices.jsonl');
   listenFile = join(userData, 'listen.txt');
   speakFile = join(userData, 'speak.jsonl');
+  cardFile = join(userData, 'card.jsonl');
   confirmFile = join(userData, 'confirm.txt');
   browserFile = join(userData, 'browser-url.txt');
   google = await startFakeGoogle();
@@ -98,6 +100,7 @@ beforeAll(async () => {
       ASSISTANT_E2E_NOTICES_FILE: noticesFile,
       ASSISTANT_E2E_LISTEN_FILE: listenFile,
       ASSISTANT_E2E_SPEAK_FILE: speakFile,
+      ASSISTANT_E2E_CARD_FILE: cardFile,
       ASSISTANT_E2E_CONFIRM_FILE: confirmFile,
       ASSISTANT_E2E_TICK_MS: '300',
       ASSISTANT_E2E_GOOGLE_URL: google.url,
@@ -1010,7 +1013,10 @@ describe('settings', () => {
       app.evaluate(({ nativeTheme, BrowserWindow }) => ({
         source: nativeTheme.themeSource,
         dark: nativeTheme.shouldUseDarkColors,
-        behind: BrowserWindow.getAllWindows()[0]?.getBackgroundColor().toLowerCase(),
+        behind: BrowserWindow.getAllWindows()
+          .find((window) => window.webContents.getURL().startsWith('app://assistant'))
+          ?.getBackgroundColor()
+          .toLowerCase(),
       }));
     /** The colour the page paints itself. */
     const canvas = () => page.evaluate('getComputedStyle(document.body).backgroundColor') as Promise<string>;
@@ -1073,7 +1079,10 @@ describe('settings', () => {
       await window.locator('[data-testid="core-status"][data-phase="running"]').waitFor({ timeout: 30_000 });
       const inUse = await second.evaluate(({ nativeTheme, BrowserWindow }) => ({
         source: nativeTheme.themeSource,
-        behind: BrowserWindow.getAllWindows()[0]?.getBackgroundColor().toLowerCase(),
+        behind: BrowserWindow.getAllWindows()
+          .find((window) => window.webContents.getURL().startsWith('app://assistant'))
+          ?.getBackgroundColor()
+          .toLowerCase(),
       }));
       expect(inUse).toEqual({ source: 'dark', behind: '#20302b' });
 
@@ -2374,6 +2383,165 @@ describe('voice', () => {
         await showChat(true);
       }
     });
+  });
+});
+
+describe('reminder card', () => {
+  type Sounded = { chime: boolean; sentences: string[] };
+  type Reminder = { message: string; status: string };
+  const cardWindow = (): Page | undefined => app.windows().find((window) => window.url().startsWith('app://card'));
+  /** What the card was asked to sound, in order. */
+  const sounded = (): Sounded[] =>
+    existsSync(cardFile)
+      ? readFileSync(cardFile, 'utf8')
+          .split('\n')
+          .filter((line) => line !== '')
+          .map((line) => JSON.parse(line) as Sounded)
+      : [];
+  const request = (method: string, params: object = {}) =>
+    page.evaluate(([m, p]) => (globalThis as unknown as PageGlobals).assistant.request(m as string, p), [method, params] as const);
+  const reminder = async (message: string): Promise<Reminder | undefined> => {
+    const reply = (await request('reminders.list')) as { result?: { reminders: Reminder[] } };
+    return reply.result?.reminders.find((each) => each.message === message);
+  };
+  /** Answers every card left by earlier tests, so each test starts with none. */
+  const clearCards = async (): Promise<void> => {
+    await expect
+      .poll(async () => {
+        // Pressed from inside the page, which works whatever state an earlier test left it in.
+        await cardWindow()
+          ?.evaluate(`document.querySelectorAll('button').forEach((button) => button.textContent === 'Done' && button.click())`)
+          .catch(() => undefined);
+        return cardWindow();
+      })
+      .toBeUndefined();
+  };
+  /** Sets a reminder a second ahead and waits for its card. */
+  const remind = async (message: string): Promise<Page> => {
+    await goTo('Chat');
+    await send(`remind 1s ${message}`);
+    await expect.poll(() => cardWindow(), { timeout: 10_000 }).toBeDefined();
+    const card = cardWindow()!;
+    await card.getByTestId('notice-card').filter({ hasText: message }).waitFor();
+    return card;
+  };
+
+  it('shows a due reminder in a card on top of other apps, without taking the front', async () => {
+    await clearCards();
+    const card = await remind('water the plants');
+    expect(card.url()).toBe('app://card/index.html');
+    expect(await card.getByTestId('notice-card').innerText()).toContain('Reminder');
+    const state = await app.evaluate(({ BrowserWindow }) => {
+      const found = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith('app://card'));
+      return found ? { onTop: found.isAlwaysOnTop(), focused: found.isFocused(), visible: found.isVisible() } : null;
+    });
+    expect(state).toEqual({ onTop: true, focused: false, visible: true });
+  });
+
+  it('chimes and reads the reminder after the fixed word', async () => {
+    await expect.poll(() => sounded().at(-1)).toEqual({ chime: true, sentences: ['Reminder.', 'water the plants.'] });
+  });
+
+  it('gives the card no Node, no network and no permission', async () => {
+    const card = cardWindow()!;
+    const surface = (await card.evaluate(`({
+      require: typeof require,
+      process: typeof process,
+      bridge: Object.keys(window.card).sort(),
+      assistant: typeof window.assistant,
+      notifications: Notification.permission,
+    })`)) as Record<string, unknown>;
+    expect(surface).toEqual({
+      require: 'undefined',
+      process: 'undefined',
+      bridge: ['onSound', 'onView', 'report'],
+      assistant: 'undefined',
+      notifications: 'denied',
+    });
+    const reached = (await card.evaluate(`(async () => {
+      const tried = {};
+      for (const address of ['https://example.com/', 'app://assistant/index.html', 'app://speak/index.html']) {
+        tried[address] = await fetch(address).then(() => 'reached', () => 'blocked');
+      }
+      const microphone = await navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'granted', () => 'refused');
+      return { ...tried, microphone };
+    })()`)) as Record<string, string>;
+    expect(reached).toEqual({
+      'https://example.com/': 'blocked',
+      'app://assistant/index.html': 'blocked',
+      'app://speak/index.html': 'blocked',
+      microphone: 'refused',
+    });
+  });
+
+  it('shows a reminder\'s words as text, never as markup', async () => {
+    const card = await remind('<img src=x onerror=alert(1)> <b>bold</b>');
+    const item = card.getByTestId('notice-card').filter({ hasText: '<b>bold</b>' });
+    expect(await item.locator('img, b').count()).toBe(0);
+  });
+
+  it('refuses an answer for a card it is not showing, and anything that is not a known answer', async () => {
+    const card = cardWindow()!;
+    await card.evaluate(`(() => {
+      window.card.report({ kind: 'snooze', key: '9999' });
+      window.card.report({ kind: 'done', key: '9999' });
+      window.card.report({ kind: 'snooze', key: '1', id: 'x' });
+      window.card.report({ kind: 'approve', key: '1' });
+      window.card.report('snooze');
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await card.getByTestId('notice-card').count()).toBe(2);
+    expect(await reminder('water the plants')).toMatchObject({ status: 'fired' });
+  });
+
+  it('snoozes from the card, and closes once every card is answered', async () => {
+    const card = cardWindow()!;
+    await card.getByTestId('notice-card').filter({ hasText: 'water the plants' }).getByRole('button', { name: 'Snooze 10 min' }).click();
+    await expect.poll(async () => (await reminder('water the plants'))?.status).toBe('scheduled');
+    await expect.poll(() => card.getByTestId('notice-card').count()).toBe(1);
+    await card.getByRole('button', { name: 'Done' }).click();
+    await expect.poll(() => cardWindow()).toBeUndefined();
+    // Done only puts the card away: the reminder stays as it fired.
+    expect(await reminder('<img src=x onerror=alert(1)> <b>bold</b>')).toMatchObject({ status: 'fired' });
+  });
+
+  it('only chimes when reading reminders aloud is switched off', async () => {
+    expect(await request('host.settings.setSpeech', { readReminders: false })).toMatchObject({ ok: true });
+    try {
+      await remind('quiet one');
+      await expect.poll(() => sounded().at(-1)).toEqual({ chime: true, sentences: [] });
+    } finally {
+      await request('host.settings.setSpeech', { readReminders: true });
+      await clearCards();
+    }
+  });
+
+  it('reads a due reminder in the natural voice when that is the saved one', async () => {
+    expect(await request('host.settings.setSpeech', { speaker: 'model' })).toMatchObject({ ok: true });
+    try {
+      writeFileSync(speakFile, '');
+      await remind('call the dentist');
+      await expect.poll(() => sounded().at(-1)).toEqual({ chime: true, sentences: [] });
+      await expect
+        .poll(() => (existsSync(speakFile) ? readFileSync(speakFile, 'utf8') : ''))
+        .toContain(JSON.stringify(['Reminder.', 'call the dentist.']));
+      await app.evaluate(() => void process.emit('assistant-e2e:speak-finished' as never));
+    } finally {
+      await request('host.settings.setSpeech', { speaker: 'mac' });
+      await clearCards();
+      writeFileSync(speakFile, '');
+    }
+  });
+
+  // Last, because a refused navigation leaves the test driver waiting on that page.
+  it('gives the card no way to go anywhere else', async () => {
+    const card = await remind('stay here');
+    for (const address of ['https://example.com/', 'app://assistant/index.html']) {
+      await card.evaluate(`void (location.href = ${JSON.stringify(address)})`).catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(cardWindow()?.url()).toBe('app://card/index.html');
+    }
+    await clearCards();
   });
 });
 

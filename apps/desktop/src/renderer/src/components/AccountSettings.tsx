@@ -341,6 +341,21 @@ function VoiceSettings({
             switched on in System Settings, Keyboard.
           </p>
         </div>
+        <div className="row" data-testid="reminder-settings">
+          <label className="flex items-center gap-3">
+            <input
+              type="checkbox"
+              checked={settings?.readReminders ?? true}
+              disabled={settings === null}
+              onChange={(event) => change(host.call('host.settings.setSpeech', { readReminders: event.target.checked }))}
+            />
+            <span>Read reminders aloud</span>
+          </label>
+          <p className="meta mt-1">
+            A reminder that comes due shows a card on top of your other apps and plays a chime. With this on, it is
+            then read aloud in the voice chosen above. Nothing is read while the assistant is paused.
+          </p>
+        </div>
         <div className="row" data-testid="listen-settings">
           <label className="flex items-center gap-3">
             <input

@@ -942,6 +942,57 @@
   }
 }
 
+/* ---------- The reminder card: a small window of its own, on top of other apps (D-121) ---------- */
+
+.notice-page {
+  padding: 8px;
+  overflow: hidden;
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.notice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  height: 124px;
+  padding: 8px 14px;
+}
+
+.notice-title {
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--color-muted);
+}
+
+.notice-body {
+  overflow: hidden;
+  font-size: 17px;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.notice-actions {
+  display: flex;
+  margin-top: auto;
+  justify-content: flex-end;
+  gap: 8px;
+  -webkit-app-region: no-drag;
+}
+
+.notice-more {
+  height: 22px;
+  padding: 4px 6px 0;
+  text-align: right;
+}
+
 /* Lets the window be dragged by its top strip, as with a native title bar. */
 .drag-region {
   -webkit-app-region: drag;

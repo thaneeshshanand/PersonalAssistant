@@ -29,6 +29,7 @@ export function readSettings(preferencesFile: string): HostSettings {
     modelVoice: saved.modelVoice ?? 'af_heart',
     voice: saved.voice ?? null,
     speechRate: saved.speechRate ?? 1,
+    readReminders: saved.readReminders ?? true,
     listenInApp: saved.listenInApp ?? false,
     listenLanguage: saved.listenLanguage ?? 'en',
     // Never on without Listen in the app, whatever the file says.

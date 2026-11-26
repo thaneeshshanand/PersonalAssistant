@@ -22,6 +22,8 @@ import { savePreferences } from './preferences';
 import { VoiceSession } from './voice-session';
 import { installApplicationMenu } from './menu';
 import { showNotice } from './notifications';
+import { ReminderAlerts } from './reminder-alerts';
+import { createReminderCard, type ReminderCard } from './reminder-card';
 import { rendererEntryUrl } from './origin';
 import { KeychainSecretStore } from './secrets';
 import { createUiSession, lockDownWebContents, registerAppScheme } from './security';
@@ -42,6 +44,10 @@ let uiSession: Session | null = null;
 let listening: Listening | null = null;
 let speaking: Speaking | null = null;
 let voice: VoiceSession | null = null;
+let card: ReminderCard | null = null;
+let alerts: ReminderAlerts | null = null;
+/** Set while the natural voice is reading a reminder; called when it has finished. */
+let alertVoiceDone: (() => void) | null = null;
 /** What the voice session listens for, from the saved settings. */
 let voiceSettings: { phrase: string; language: HostSettings['listenLanguage']; words: string } | null = null;
 let voiceShown: VoiceState['state'] = 'off';
@@ -108,6 +114,8 @@ if (!app.requestSingleInstanceLock()) {
     voice?.disable();
     listening?.close();
     speaking?.close();
+    alerts?.stop();
+    card?.close();
     supervisor?.stop();
   });
   void app.whenReady().then(start);
@@ -167,16 +175,21 @@ function start(): void {
     secrets: new KeychainSecretStore(secretsFile),
     pickFolder,
     trashFile: (path) => shell.trashItem(path),
-    notify: (notice) =>
+    notify: (notice) => {
       showNotice(notice, {
         open: (section) => {
           showWindow();
           mainWindow?.webContents.send(EVENT_CHANNEL, 'host.navigate', { section });
         },
-        snoozeReminder: (id, minutes) => {
-          void askCore('reminders.snooze', { id, minutes }).catch(() => {});
-        },
-      }),
+        snoozeReminder,
+      });
+      // macOS may hide or refuse a notification, so what must not be missed
+      // also gets the app's own card and a chime; a reminder is read aloud (D-121, D-122).
+      if (notice.about.kind === 'reminder' || notice.about.kind === 'birthday') {
+        card?.show(notice);
+        alerts?.ring(notice.about.kind === 'reminder' ? notice.body : null);
+      }
+    },
     onEvent: (topic, payload) => {
       if (topic === 'agent.paused') {
         paused = (payload as { paused?: unknown }).paused === true;
@@ -199,6 +212,25 @@ function start(): void {
       forwardEvent(mainWindow, topic, payload);
       if (voice) followForVoice(voice, topic, payload);
     },
+  });
+  card = createReminderCard({
+    pageRoot: join(__dirname, '../card'),
+    snoozeReminder,
+    onEmpty: () => alerts?.stop(),
+  });
+  alerts = new ReminderAlerts({
+    quiet: () => voice?.quiet ?? true,
+    hush: (on) => {
+      // Listening started from the chat ends; the voice session keeps its own microphone off meanwhile.
+      if (on) listening?.stop();
+      voice?.speaking('alert', on);
+    },
+    sound: (say) => soundAlert(say, readSettings(preferencesFile)),
+    silence: () => {
+      card?.silence();
+      if (alertVoiceDone !== null) speaking?.stop();
+    },
+    mayRead: () => !paused && readSettings(preferencesFile).readReminders,
   });
   supervisor
     .current()
@@ -229,6 +261,11 @@ function start(): void {
       // The natural voice is heard by the microphone too: the session keeps it off meanwhile.
       voice?.speaking('voice', payload.speaking);
       forwardEvent(mainWindow, topic, payload);
+      if (!payload.speaking) {
+        const done = alertVoiceDone;
+        alertVoiceDone = null;
+        done?.();
+      }
     },
     pageRoot: join(__dirname, '../speak'),
     // Shipped beside the code archive; when running from source, fetched by npm run speech:model.
@@ -296,6 +333,39 @@ function start(): void {
 }
 
 let stopListening: (() => void) | null = null;
+
+function snoozeReminder(id: string, minutes: number): void {
+  void askCore('reminders.snooze', { id, minutes }).catch(() => {});
+}
+
+/**
+ * The sound of a due reminder: the chime from its card, then its words in the
+ * saved voice (D-122). The Mac's voices speak in the card's own page; the
+ * natural voice speaks in the speaking window, as for a reply.
+ */
+async function soundAlert(say: string[], settings: HostSettings): Promise<void> {
+  if (!card) return;
+  const mac = { say, voice: settings.voice, rate: settings.speechRate };
+  if (say.length === 0 || settings.speaker !== 'model' || !speaking) {
+    await card.sound({ chime: true, ...mac });
+    return;
+  }
+  await card.sound({ chime: true, say: [], voice: null, rate: 1 });
+  // Answered during the chime: nothing more is wanted.
+  if (!card.active()) return;
+  try {
+    const finished = new Promise<void>((resolve) => {
+      alertVoiceDone = resolve;
+    });
+    const state = await speaking.say(say, settings.modelVoice, settings.speechRate);
+    if (state.speaking) await finished;
+  } catch {
+    // The natural voice could not start: the Mac's voices read it instead.
+    if (card.active()) await card.sound({ chime: false, ...mac });
+  } finally {
+    alertVoiceDone = null;
+  }
+}
 
 /** The voice session, reaching the rest of the app only through these actions (D-113). */
 function createVoiceSession(): VoiceSession {
