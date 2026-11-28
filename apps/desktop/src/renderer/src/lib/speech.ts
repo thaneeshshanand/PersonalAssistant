@@ -146,6 +146,8 @@ class Speaker {
   private given: string[] = [];
   /** How many of those the host says have been read to the end (D-125). */
   private done = 0;
+  /** Sentences among them that are not a reply's: a confirmation read out. They are never read on. */
+  private asides = new Set<string>();
   /** Bumped on cancel, so replies to what was cancelled are ignored. */
   private run = 0;
   private trouble: 'model' | null = null;
@@ -166,6 +168,12 @@ class Speaker {
     this.notify();
   }
 
+  /** Says what the app itself asks, not a reply: it is read once and never read on after a stop. */
+  sayAside(sentences: string[]): void {
+    for (const sentence of batches(sentences).flat()) this.asides.add(sentence);
+    this.say(sentences);
+  }
+
   say(sentences: string[], choice: Choice = settings): void {
     if (sentences.length === 0) return;
     const wasSpeaking = this.speaking;
@@ -184,7 +192,8 @@ class Speaker {
    * (D-125). Nothing comes back from the Mac's voices.
    */
   pause(): string[] {
-    const rest = this.using === 'model' && this.modelSpeaking ? this.given.slice(Math.min(this.done, this.given.length)) : [];
+    const unread = this.using === 'model' && this.modelSpeaking ? this.given.slice(Math.min(this.done, this.given.length)) : [];
+    const rest = unread.filter((sentence) => !this.asides.has(sentence));
     this.cancel();
     return rest;
   }
@@ -199,6 +208,7 @@ class Speaker {
     this.modelSpeaking = false;
     this.given = [];
     this.done = 0;
+    this.asides.clear();
     if (wasSpeaking) this.notify();
   }
 
@@ -266,6 +276,7 @@ class Speaker {
     this.modelSpeaking = false;
     this.given = [];
     this.done = 0;
+    this.asides.clear();
     if (!this.speaking) this.notify();
   }
 

@@ -328,7 +328,8 @@ export function ChatPage({ paused }: { paused: boolean }) {
     }
     forgetStopped();
     setError(null);
-    setDraft('');
+    // Only what is being sent is taken out of the box; anything typed meanwhile stays.
+    setDraft((current) => (current.trim() === text ? '' : current));
     return core
       .call('chat.send', {
         text,

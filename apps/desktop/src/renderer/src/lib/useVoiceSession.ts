@@ -43,14 +43,14 @@ export function useVoiceSession(options: { approvals: ApprovalRequest[]; speakin
     if (read.current === key) return;
     if (state.state === 'needs-click') {
       read.current = key;
-      speaker.say([NEEDS_CLICK]);
+      speaker.sayAside([NEEDS_CLICK]);
       return;
     }
     const request = options.approvals.find((item) => item.id === state.approvalId);
     // Only a request the core marked for a spoken answer is read out.
     if (!request?.spokenAnswer) return;
     read.current = key;
-    speaker.say(state.again ? ['Please say yes or no.'] : [`${request.title}.`, 'Please confirm.']);
+    speaker.sayAside(state.again ? ['Please say yes or no.'] : [`${request.title}.`, 'Please confirm.']);
   }, [state, options.approvals]);
 
   return { state, active };

@@ -261,11 +261,14 @@ export class VoiceSession {
    */
   speaking(source: 'page' | 'voice' | 'alert', on: boolean): void {
     const before = this.#speakingNow();
+    const wasVoice = this.#voiceSpeaking;
     if (source === 'page') this.#pageSpeaking = on;
     else if (source === 'voice') this.#voiceSpeaking = on;
     else this.#alertSounding = on;
     const now = this.#speakingNow();
-    if (on) {
+    // Word that the voice is still speaking, as it finishes each sentence, starts nothing.
+    const started = on && (!before || source !== 'voice' || !wasVoice);
+    if (started) {
       // The cap counts from the latest thing to start, so one that joins a
       // stretch already under way is never cut short by the earlier one's cap.
       this.#clear('speakingCap');
@@ -370,7 +373,11 @@ export class VoiceSession {
     this.#state = 'replying';
     this.#clear('timer');
     this.#setTimer(() => {
-      if (this.#state === 'replying') this.#go('waiting');
+      if (this.#state !== 'replying') return;
+      // The turn never ended, or never began: its end is no longer waited for.
+      this.#turnLive = false;
+      this.#staleEnds = 0;
+      this.#go('waiting');
     }, REPLY_CAP_MS);
     this.#applyMic();
     this.#publish();

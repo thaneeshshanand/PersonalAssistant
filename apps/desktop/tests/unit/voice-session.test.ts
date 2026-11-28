@@ -5,6 +5,7 @@ import {
   ANSWER_WINDOW_MS,
   answerOf,
   READ_BACK_CAP_MS,
+  REPLY_CAP_MS,
   RELEASE_AFTER_MS,
   REPLY_START_GRACE_MS,
   REQUEST_WINDOW_MS,
@@ -570,6 +571,28 @@ describe('the voice session: reading a stopped reply on (D-125)', () => {
     session.heard({ text: 'continue', woke: false });
     // Nothing is read: after a moment it listens again instead of waiting for a turn that is over.
     clock.advance(REPLY_START_GRACE_MS + 1);
+    expect(last().state).toBe('follow-up');
+  });
+
+  it('recovers after a request that never became a turn', () => {
+    ask();
+    // No turn ever ends: the chat could not send it.
+    clock.advance(REPLY_CAP_MS + 1);
+    expect(last().state).toBe('waiting');
+    ask('add tea');
+    session.turnFinished();
+    clock.advance(REPLY_START_GRACE_MS + 1);
+    expect(last().state).toBe('follow-up');
+  });
+
+  it('counts the time a voice may speak from when it starts, not from each sentence it finishes', () => {
+    ask();
+    session.speaking('voice', true);
+    clock.advance(SPEAKING_CAP_MS - 1000);
+    // The voice says again that it is speaking, as it does after every sentence.
+    session.speaking('voice', true);
+    session.turnFinished();
+    clock.advance(1001);
     expect(last().state).toBe('follow-up');
   });
 
