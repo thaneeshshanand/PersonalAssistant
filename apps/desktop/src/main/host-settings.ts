@@ -120,15 +120,15 @@ export function createHostHandler(options: {
       return null;
     },
     'host.listen.start': ({ interrupt }) => {
-      const { listenInApp, listenLanguage, interruptByVoice, speaker } = read();
+      const { listenInApp, listenLanguage, interruptByVoice, speaker, wakePhrase } = read();
       if (!listenInApp) throw new RpcError('refused', 'Listen in the app is switched off in Settings, Voice.');
       if (interrupt !== true) return options.listening.start(listenLanguage);
       // Only the natural voice is taken out of what the microphone hears (D-124).
       if (!interruptByVoice || speaker !== 'model') {
         throw new RpcError('refused', 'Interrupting by voice needs the natural voice, and its setting on.');
       }
-      // Hands-free has no wake phrase: the stop words alone.
-      return options.listening.start(listenLanguage, { phrase: null, english: listenLanguage === 'en' });
+      // Hands-free needs no wake phrase to take a request, but saying it stops a reply all the same.
+      return options.listening.start(listenLanguage, { phrase: wakePhrase, english: listenLanguage === 'en' });
     },
     'host.listen.stop': () => options.listening.stop(),
     'host.speak.say': ({ sentences, rate }) => {

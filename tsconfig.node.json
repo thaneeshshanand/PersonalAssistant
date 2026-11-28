@@ -22,5 +22,6 @@
   ],
   // The wake trial is throwaway measurement for features/always-listening.md, step 1.
   // The listening trial's page runs in a window; its runner and scoring are checked.
-  "exclude": ["apps/desktop/tests/wake-trial/**", "apps/desktop/tests/listen-trial/page/**"]
+  // So does the interrupt trial's listening page.
+  "exclude": ["apps/desktop/tests/wake-trial/**", "apps/desktop/tests/listen-trial/page/**", "apps/desktop/tests/interrupt-trial/listen/**"]
 }

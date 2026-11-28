@@ -1,6 +1,6 @@
 # Interrupting the assistant by voice
 
-Status: built 25 Nov 2026 (D-124). Echo cancelling measured; the rest tested with stand-ins. Not yet tried by ear (ROADMAP, "Not yet proven").
+Status: built 25 Nov 2026 (D-124). Tried by ear on 28 Nov and found to miss about half the stop words; the reading was changed that day (short stretches are read again with the stop words shown, a clipped wake phrase counts, and the phrase stops a reply in hands-free too). Where this brief differs, D-124 is right.
 
 ## What the owner asked for
 

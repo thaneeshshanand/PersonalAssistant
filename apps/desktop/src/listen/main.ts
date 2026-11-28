@@ -1,6 +1,7 @@
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import { Cutter, type Cut, type CutOptions } from './cut';
-import { matchInterrupt, type InterruptOptions } from './interrupt';
+import type { InterruptOptions } from './interrupt';
+import { readInterrupt } from './interrupt-read';
 import { readSpeech } from './read';
 import { Warmth } from './warm';
 import { matchWake, restAfter } from './wake';
@@ -92,8 +93,8 @@ function wakeReader(wake: AutomaticSpeechRecognitionPipeline, language: string, 
 /** Interrupt mode: only a stretch that begins with a stop word or the wake phrase leaves the page. */
 function interruptReader(wake: AutomaticSpeechRecognitionPipeline, language: string, options: InterruptOptions): Reader {
   return async (audio) => {
-    const text = await readSpeech(wake, audio, { language, maxNewTokens: WAKE_TOKENS });
-    return matchInterrupt(text, options) ? { text, woke: false } : null;
+    const text = await readInterrupt(wake, audio, language, options, WAKE_TOKENS);
+    return text === null ? null : { text, woke: false };
   };
 }
 

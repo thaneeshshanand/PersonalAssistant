@@ -40,6 +40,9 @@ function distance(a: string, b: string): number {
   return row[b.length]!;
 }
 
+/** Whether a heard word is the wanted one, allowing a quarter of its letters to differ. */
+export const nearly = (heard: string, wanted: string): boolean => distance(heard, wanted) <= Math.floor(wanted.length * TOLERANCE);
+
 /** The phrase as words, and the other ways it may be heard. */
 export function spellingsOf(phrase: string): string[][] {
   const words = wordsOf(phrase);
@@ -65,9 +68,7 @@ export function matchWake(text: string, phrase: string): WakeMatch | null {
     if (target.length === 0) continue;
     const from = heard.length > 0 && FILLERS.has(heard[0]!.word) && !FILLERS.has(target[0]!) ? 1 : 0;
     if (heard.length < from + target.length) continue;
-    const matches = target.every(
-      (word, index) => distance(heard[from + index]!.word, word) <= Math.floor(word.length * TOLERANCE),
-    );
+    const matches = target.every((word, index) => nearly(heard[from + index]!.word, word));
     if (!matches) continue;
     const last = heard[from + target.length - 1]!.piece;
     return { rest: restAfter(pieces, last + 1), pieces: last + 1 };
