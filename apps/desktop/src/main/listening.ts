@@ -205,6 +205,10 @@ export function createListening(options: ListeningOptions): Listening {
       if (matchInterrupt(line, interrupting)) stopHeard();
       return;
     }
+    if (owner === 'chat') {
+      hear(line);
+      return;
+    }
     if (wakePhrase === null) {
       take({ text: line, woke: false });
       return;
@@ -461,7 +465,7 @@ export function createListening(options: ListeningOptions): Listening {
     window.webContents.send('listen:command', { kind: 'stop' });
   }
 
-  /** The chat's stand-in while it listens for stop words: lines are taken as they are written. */
+  /** The chat's stand-in while it listens: lines are taken as they are written. */
   const pollStandInForChat = (): void => {
     stopStandInPoll();
     standInPoll = setInterval(() => {
@@ -555,6 +559,8 @@ export function createListening(options: ListeningOptions): Listening {
         lines = [];
       }
       for (const line of lines) hear(line);
+      // And what is written while it listens is heard too, as a person goes on speaking.
+      pollStandInForChat();
       return current;
     }
 

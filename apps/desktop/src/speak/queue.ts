@@ -14,6 +14,8 @@ export class SentenceQueue<Item, Sound> {
     private readonly play: (sound: Sound) => Promise<void>,
     /** Called once the last sound has ended, never after a stop. */
     private readonly finished: () => void,
+    /** Called each time an item has been played to its end, or skipped; never after a stop. */
+    private readonly played: (item: Item) => void = () => undefined,
   ) {}
 
   get busy(): boolean {
@@ -35,7 +37,8 @@ export class SentenceQueue<Item, Sound> {
     this.running = true;
     let next = this.take();
     while (next !== null) {
-      const sound = await next;
+      const { item, sound: making } = next;
+      const sound = await making;
       if (generation !== this.generation) return;
       // The following sentence is made while this one plays.
       next = this.take();
@@ -43,15 +46,16 @@ export class SentenceQueue<Item, Sound> {
         await this.play(sound).catch(() => undefined);
         if (generation !== this.generation) return;
       }
+      this.played(item);
       next ??= this.take();
     }
     this.running = false;
     this.finished();
   }
 
-  private take(): Promise<Sound | null> | null {
+  private take(): { item: Item; sound: Promise<Sound | null> } | null {
     const item = this.waiting.shift();
     if (item === undefined) return null;
-    return this.make(item).catch(() => null);
+    return { item, sound: this.make(item).catch(() => null) };
   }
 }

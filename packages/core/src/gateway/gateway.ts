@@ -237,7 +237,8 @@ export class ToolGateway {
         provider: turn.engine,
         // What the check is shown may itself come from the calendar or a file.
         private: turn.state.private,
-        signal: turn.signal,
+        // Once stop has been said nothing more is sent out to be checked either.
+        signal: turn.wordsOnly ? AbortSignal.any([turn.signal, turn.wordsOnly]) : turn.signal,
       });
       if (opinion.verdict !== 'ok') {
         decision = {

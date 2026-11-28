@@ -1,5 +1,6 @@
 import type { VoiceState } from '@assistant/protocol';
 import type { Heard } from './listening';
+import { isResume } from '../listen/resume';
 
 /**
  * The voice session (D-113): what always listening does, from hearing the
@@ -70,8 +71,10 @@ export interface VoiceSessionActions {
   /** Close the listening window, letting the speech model's memory go. */
   release(): void;
   beep(): void;
-  /** Stop the reply: what is being read aloud, and the turn if it is still under way (D-124). */
+  /** Stop the reading of the reply; the chat keeps what is left of it (D-124, D-125). */
   interrupt(): void;
+  /** Read on the reply that was stopped. Nothing is sent to anyone (D-125). */
+  resume(): void;
   show(state: VoiceState): void;
   /** Select the chat section, without showing or focusing the window. */
   toChat(): void;
@@ -111,6 +114,16 @@ export class VoiceSession {
   #voiceSpeaking = false;
   /** A due reminder is sounding: its chime, and its words if they are read (D-122). */
   #alertSounding = false;
+  /** A reply was stopped by voice and can still be read on (D-125). */
+  #stopped = false;
+  /** The turn of the last request has not ended yet. */
+  #turnLive = false;
+  /**
+   * Turn ends still to come that belong to a stopped reply, not to the request
+   * now under way: a new request ends the stopped turn, and that end arrives
+   * after the session has moved on.
+   */
+  #staleEnds = 0;
   #mic: 'off' | 'wake' | 'speech' | 'interrupt' = 'off';
   /** The speech model has been used since the listening window was last opened. */
   #usedSpeech = false;
@@ -140,6 +153,9 @@ export class VoiceSession {
   disable(): void {
     if (!this.#enabled) return;
     this.#enabled = false;
+    this.#stopped = false;
+    this.#turnLive = false;
+    this.#staleEnds = 0;
     this.#clearAll();
     this.#state = 'off';
     this.#approvalId = null;
@@ -155,6 +171,10 @@ export class VoiceSession {
     this.#paused = paused;
     if (!this.#enabled) return;
     if (paused) {
+      // Pausing stops every turn; their ends are no longer waited for.
+      this.#stopped = false;
+      this.#turnLive = false;
+      this.#staleEnds = 0;
       this.#clearAll();
       this.#state = 'waiting';
       this.#approvalId = null;
@@ -186,7 +206,8 @@ export class VoiceSession {
         this.#usedSpeech = true;
         if (isNeverMind(text)) return;
         this.#actions.toChat();
-        this.#request(text);
+        if (this.#resumes(text)) this.#resume();
+        else this.#request(text);
         return;
       }
       case 'request':
@@ -197,7 +218,8 @@ export class VoiceSession {
           return;
         }
         this.#actions.toChat();
-        this.#request(text);
+        if (this.#resumes(text)) this.#resume();
+        else this.#request(text);
         return;
       }
       case 'confirming': {
@@ -266,7 +288,18 @@ export class VoiceSession {
 
   /** A turn has ended: its reply is complete, failed or was stopped. */
   turnFinished(): void {
+    if (this.#staleEnds > 0) {
+      this.#staleEnds -= 1;
+      return;
+    }
+    // A stopped reply's turn can end while the session is listening for what comes next.
+    this.#turnLive = false;
     if (!this.#active() || this.#state !== 'replying') return;
+    this.#replyOver();
+  }
+
+  /** The turn is over; what is left is the reading of its reply. */
+  #replyOver(): void {
     this.#replyEnded = true;
     if (this.#speakingNow()) return;
     // The chat may not have started reading the reply yet.
@@ -305,8 +338,28 @@ export class VoiceSession {
 
   #request(text: string): void {
     this.#usedSpeech = true;
+    // A new request is the end of the stopped reply: it is not read on after this.
+    this.#stopped = false;
+    if (this.#turnLive) this.#staleEnds += 1;
+    this.#turnLive = true;
     this.#actions.send(text);
     this.#toReplying();
+  }
+
+  /** A resume word, said while a stopped reply waits. The words exist in English only. */
+  #resumes(text: string): boolean {
+    return this.#stopped && this.#english && isResume(text);
+  }
+
+  /**
+   * "Continue" after a stop: the chat reads the rest of the same reply. No
+   * request is sent, and while it is read a stop word can stop it again.
+   */
+  #resume(): void {
+    this.#stopped = false;
+    this.#actions.resume();
+    this.#toReplying();
+    if (!this.#turnLive) this.#replyOver();
   }
 
   #toReplying(): void {
@@ -325,6 +378,7 @@ export class VoiceSession {
 
   /** You said a stop word during a reply: it ends, and what you say next is taken without the phrase. */
   #interrupted(): void {
+    this.#stopped = true;
     this.#actions.interrupt();
     this.#actions.beep();
     this.#go('follow-up');

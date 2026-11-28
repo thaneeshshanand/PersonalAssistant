@@ -35,6 +35,8 @@ interface Piece {
   text: string;
   voice: string;
   rate: number;
+  /** The last piece of its sentence: once it has played, the sentence is done. */
+  last: boolean;
 }
 
 let loading: Promise<Voice> | null = null;
@@ -115,8 +117,22 @@ async function play(samples: Sound): Promise<void> {
   if (playing === source) playing = null;
 }
 
-const queue = new SentenceQueue<Piece, Sound>(make, play, () =>
-  window.speaking.state({ seq, speaking: false, problem: null }),
+/**
+ * How many of the sentences it was given have been read to their end since it
+ * was last stopped (D-125). A count and nothing else, so that a reply stopped
+ * by voice can be read on from the sentence it was in.
+ */
+let done = 0;
+
+const queue = new SentenceQueue<Piece, Sound>(
+  make,
+  play,
+  () => window.speaking.state({ seq, speaking: false, problem: null, done }),
+  (piece) => {
+    if (!piece.last) return;
+    done += 1;
+    window.speaking.state({ seq, speaking: true, problem: null, done });
+  },
 );
 
 async function say(command: { seq: number; sentences: string[]; voice: string; rate: number }): Promise<void> {
@@ -126,14 +142,17 @@ async function say(command: { seq: number; sentences: string[]; voice: string; r
     await load();
   } catch {
     queue.stop();
-    window.speaking.state({ seq, speaking: false, problem: 'model' });
+    window.speaking.state({ seq, speaking: false, problem: 'model', done });
     return;
   }
   // Stopped or replaced while the model loaded.
   if (seq !== command.seq) return;
-  const items = command.sentences.flatMap((sentence) =>
-    pieces(sentence).map((text) => ({ text, voice: command.voice, rate: command.rate })),
-  );
+  const items = command.sentences.flatMap((sentence) => {
+    const parts = pieces(sentence);
+    // A sentence nothing can be made of still counts as one given and done with.
+    const texts = parts.length > 0 ? parts : [''];
+    return texts.map((text, index) => ({ text, voice: command.voice, rate: command.rate, last: index === texts.length - 1 }));
+  });
   queue.add(items);
 }
 
@@ -144,7 +163,8 @@ function stop(next: number): void {
   const source = playing;
   playing = null;
   source?.stop();
-  window.speaking.state({ seq, speaking: false, problem: null });
+  done = 0;
+  window.speaking.state({ seq, speaking: false, problem: null, done });
 }
 
 window.speaking.onCommand((command) => {

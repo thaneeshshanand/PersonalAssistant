@@ -39,7 +39,7 @@ Replies can be read aloud by the Mac's own voices, on this Mac and without the n
 
 With listening on, once you have sent a message, the Hands-free button beside Send reads each reply aloud and then listens; what you say is sent a few seconds after you pause, with a countdown that speaking again, typing or Escape stops. Hands-free ends when an approval is asked for, since approvals are always a click, and when you press Escape or leave the window.
 
-While the natural voice is reading a reply, with hands-free or always listening on, you can interrupt it: say stop, wait or no (or hold on, pause, enough, never mind) and it stops, then say what you want. Only those words are heard while it speaks, and anything said in the same breath after them is dropped. A reply read by a Mac voice cannot be interrupted this way. The switch is Say stop to interrupt, under Settings, Voice.
+While the natural voice is reading a reply, with hands-free or always listening on, you can interrupt it: say stop, wait or no (or hold on, pause, enough, never mind) and it stops, then say what you want. Say continue (or go on, carry on, resume, keep going) and it reads on from the sentence it stopped in, without asking the model again. Only the stop words are heard while it speaks, and anything said in the same breath after them is dropped. A reply read by a Mac voice cannot be interrupted this way. The switch is Say stop to interrupt, under Settings, Voice.
 
 If names or unusual words are heard wrongly, add them under Settings, Voice, Names and words to listen for. The speech model is told to expect them, along with the names on your birthdays list. Nothing from your calendar or files is used, and they stay on this Mac.
 

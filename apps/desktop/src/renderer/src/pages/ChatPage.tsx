@@ -12,6 +12,7 @@ import { SentenceStream } from '../lib/speakable';
 import { speaker, useSpeaking, useSpeechSettings } from '../lib/speech';
 import { COUNTDOWN_SECONDS, useHandsFree } from '../lib/useHandsFree';
 import { useListening } from '../lib/useListening';
+import { isResume } from '../../../listen/resume';
 import { useProviders } from '../lib/useProviders';
 import { useVoiceSession, voiceStatus } from '../lib/useVoiceSession';
 
@@ -27,12 +28,17 @@ interface LiveTurn {
   route: RouteInfo;
 }
 
+/** How long a new request waits for a reply stopped by voice to end before it is sent anyway. */
+const STOPPED_TURN_END_MS = 3000;
+
 export function ChatPage({ paused }: { paused: boolean }) {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [live, setLive] = useState<LiveTurn | null>(null);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [draft, setDraft] = useState('');
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [tier, setTier] = useState<'auto' | Tier>('auto');
   const [provider, setProvider] = useState('auto');
   const ready = useProviders().providers.filter((item) => item.ready);
@@ -45,7 +51,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
   conversationRef.current = conversationId;
 
   // Only the reply's own words are read aloud: never tool titles, approvals or anything else.
-  const { speakReplies, listenInApp, alwaysListen, wakePhrase, interruptByVoice, speaker: reader } = useSpeechSettings();
+  const { speakReplies, listenInApp, listenLanguage, alwaysListen, wakePhrase, interruptByVoice, speaker: reader } = useSpeechSettings();
   /** A reply can be stopped by a stop word: only the natural voice is kept out of the microphone (D-124). */
   const interruptible = interruptByVoice && reader === 'model';
   const speaking = useSpeaking();
@@ -59,10 +65,33 @@ export function ChatPage({ paused }: { paused: boolean }) {
   };
   const liveRef = useRef<LiveTurn | null>(null);
   liveRef.current = live;
+  /**
+   * A reply stopped by voice (D-125): the sentences not yet read, beginning
+   * with the one it was in, and its turn while that is still writing. What the
+   * turn still writes is added here instead of being read.
+   */
+  const stopped = useRef<{ turnId: string | null; rest: string[] } | null>(null);
+  /** The same, for what is shown: 'writing' while the stopped reply's turn is still under way. */
+  const [stoppedReply, setStoppedReply] = useState<'none' | 'writing' | 'written'>('none');
+  const forgetStopped = (): void => {
+    stopped.current = null;
+    setStoppedReply('none');
+  };
+  /** Turns waited for by a new request that had to end them first. */
+  const ended = useRef(new Map<string, () => void>());
   /** You asked for quiet: the reply in progress, if any, is not read any further. */
   const silence = (): void => {
     silenced.current = liveRef.current?.turnId ?? null;
+    forgetStopped();
     stopSpeaking();
+  };
+  /** Reads on the reply that was stopped by voice; false when there is none. */
+  const readOn = (): boolean => {
+    const kept = stopped.current;
+    if (kept === null) return false;
+    forgetStopped();
+    speaker.say(kept.rest);
+    return true;
   };
 
   // What is heard is added to the message box. Only hands-free sends it, after a countdown; it never answers an approval.
@@ -75,6 +104,8 @@ export function ChatPage({ paused }: { paused: boolean }) {
         void send({ text, spoken: true });
         return;
       }
+      // Hands-free: "continue" after a stop reads the same reply on, and is no message (D-125).
+      if (stopped.current !== null && draftRef.current.trim() === '' && isResume(text) && readOn()) return;
       setDraft((current) => (current.trim() === '' ? text : `${current.trimEnd()} ${text}`).slice(0, MESSAGE_LIMIT));
     },
     onError: setError,
@@ -82,7 +113,8 @@ export function ChatPage({ paused }: { paused: boolean }) {
   const voice = useVoiceSession({ approvals, speaking });
 
   const handsFree = useHandsFree({
-    busy: live !== null || speaking,
+    // A reply stopped by voice is not in the way: what you say next is heard while it finishes writing.
+    busy: (live !== null && stoppedReply !== 'writing') || speaking,
     held: approvals.length > 0 || paused,
     interruptible,
     draft,
@@ -112,6 +144,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
 
   useEffect(() => {
     if (!paused) return;
+    forgetStopped();
     stopSpeaking();
     handsFree.stop();
     if (listening.on) listening.stop();
@@ -151,10 +184,16 @@ export function ChatPage({ paused }: { paused: boolean }) {
     if (current !== null && event.conversationId !== current) return;
 
     const reading = speakingRef.current && silenced.current !== event.turnId;
+    /** Read aloud, or kept for later when this is the reply that was stopped by voice. */
+    const say = (sentences: string[]): void => {
+      if (stopped.current?.turnId === event.turnId) stopped.current.rest.push(...sentences);
+      else speaker.say(sentences);
+    };
     switch (event.type) {
       case 'turn_started':
         stopSpeaking();
         silenced.current = null;
+        forgetStopped();
         setConversationId(event.conversationId);
         setMessages((previous) => [...previous, event.userMessage]);
         setLive({
@@ -184,7 +223,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
         );
         return;
       case 'text_delta':
-        if (reading) speaker.say(spoken.current.push(event.text));
+        if (reading) say(spoken.current.push(event.text));
         setLive((turn) => (turn?.turnId === event.turnId ? { ...turn, text: turn.text + event.text } : turn));
         return;
       case 'tool_started':
@@ -209,20 +248,45 @@ export function ChatPage({ paused }: { paused: boolean }) {
         );
         return;
       case 'turn_finished':
-        if (reading && event.message.status === 'complete') speaker.say(spoken.current.finish());
+        if (reading && event.message.status === 'complete') say(spoken.current.finish());
         else if (event.message.status !== 'complete') stopSpeaking();
         spoken.current.reset();
+        if (stopped.current?.turnId === event.turnId) {
+          // What it wrote stays to be read on; nothing more will come.
+          stopped.current.turnId = null;
+          setStoppedReply('written');
+        }
+        ended.current.get(event.turnId)?.();
         setMessages((previous) => [...previous, event.message]);
         setLive((turn) => (turn?.turnId === event.turnId ? null : turn));
         return;
     }
   });
 
-  // A stop word was heard while the reply was under way (D-124): the same as the Stop button.
+  // A stop word was heard while the reply was under way (D-124). The reading
+  // stops, and what was left of it is kept so that "continue" can read it on
+  // (D-125). A turn still writing may finish its words and do nothing else.
   useCoreEvent('host.voice.interrupted', () => {
-    silence();
     const turn = liveRef.current;
-    if (turn) void core.call('chat.cancel', { turnId: turn.turnId }).catch(() => undefined);
+    if (turn !== null && (turn.text === '' || silenced.current === turn.turnId)) {
+      // Nothing of the reply to read on: this is the Stop button.
+      silence();
+      void core.call('chat.cancel', { turnId: turn.turnId }).catch(() => undefined);
+      return;
+    }
+    const rest = speaker.pause();
+    if (turn === null && rest.length === 0) {
+      silence();
+      return;
+    }
+    stopped.current = { turnId: turn?.turnId ?? null, rest };
+    setStoppedReply(turn ? 'writing' : 'written');
+    if (turn) void core.call('chat.settle', { turnId: turn.turnId }).catch(() => undefined);
+  });
+
+  // A resume word was heard after that (D-125): the same reply is read on. Nothing is sent.
+  useCoreEvent('host.voice.resumed', () => {
+    readOn();
   });
 
   // If the core stops in the middle of a reply, nothing more will arrive for
@@ -247,9 +311,22 @@ export function ChatPage({ paused }: { paused: boolean }) {
   }, [messages, live, approvals]);
 
   /** Sends the message box, or what the voice session heard, which is marked spoken. */
-  const send = (heard?: { text: string; spoken: true }): Promise<boolean> => {
+  const send = async (heard?: { text: string; spoken: true }): Promise<boolean> => {
     const text = (heard?.text ?? draft).trim();
-    if (!text || liveRef.current !== null) return Promise.resolve(false);
+    if (!text) return false;
+    const turn = liveRef.current;
+    if (turn !== null) {
+      // Only a reply stopped by voice gives way to a new request: its turn is ended first.
+      if (stopped.current?.turnId !== turn.turnId) return false;
+      const over = new Promise<void>((resolve) => {
+        ended.current.set(turn.turnId, resolve);
+        setTimeout(resolve, STOPPED_TURN_END_MS);
+      });
+      void core.call('chat.cancel', { turnId: turn.turnId }).catch(() => undefined);
+      await over;
+      ended.current.delete(turn.turnId);
+    }
+    forgetStopped();
     setError(null);
     setDraft('');
     return core
@@ -284,11 +361,14 @@ export function ChatPage({ paused }: { paused: boolean }) {
 
   const startNew = (): void => {
     handsFree.stop();
+    silence();
     setConversationId(null);
     setMessages([]);
     setError(null);
   };
 
+  /** A reply was stopped by voice and a resume word would read it on; the words are English. */
+  const canReadOn = stoppedReply !== 'none' && listenLanguage === 'en';
   const empty = messages.length === 0 && live === null;
   // Hands-free is offered once you have sent something in this conversation.
   const talked = live !== null || messages.some((message) => message.role === 'user');
@@ -352,7 +432,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
 
       {voice.active && (
         <p className="meta shrink-0 px-11 pb-1.5" role="status" data-testid="voice-status" data-state={voice.state.state}>
-          {voiceStatus(voice.state.state, wakePhrase, interruptible)}
+          {voiceStatus(voice.state.state, wakePhrase, interruptible, canReadOn)}
         </p>
       )}
 
@@ -371,7 +451,9 @@ export function ChatPage({ paused }: { paused: boolean }) {
               : handsFree.listening
                 ? listening.hearing
                   ? 'Hearing you.'
-                  : 'Listening. Speak, then pause.'
+                  : canReadOn
+                    ? 'Stopped. Say continue to go on, or ask something else.'
+                    : 'Listening. Speak, then pause.'
                 : interruptible && listening.on
                   ? 'Hands-free: say stop or wait to interrupt.'
                   : 'Hands-free: listening starts again after the reply.'}

@@ -498,10 +498,18 @@ export type ModelVoice = z.infer<typeof ModelVoice>;
 export const SPEAK_SENTENCES_LIMIT = 50;
 export const SPEAK_SENTENCE_LIMIT = 2000;
 
-/** Whether the speaking window is speaking, and whether its model failed. Never text. */
+/** How many sentences one stretch of reading aloud can be counted to. */
+export const SPEAK_DONE_LIMIT = 100_000;
+
+/**
+ * Whether the speaking window is speaking, whether its model failed, and how
+ * many of the sentences it was given since it began it has read to the end
+ * (D-125), so a stopped reply can be read on. Never text.
+ */
 export const SpeakState = z.object({
   speaking: z.boolean(),
   problem: z.enum(['model']).nullable(),
+  done: z.number().int().min(0).max(SPEAK_DONE_LIMIT),
 });
 export type SpeakState = z.infer<typeof SpeakState>;
 
@@ -657,10 +665,15 @@ export const events = {
   'host.voice.state': VoiceState,
   /**
    * Sent by the host: a stop word was heard while a reply was under way
-   * (D-124). The chat stops reading and stops the turn, as its Stop button
-   * does. It carries nothing of what was heard.
+   * (D-124). The chat stops reading, keeps what is left to read, and tells the
+   * turn to finish in words (D-125). It carries nothing of what was heard.
    */
   'host.voice.interrupted': z.object({}).strict(),
+  /**
+   * Sent by the host: a resume word was heard after a reply was stopped by
+   * voice (D-125). The chat reads the rest of that reply. It carries nothing.
+   */
+  'host.voice.resumed': z.object({}).strict(),
   /** Sent by the host: listening started, stopped or could not go on. */
   'host.listen.state': ListenState,
   /** Sent by the host: the natural voice started or finished speaking, or its model failed. */

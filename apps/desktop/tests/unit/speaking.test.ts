@@ -8,6 +8,7 @@ function harness(fail: (item: string) => boolean = () => false) {
   const played: string[] = [];
   let endPlaying: (() => void) | null = null;
   let finished = 0;
+  const done: string[] = [];
   const queue = new SentenceQueue<string, string>(
     async (item) => {
       made.push(item);
@@ -22,6 +23,9 @@ function harness(fail: (item: string) => boolean = () => false) {
     () => {
       finished += 1;
     },
+    (item) => {
+      done.push(item);
+    },
   );
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   const endSound = async () => {
@@ -30,7 +34,7 @@ function harness(fail: (item: string) => boolean = () => false) {
     end?.();
     await tick();
   };
-  return { queue, made, played, endSound, tick, finished: () => finished };
+  return { queue, made, played, done, endSound, tick, finished: () => finished };
 }
 
 describe('the sentence queue', () => {
@@ -75,6 +79,21 @@ describe('the sentence queue', () => {
     queue.add(['Again.']);
     await tick();
     expect(played).toEqual(['One.', 'Again.']);
+  });
+
+  it('says each sentence is done once it has been read to its end, and never one that was cut off', async () => {
+    const { queue, done, endSound, tick } = harness((item) => item === 'Broken.');
+    queue.add(['One.', 'Broken.', 'Two.', 'Three.']);
+    await tick();
+    expect(done).toEqual([]);
+    await endSound();
+    // A sentence that could not be made is done with too, so the count keeps step with what was given.
+    expect(done).toEqual(['One.', 'Broken.']);
+    await endSound();
+    expect(done).toEqual(['One.', 'Broken.', 'Two.']);
+    queue.stop();
+    await endSound();
+    expect(done).toEqual(['One.', 'Broken.', 'Two.']);
   });
 
   it('skips a sentence it cannot make', async () => {

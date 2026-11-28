@@ -370,12 +370,14 @@ async function soundAlert(say: string[], settings: HostSettings): Promise<void> 
 
 /**
  * A stop word was heard while a reply was under way (D-124). The natural
- * voice is stopped here, so that does not wait on the page; the chat stops
- * the turn, as its Stop button does. Nothing of what was heard goes with it.
+ * voice is stopped here, so that does not wait on the page. The chat is told
+ * first: it keeps what was left to read (D-125), and must note how far the
+ * voice had got before word that it is silent arrives. Nothing of what was
+ * heard goes with it.
  */
 function stopReply(): void {
-  speaking?.stop();
   forwardEvent(mainWindow, 'host.voice.interrupted', {});
+  speaking?.stop();
 }
 
 /** The voice session, reaching the rest of the app only through these actions (D-113). */
@@ -396,6 +398,8 @@ function createVoiceSession(): VoiceSession {
     release: () => listening?.close(),
     beep: () => shell.beep(),
     interrupt: stopReply,
+    // Carries nothing: the chat reads on what it kept of the reply that was stopped (D-125).
+    resume: () => forwardEvent(mainWindow, 'host.voice.resumed', {}),
     show: (state) => {
       voiceShown = state.state;
       refreshTrayMenu();

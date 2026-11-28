@@ -2032,8 +2032,8 @@ describe('voice', () => {
         return [await tryFetch('app://speak/index.html'), await tryFetch('app://speak/voice-model/config.json')];
       })()`);
       expect(outcome).toEqual(['blocked', 'blocked']);
-      // Nor can the page say a stop word was heard: that comes only from the main process.
-      for (const method of ['speak:command', 'speak:state', 'host.speak.state', 'host.voice.interrupted']) {
+      // Nor can the page say a stop word or a resume word was heard: that comes only from the main process.
+      for (const method of ['speak:command', 'speak:state', 'host.speak.state', 'host.voice.interrupted', 'host.voice.resumed']) {
         expect(await request(method, { kind: 'say' }), method).toMatchObject({ ok: false, error: { code: 'unknown_method' } });
       }
     });
@@ -2076,16 +2076,71 @@ describe('voice', () => {
       expect(await box().inputValue()).toBe('');
       expect(await users.count()).toBe(sent);
 
-      // Silent now, it listens for words as before.
-      await expect
-        .poll(() => page.getByTestId('hands-free-status').innerText(), { timeout: 5_000 })
-        .toBe('Listening. Speak, then pause.');
+      // Silent now, it listens for words as before, and says the reply can be read on (D-125).
+      const status = () => page.getByTestId('hands-free-status').innerText();
+      await expect.poll(status, { timeout: 5_000 }).toBe('Stopped. Say continue to go on, or ask something else.');
+
+      // "Continue" reads the same reply on from the sentence it was in. It is
+      // no message: nothing is sent, so nothing is looked up or answered again.
+      clearSpoken();
+      hearNext('Continue.');
+      await expect.poll(sentencesSaid).toEqual(['Added "spoken back" to your list.']);
+      await expect.poll(status, { timeout: 5_000 }).toBe('Hands-free: say stop or wait to interrupt.');
+      expect(await box().inputValue()).toBe('');
+      expect(await users.count()).toBe(sent);
+      expect(await replies().count()).toBe(before + 1);
       await page.keyboard.press('Escape');
       await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
       await page.keyboard.press('Escape');
       await box().fill('');
       await finishNatural();
       // The Mac's voices said nothing all along.
+      expect((await heard()).said).toEqual([]);
+    });
+
+    it('reads a stopped reply on from the sentence it was in, and lets a new request take its place', async () => {
+      const status = () => page.getByTestId('hands-free-status').innerText();
+      const users = page.locator('[data-testid="message"][data-role="user"]');
+      const said = (count: number) =>
+        app.evaluate((_electron, done) => void process.emit('assistant-e2e:speak-done' as never, done as never), count);
+      await chatToFront();
+      clearSpoken();
+      const before = await replies().count();
+      hearNext('tell me something');
+      await handsFree().click();
+      await expect.poll(() => replies().count(), { timeout: 15_000 }).toBe(before + 1);
+      const reply = ['This is the scripted test engine.', 'Try "add todo buy milk" or "list todos".'];
+      await expect.poll(sentencesSaid).toEqual(reply);
+      const sent = await users.count();
+
+      // The first sentence has been read to its end when the stop word comes.
+      await said(1);
+      await expect.poll(status, { timeout: 5_000 }).toBe('Hands-free: say stop or wait to interrupt.');
+      hearNext('Stop.');
+      await expect.poll(() => spoken().some((entry) => entry.stop)).toBe(true);
+      await expect.poll(status, { timeout: 5_000 }).toBe('Stopped. Say continue to go on, or ask something else.');
+      clearSpoken();
+      hearNext('Go on.');
+      await expect.poll(sentencesSaid).toEqual([reply[1]]);
+      expect(await users.count()).toBe(sent);
+
+      // Stopped a second time, something else is asked instead: that is an
+      // ordinary request, and after it "continue" has nothing left to read on.
+      await expect.poll(status, { timeout: 5_000 }).toBe('Hands-free: say stop or wait to interrupt.');
+      hearNext('Wait.');
+      await expect.poll(status, { timeout: 5_000 }).toBe('Stopped. Say continue to go on, or ask something else.');
+      clearSpoken();
+      hearNext('add todo after a stop');
+      await expect.poll(() => replies().count(), { timeout: 15_000 }).toBe(before + 2);
+      await expect.poll(sentencesSaid).toEqual(['Added "after a stop" to your list.']);
+      expect(await users.count()).toBe(sent + 1);
+      await finishNatural();
+      await expect.poll(status, { timeout: 5_000 }).toBe('Listening. Speak, then pause.');
+
+      await page.keyboard.press('Escape');
+      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
+      await page.keyboard.press('Escape');
+      await box().fill('');
       expect((await heard()).said).toEqual([]);
     });
 

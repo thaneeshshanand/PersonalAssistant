@@ -144,6 +144,8 @@ class Speaker {
   private inFlight = 0;
   /** What the natural voice was given since it started, to be read by the Mac's voices if it fails. */
   private given: string[] = [];
+  /** How many of those the host says have been read to the end (D-125). */
+  private done = 0;
   /** Bumped on cancel, so replies to what was cancelled are ignored. */
   private run = 0;
   private trouble: 'model' | null = null;
@@ -176,6 +178,17 @@ class Speaker {
     if (!wasSpeaking) this.notify();
   }
 
+  /**
+   * Stops at once and gives back what the natural voice had not finished
+   * reading, beginning with the sentence it was in, so it can be read on
+   * (D-125). Nothing comes back from the Mac's voices.
+   */
+  pause(): string[] {
+    const rest = this.using === 'model' && this.modelSpeaking ? this.given.slice(Math.min(this.done, this.given.length)) : [];
+    this.cancel();
+    return rest;
+  }
+
   /** Stops at once and forgets whatever was waiting to be said. */
   cancel(): void {
     const wasSpeaking = this.speaking;
@@ -185,6 +198,7 @@ class Speaker {
     this.run += 1;
     this.modelSpeaking = false;
     this.given = [];
+    this.done = 0;
     if (wasSpeaking) this.notify();
   }
 
@@ -216,8 +230,10 @@ class Speaker {
     this.watch();
     const run = this.run;
     this.modelSpeaking = true;
-    this.given.push(...sentences);
-    for (const group of batches(sentences)) {
+    const groups = batches(sentences);
+    // Kept in the sizes the host takes, so its count of sentences is a count of these.
+    this.given.push(...groups.flat());
+    for (const group of groups) {
       this.inFlight += 1;
       host.call('host.speak.say', { sentences: group, rate: choice.speechRate }).then(
         (state) => {
@@ -238,6 +254,7 @@ class Speaker {
     if (this.watching) return;
     this.watching = true;
     onCoreEvent('host.speak.state', (state) => {
+      if (this.modelSpeaking && state.speaking) this.done = state.done;
       if (!this.modelSpeaking || this.inFlight > 0) return;
       if (state.problem === 'model') this.fallBack(true);
       else if (!state.speaking) this.finishModel();
@@ -248,13 +265,16 @@ class Speaker {
     if (!this.modelSpeaking) return;
     this.modelSpeaking = false;
     this.given = [];
+    this.done = 0;
     if (!this.speaking) this.notify();
   }
 
   /** The natural voice could not speak: what it was given is read by the Mac's voices instead. */
   private fallBack(modelProblem: boolean): void {
-    const unread = this.given;
+    // What had been read before it failed is not read again.
+    const unread = this.given.slice(Math.min(this.done, this.given.length));
     this.given = [];
+    this.done = 0;
     // Whatever the speaking window still has is dropped, so the two voices never overlap.
     if (this.modelSpeaking) void host.call('host.speak.stop', {}).catch(() => undefined);
     this.modelSpeaking = false;

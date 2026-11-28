@@ -29,6 +29,8 @@ const MODEL_PREFIX = '/voice-model/';
 const IDLE_CLOSE_MS = 10 * 60_000;
 /** A test switch: when the stand-in is in use, this tells it that everything has been said. */
 export const STAND_IN_FINISHED = 'assistant-e2e:speak-finished';
+/** A test says how many sentences the stand-in has read so far. */
+export const STAND_IN_DONE = 'assistant-e2e:speak-done';
 
 export interface Speaking {
   say(sentences: string[], voice: ModelVoice, rate: number): Promise<SpeakState>;
@@ -45,7 +47,7 @@ export interface SpeakingOptions {
   manifest: ModelManifest;
 }
 
-const SILENT: SpeakState = { speaking: false, problem: null };
+const SILENT: SpeakState = { speaking: false, problem: null, done: 0 };
 
 export function createSpeaking(options: SpeakingOptions): Speaking {
   // Tests cannot hear, so a build run from source can be given a file to note
@@ -63,9 +65,16 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
   /** Bumped by stop and close, so a "say" still waiting for the window knows it was stopped. */
   let stops = 0;
   let idle: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * The page counts the sentences it has finished since it was last stopped.
+   * `pageDone` is its latest count and `base` what it was when this stretch of
+   * speaking began, so the chat is told how far this stretch has got (D-125).
+   */
+  let pageDone = 0;
+  let base = 0;
 
   const report = (next: SpeakState): void => {
-    if (next.speaking === current.speaking && next.problem === current.problem) return;
+    if (next.speaking === current.speaking && next.problem === current.problem && next.done === current.done) return;
     current = next;
     options.toChat('host.speak.state', next);
   };
@@ -83,9 +92,13 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
     // Exactly the known fields, nothing extra.
     const parsed = SpeakPageState.safeParse(state);
     if (!parsed.success || parsed.data.seq !== seq) return;
-    // Speaking is taken from "say", here; the page can only say it has finished.
-    if (parsed.data.speaking) return;
-    report({ speaking: false, problem: parsed.data.problem });
+    pageDone = Math.max(pageDone, parsed.data.done);
+    // Speaking is taken from "say", here; the page can only say how far it has got, and that it has finished.
+    if (parsed.data.speaking) {
+      if (current.speaking) report({ ...current, done: Math.max(0, pageDone - base) });
+      return;
+    }
+    report({ speaking: false, problem: parsed.data.problem, done: 0 });
     scheduleIdleClose();
   };
   ipcMain.on('speak:state', onState);
@@ -94,6 +107,9 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
     process.on(STAND_IN_FINISHED as never, () => {
       report(SILENT);
       scheduleIdleClose();
+    });
+    process.on(STAND_IN_DONE as never, (count: unknown) => {
+      if (current.speaking && typeof count === 'number') report({ ...current, done: count });
     });
   }
 
@@ -154,7 +170,7 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
     created.webContents.on('will-navigate', (event) => event.preventDefault());
     created.webContents.on('will-redirect', (event) => event.preventDefault());
     created.webContents.on('render-process-gone', () => {
-      if (window === created) dropWindow({ speaking: false, problem: 'model' });
+      if (window === created) dropWindow({ speaking: false, problem: 'model', done: 0 });
     });
     created.on('closed', () => {
       if (window === created) dropWindow(SILENT);
@@ -170,6 +186,9 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
   function dropWindow(after: SpeakState): void {
     window = null;
     loaded = null;
+    // A new page counts from nothing.
+    pageDone = 0;
+    base = 0;
     report(after);
   }
 
@@ -184,10 +203,11 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
     seq += 1;
     const mine = seq;
     const stopsBefore = stops;
-    report({ speaking: true, problem: null });
+    if (!current.speaking) base = pageDone;
+    report({ speaking: true, problem: null, done: current.speaking ? current.done : 0 });
 
     if (standInFile === undefined && !(await checkModel())) {
-      if (stops === stopsBefore) report({ speaking: false, problem: 'model' });
+      if (stops === stopsBefore) report({ speaking: false, problem: 'model', done: 0 });
       throw new RpcError(
         'unavailable',
         app.isPackaged
@@ -198,7 +218,7 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
     try {
       await openWindow();
     } catch (error) {
-      if (stops === stopsBefore) report({ speaking: false, problem: 'model' });
+      if (stops === stopsBefore) report({ speaking: false, problem: 'model', done: 0 });
       throw error;
     }
     // Stopped while the window opened: nothing is said. Several sentences
@@ -217,6 +237,9 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
     seq += 1;
     stops += 1;
     if (current.speaking) note({ stop: true });
+    // The page counts from nothing again once it is told to stop.
+    pageDone = 0;
+    base = 0;
     report(SILENT);
     if (window && !window.isDestroyed()) {
       window.webContents.send('speak:command', { kind: 'stop', seq });

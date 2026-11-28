@@ -1,5 +1,6 @@
 import type { VoiceState } from '@assistant/protocol';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { isResume, RESUME_WORDS } from '../../src/listen/resume';
 import {
   ANSWER_WINDOW_MS,
   answerOf,
@@ -54,6 +55,7 @@ beforeEach(() => {
       release: () => log.push('release'),
       beep: () => log.push('beep'),
       interrupt: () => log.push('interrupt'),
+      resume: () => log.push('resume'),
       show: (state) => states.push(state),
       toChat: () => log.push('chat'),
       send: (text) => log.push(`send:${text}`),
@@ -456,5 +458,142 @@ describe('the voice session: interrupting a reply (D-124)', () => {
     expect(log.at(-1)).toBe('mute');
     stopWord();
     expect(log).not.toContain('interrupt');
+  });
+});
+
+describe('the voice session: reading a stopped reply on (D-125)', () => {
+  const stopWord = (): void => session.heard({ text: '', woke: false, stop: true });
+  /** A reply is being read by the natural voice and is stopped by a stop word. */
+  const stopAReply = (): void => {
+    ask();
+    session.speaking('voice', true);
+    stopWord();
+    session.speaking('voice', false);
+  };
+  beforeEach(() => {
+    session.enable({ english: true, interruptible: true });
+  });
+
+  it('reads on at each fixed word, sends nothing, and hears stop words again', () => {
+    for (const word of RESUME_WORDS) {
+      log.length = 0;
+      stopAReply();
+      session.heard({ text: `${word[0]!.toUpperCase()}${word.slice(1)}.`, woke: false });
+      expect(log.filter((entry) => entry.startsWith('send:')), word).toEqual(['send:add buy milk']);
+      expect(log.slice(-2), word).toEqual(['resume', 'listen:interrupt']);
+      expect(last().state).toBe('replying');
+      // And it can be stopped a second time.
+      session.speaking('voice', true);
+      stopWord();
+      expect(log.slice(-3)).toEqual(['interrupt', 'beep', 'mute']);
+      session.speaking('voice', false);
+      session.turnFinished();
+      clock.advance(REQUEST_WINDOW_MS + 1);
+    }
+  });
+
+  it('takes a resume word as an ordinary request when no reply was stopped', () => {
+    ask();
+    session.turnFinished();
+    clock.advance(REPLY_START_GRACE_MS + 1);
+    expect(last().state).toBe('follow-up');
+    session.heard({ text: 'Continue.', woke: false });
+    expect(log).not.toContain('resume');
+    expect(log.at(-2)).toBe('send:Continue.');
+  });
+
+  it('takes anything else after a stop as a new request, and the stopped reply is then gone', () => {
+    stopAReply();
+    session.heard({ text: 'What about Friday?', woke: false });
+    expect(log).toContain('send:What about Friday?');
+    session.turnFinished();
+    session.turnFinished();
+    clock.advance(REPLY_START_GRACE_MS + 1);
+    session.heard({ text: 'continue', woke: false });
+    expect(log).not.toContain('resume');
+    expect(log).toContain('send:continue');
+  });
+
+  it('does not take the end of the stopped turn for the end of the new request', () => {
+    stopAReply();
+    session.heard({ text: 'What about Friday?', woke: false });
+    // The stopped turn is ended to make way; the new one is still under way.
+    session.turnFinished();
+    clock.advance(REPLY_START_GRACE_MS + 1);
+    expect(last().state).toBe('replying');
+    session.turnFinished();
+    clock.advance(REPLY_START_GRACE_MS + 1);
+    expect(last().state).toBe('follow-up');
+  });
+
+  it('reads on after the phrase too, once the wait for what comes next has passed', () => {
+    stopAReply();
+    clock.advance(REQUEST_WINDOW_MS + 1);
+    expect(last().state).toBe('waiting');
+    // Without the phrase nothing is heard at all.
+    session.heard({ text: 'continue', woke: false });
+    expect(log).not.toContain('resume');
+    session.heard({ text: 'continue', woke: true });
+    expect(log).toContain('resume');
+    expect(last().state).toBe('replying');
+  });
+
+  it('goes back to listening once a reply that had already ended has been read on', () => {
+    ask();
+    session.speaking('voice', true);
+    session.turnFinished();
+    stopWord();
+    session.speaking('voice', false);
+    session.heard({ text: 'go on', woke: false });
+    expect(last().state).toBe('replying');
+    session.speaking('voice', true);
+    session.speaking('voice', false);
+    expect(last().state).toBe('follow-up');
+    expect(log.at(-1)).toBe('listen:speech');
+  });
+
+  it('waits for the turn when a reply still being written is read on', () => {
+    stopAReply();
+    session.heard({ text: 'go on', woke: false });
+    session.speaking('voice', true);
+    session.speaking('voice', false);
+    // The turn has not ended: more of the reply may come.
+    expect(last().state).toBe('replying');
+    session.turnFinished();
+    clock.advance(REPLY_START_GRACE_MS + 1);
+    expect(last().state).toBe('follow-up');
+  });
+
+  it('knows the turn ended while it was listening after the stop', () => {
+    stopAReply();
+    session.turnFinished();
+    session.heard({ text: 'continue', woke: false });
+    // Nothing is read: after a moment it listens again instead of waiting for a turn that is over.
+    clock.advance(REPLY_START_GRACE_MS + 1);
+    expect(last().state).toBe('follow-up');
+  });
+
+  it('forgets the stopped reply when paused, and has no resume words in another language', () => {
+    stopAReply();
+    session.setPaused(true);
+    session.setPaused(false);
+    session.heard({ text: 'continue', woke: true });
+    expect(log).not.toContain('resume');
+
+    session.disable();
+    session.enable({ english: false, interruptible: true });
+    log.length = 0;
+    stopAReply();
+    session.heard({ text: 'continue', woke: false });
+    expect(log).not.toContain('resume');
+    expect(log).toContain('send:continue');
+  });
+
+  it('has no resume word that could answer a confirmation, and matches only the whole of what was said', () => {
+    for (const word of RESUME_WORDS) expect(answerOf(word), word).toBeNull();
+    for (const said of ['Continue.', 'GO ON', ' keep going! ']) expect(isResume(said), said).toBe(true);
+    for (const said of ['continue with the list', 'go on then', 'yes', 'okay', 'go ahead', '']) {
+      expect(isResume(said), said).toBe(false);
+    }
   });
 });

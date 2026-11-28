@@ -12,6 +12,7 @@ import {
   MODEL_VOICES,
   RpcError,
   RpcPeer,
+  SPEAK_DONE_LIMIT,
   SPEAK_SENTENCE_LIMIT,
   SPEAK_SENTENCES_LIMIT,
   SpeakPageState,
@@ -168,15 +169,31 @@ describe('the natural voice on the wire', () => {
     expect(hostApi['host.speak.stop'].params.safeParse({ now: true }).success).toBe(false);
   });
 
-  it('says only whether it is speaking and whether the model failed, never text', () => {
-    expect(state.safeParse({ speaking: true, problem: null }).success).toBe(true);
-    expect(state.safeParse({ speaking: false, problem: 'model' }).success).toBe(true);
-    expect(state.safeParse({ speaking: false, problem: null, text: 'Hello' }).success).toBe(false);
-    expect(state.safeParse({ speaking: 'yes', problem: null }).success).toBe(false);
-    expect(state.safeParse({ speaking: false, problem: 'microphone' }).success).toBe(false);
-    expect(SpeakPageState.safeParse({ seq: 3, speaking: false, problem: null }).success).toBe(true);
-    expect(SpeakPageState.safeParse({ seq: -1, speaking: false, problem: null }).success).toBe(false);
-    expect(SpeakPageState.safeParse({ seq: 3, speaking: false, problem: null, sound: [] }).success).toBe(false);
+  it('says only whether it is speaking, whether the model failed and how many sentences are done, never text', () => {
+    expect(state.safeParse({ speaking: true, problem: null, done: 0 }).success).toBe(true);
+    expect(state.safeParse({ speaking: true, problem: null, done: 4 }).success).toBe(true);
+    expect(state.safeParse({ speaking: false, problem: 'model', done: 0 }).success).toBe(true);
+    expect(state.safeParse({ speaking: false, problem: null, done: 0, text: 'Hello' }).success).toBe(false);
+    expect(state.safeParse({ speaking: 'yes', problem: null, done: 0 }).success).toBe(false);
+    expect(state.safeParse({ speaking: false, problem: 'microphone', done: 0 }).success).toBe(false);
+    // The count is a whole number and nothing else: no sentence, and no place to hide one.
+    for (const done of ['Hello', -1, 1.5, SPEAK_DONE_LIMIT + 1, ['Hello'], null, undefined]) {
+      expect(state.safeParse({ speaking: true, problem: null, done }).success, String(done)).toBe(false);
+    }
+    expect(SpeakPageState.safeParse({ seq: 3, speaking: false, problem: null, done: 2 }).success).toBe(true);
+    expect(SpeakPageState.safeParse({ seq: -1, speaking: false, problem: null, done: 0 }).success).toBe(false);
+    expect(SpeakPageState.safeParse({ seq: 3, speaking: false, problem: null, done: 0, sound: [] }).success).toBe(false);
+  });
+
+  it('gives the chat nothing with a stop or a resume heard by voice, and takes only a turn to settle', () => {
+    for (const topic of ['host.voice.interrupted', 'host.voice.resumed'] as const) {
+      expect(events[topic].safeParse({}).success).toBe(true);
+      expect(events[topic].safeParse({ text: 'continue' }).success).toBe(false);
+    }
+    const settle = api['chat.settle'].params;
+    expect(settle.safeParse({ turnId: 'a-turn' }).success).toBe(true);
+    expect(settle.safeParse({ turnId: 'a-turn', undo: true }).success).toBe(false);
+    expect(settle.safeParse({}).success).toBe(false);
   });
 
   it('offers only the voices that came with the app, and the Mac voices first', () => {

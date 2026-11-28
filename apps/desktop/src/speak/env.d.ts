@@ -7,7 +7,7 @@ interface SpeakingBridge {
         | { kind: 'stop'; seq: number },
     ) => void,
   ): void;
-  state(state: { seq: number; speaking: boolean; problem: 'model' | null }): void;
+  state(state: { seq: number; speaking: boolean; problem: 'model' | null; done: number }): void;
 }
 
 interface Window {

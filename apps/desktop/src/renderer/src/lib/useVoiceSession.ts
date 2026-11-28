@@ -57,10 +57,12 @@ export function useVoiceSession(options: { approvals: ApprovalRequest[]; speakin
 }
 
 /** What the status line says the session is doing. */
-export function voiceStatus(state: VoiceState['state'], phrase: string, interruptible = false): string {
+export function voiceStatus(state: VoiceState['state'], phrase: string, interruptible = false, stopped = false): string {
   switch (state) {
     case 'waiting':
-      return `Always listening. Say "${phrase}" and what you want.`;
+      return stopped
+        ? `Stopped. Say "${phrase}, continue" to go on, or "${phrase}" and what you want.`
+        : `Always listening. Say "${phrase}" and what you want.`;
     case 'request':
       return 'Listening. Go ahead.';
     case 'replying':
@@ -68,7 +70,9 @@ export function voiceStatus(state: VoiceState['state'], phrase: string, interrup
         ? 'Answering. Say stop or wait to interrupt.'
         : 'Answering. The microphone is off while I speak.';
     case 'follow-up':
-      return 'Listening for anything else, without the name.';
+      return stopped
+        ? 'Stopped. Say continue to go on, or ask something else.'
+        : 'Listening for anything else, without the name.';
     case 'confirming':
       return 'Say yes or no, or answer below.';
     case 'needs-click':
