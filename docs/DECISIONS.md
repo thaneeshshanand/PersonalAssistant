@@ -695,6 +695,18 @@ Also in this change: the listening module and its page now count starts and stop
 Turned down: stopping on any speech (any voice in the room, or leaked echo, would cut every reply, and the words would have to become a request); keeping what follows the stop word as the request (a reply that says "Wait. Add milk" and leaks past the canceller would then be a request from the app to itself); matching only in the page (a page would then decide, D-113); echo cancelling for requests too (it would change the sound the speech model was measured on, D-103).
 Costs: shown the stop words, the model will now and then write one for a short sound that was not one, so a reply can stop that nobody stopped; that is why only short stretches are read that way. The microphone is open during a reply, in hands-free too, though only stop words leave the page. Anyone's "stop" stops the reply. What you say after the stop word in the same breath is lost. A stop is acted on after you finish the word and the model has read it, not at your first sound. Switching between ways of listening reopens the microphone, so a Bluetooth headset can lose the first moment after the beep (see the known limits).
 
+### D-125 · "Continue" reads a stopped reply on; a stopped turn may only finish its words
+28 Nov 2026 · In force · Replaces "a stop does what the Stop button does" in D-124, for a stop by voice
+You found that after stopping a reply by voice, saying "continue" was sent as a new message, and the model looked everything up again and answered from the start: it is replayed only the words of earlier messages, never what the tools returned. You chose that "continue" reads the same reply on with no model involved, and that a reply still being written when you say stop finishes writing in silence but takes no further action.
+What, in the core: a new client request, `chat.settle`, beside `chat.cancel`. It is never a tool, and it can only take powers away.
+- A settled turn goes on writing. From that moment the gateway refuses every tool it asks for, before anything is looked at, and logs each as rejected with "The user said stop." The model is told to finish in words.
+- A request waiting for approval when the turn is settled ends as cancelled, exactly as when the turn is stopped. A call that was being checked when stop was said is refused before it runs.
+- A settled turn is not handed to another model (no escalation, hand-over or fail-over), since that would start the answer again.
+- It cannot be undone for that turn. A turn that is not running is left alone.
+Why not let the stopped turn carry on as it was: "stop" said aloud can mean "stop reading" or "stop what you are doing", and the app cannot tell which. Finishing the words costs nothing and loses nothing; a change made after you said stop could not be taken back.
+Turned down: keeping what the tools returned so the model could continue (slower, a model call, and it may still repeat itself); cancelling as before and reading on only what had been written (a reply cut off part-way would stay cut off).
+Costs: a turn stopped while it was still looking things up will say it was stopped rather than answer. The Stop button and Escape still end the reply outright.
+
 ## The look
 
 

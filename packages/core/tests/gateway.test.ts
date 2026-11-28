@@ -200,6 +200,34 @@ describe('gateway: policy enforcement', () => {
     expect(executed).toEqual([]);
   });
 
+  it('refuses every tool once the turn has been told to finish in words, and records it', async () => {
+    const stop = new AbortController();
+    const context = turn({ wordsOnly: stop.signal });
+    expect((await gateway.execute('note_write', { text: 'before' }, context)).ok).toBe(true);
+    stop.abort();
+    const write = await gateway.execute('note_write', { text: 'after' }, context);
+    const read = await gateway.execute('inbox_read', {}, context);
+    expect(write).toMatchObject({ ok: false });
+    expect(write.content).toContain('said stop');
+    expect(read.ok).toBe(false);
+    expect(executed).toEqual(['before']);
+    expect(context.state.tainted).toBe(false);
+    expect(kinds().slice(-2)).toEqual(['tool.rejected', 'tool.rejected']);
+  });
+
+  it('ends a waiting approval as cancelled when the turn is told to finish in words', async () => {
+    acl.setState('todos.write', 'ask');
+    const stop = new AbortController();
+    const pending = gateway.execute('note_write', { text: 'hello' }, turn({ wordsOnly: stop.signal }));
+    await expect.poll(() => requests.length).toBe(1);
+    stop.abort();
+    const result = await pending;
+    expect(result.ok).toBe(false);
+    expect(result.content).toContain('cancelled');
+    expect(approvals.resolve(requests[0]!.id, 'approve')).toBe(false);
+    expect(executed).toEqual([]);
+  });
+
   it('re-checks permissions after approval, in case they changed while waiting', async () => {
     acl.setState('todos.write', 'ask');
     const pending = gateway.execute('note_write', { text: 'hello' }, turn());

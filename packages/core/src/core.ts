@@ -438,6 +438,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       chat.cancel(turnId);
       return null;
     },
+    'chat.settle': ({ turnId }) => {
+      chat.settle(turnId);
+      return null;
+    },
     'chat.history': ({ conversationId }) => ({ messages: chat.history(conversationId) }),
     'chat.conversations': () => ({ conversations: chat.conversations() }),
 

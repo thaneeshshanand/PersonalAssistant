@@ -81,6 +81,8 @@ export interface UsageRow {
 export class ChatService {
   readonly #deps: ChatDeps;
   readonly #running = new Map<string, AbortController>();
+  /** For each running turn, what says it may only finish its words (D-125). */
+  readonly #settled = new Map<string, AbortController>();
   readonly #busyConversations = new Set<string>();
 
   constructor(deps: ChatDeps) {
@@ -170,6 +172,15 @@ export class ChatService {
     this.#running.get(turnId)?.abort();
   }
 
+  /**
+   * The user said stop while the reply was being read aloud (D-125). The turn
+   * may finish writing, so the reply can be read on later, and from now on
+   * every tool it asks for is refused. It cannot be undone for that turn.
+   */
+  settle(turnId: string): void {
+    this.#settled.get(turnId)?.abort();
+  }
+
   /** Stops every running turn. Used when the assistant is paused. */
   cancelAll(): void {
     for (const controller of this.#running.values()) controller.abort();
@@ -234,6 +245,8 @@ export class ChatService {
     const { conversationId, turnId, params } = turn;
     const controller = new AbortController();
     this.#running.set(turnId, controller);
+    const settled = new AbortController();
+    this.#settled.set(turnId, settled);
 
     const toolCalls: ToolCallRecord[] = [];
     let text = '';
@@ -307,6 +320,7 @@ export class ChatService {
             effort: current.effort,
             privateContent: candidate.privateContent,
             signal,
+            wordsOnly: settled.signal,
             state,
             onToolStarted: (event) => emit({ type: 'tool_started', conversationId, turnId, ...event }),
             onToolFinished: (call) => {
@@ -320,6 +334,8 @@ export class ChatService {
            * allowed while nothing has been changed yet; otherwise changes would repeat.
            */
           const tryEscalate = (reason: string): boolean => {
+            // Told to finish in words, the answer is not started again by another model.
+            if (settled.signal.aborted) return false;
             if (!mayEscalate || state.writes > 0 || pending.next !== null) return false;
             const next = router.escalate(candidate, current.info.tier, reason);
             if (!next) return false;
@@ -327,7 +343,7 @@ export class ChatService {
             return true;
           };
           const tryHandover = (): boolean => {
-            if (state.writes > 0 || pending.next !== null) return false;
+            if (settled.signal.aborted || state.writes > 0 || pending.next !== null) return false;
             const position = allowedAfter();
             const other = candidates[position];
             if (other === undefined) return false;
@@ -420,7 +436,8 @@ export class ChatService {
           if (failure !== null && pending.next === null && !controller.signal.aborted) {
             // A provider that fails before saying or doing anything can be
             // replaced by the next in line without the user losing anything.
-            const untouched = text === '' && toolCalls.length === callsBefore && state.writes === writesBefore;
+            const untouched =
+              !settled.signal.aborted && text === '' && toolCalls.length === callsBefore && state.writes === writesBefore;
             const position = untouched
               ? candidates.findIndex((other, at) => at > index && (!state.private || other.privateContent))
               : -1;
@@ -496,6 +513,7 @@ export class ChatService {
       this.#deps.onInternalError(error, 'Could not store the reply');
     } finally {
       this.#running.delete(turnId);
+      this.#settled.delete(turnId);
       this.#busyConversations.delete(conversationId);
     }
     emit({ type: 'turn_finished', conversationId, turnId, message: toMessage(row) });

@@ -12,6 +12,10 @@ import { ToolError, type AnyTool, type ToolAssessment, type ToolDescription } fr
 
 const MAX_LOGGED_INPUT_CHARS = 4000;
 
+const STOPPED_REASON = 'The user said stop.';
+const STOPPED_REPLY =
+  'Not done. The user said stop. Take no further action and do not ask for any tool again; finish what you were saying in words.';
+
 /** Everything the gateway needs to know about the turn a call belongs to. */
 export interface TurnContext {
   conversationId: string;
@@ -32,6 +36,11 @@ export interface TurnContext {
   /** Whether that provider may be sent calendar and file content. */
   privateContent: boolean;
   signal: AbortSignal;
+  /**
+   * Aborted once the user has said stop while the reply was read aloud
+   * (D-125): the turn may finish its words and take no further action.
+   */
+  wordsOnly?: AbortSignal;
   /**
    * Mutable facts about the turn so far; the gateway is the only writer.
    * `private` is set once calendar or file content has been asked for.
@@ -111,6 +120,17 @@ export class ToolGateway {
     const callId = randomUUID();
     const ref = { callId, conversationId: turn.conversationId, turnId: turn.turnId };
     const context = { engine: turn.engine, model: turn.model, effort: turn.effort };
+
+    // The user said stop: nothing more is done for this turn, whatever is asked (D-125).
+    if (turn.wordsOnly?.aborted) {
+      audit.append({
+        kind: 'tool.rejected',
+        actor: 'agent',
+        ...ref,
+        data: { tool: clip(name, 100), reason: STOPPED_REASON, ...context },
+      });
+      return { ok: false, content: STOPPED_REPLY };
+    }
 
     const tool = this.#tools.get(name);
     if (!tool) {
@@ -325,7 +345,8 @@ export class ToolGateway {
           secondOpinion: opinion,
           spokenAnswer: decision.spokenAnswer,
         },
-        turn.signal,
+        // Saying stop while a request waits ends it as cancelled, like stopping the turn.
+        turn.wordsOnly ? AbortSignal.any([turn.signal, turn.wordsOnly]) : turn.signal,
       );
       const { outcome } = answer;
       audit.append({
@@ -370,6 +391,9 @@ export class ToolGateway {
         if (decision.decision === 'deny') return refuse(decision.risk, decision.reasons.join(' '));
       }
     }
+
+    // Stop may have been said while this call was being checked.
+    if (turn.wordsOnly?.aborted) return refuse(decision.risk, STOPPED_REASON);
 
     try {
       const output: unknown = await tool.execute(input, { tainted: turn.state.tainted });

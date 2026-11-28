@@ -285,6 +285,55 @@ describe('agent: pause', () => {
   });
 });
 
+describe('agent: a reply stopped by voice (D-125)', () => {
+  it('lets a settled turn finish its words and blocks every tool it still asks for', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const h = await start(async (turn) => {
+      await turn.callTool('todo_add', { title: 'Before stop' });
+      turn.say('First part. ');
+      await gate;
+      const late = await turn.callTool('todo_add', { title: 'After stop' });
+      turn.say(late.ok ? 'Added.' : 'Second part.');
+    });
+
+    const { turnId } = await h.client.call('chat.send', { text: 'go' });
+    await h.waitFor(([, p]) => (p as ChatEvent).type === 'tool_finished');
+    await h.client.call('chat.settle', { turnId });
+    release();
+
+    const [, finished] = await h.waitFor(
+      ([, p]) => (p as ChatEvent).type === 'turn_finished' && (p as { turnId: string }).turnId === turnId,
+    );
+    expect((finished as { message: { status: string; text: string } }).message).toMatchObject({
+      status: 'complete',
+      text: 'First part. Second part.',
+    });
+    expect((await h.client.call('todos.list', {})).todos.map((todo) => todo.title)).toEqual(['Before stop']);
+    const { entries } = await h.client.call('activity.list', {});
+    expect(entries.some((entry) => entry.kind === 'tool.rejected')).toBe(true);
+  });
+
+  it('gives the model no tool that settles or un-settles a turn', async () => {
+    const h = await start(async (turn) => {
+      for (const name of ['chat.settle', 'chat_settle', 'chat.cancel', 'chat_resume']) {
+        const result = await turn.callTool(name, { turnId: 'anything' });
+        turn.say(result.ok ? 'yes ' : 'no ');
+      }
+    });
+    expect((await h.runTurn('try')).text.trim()).toBe('no no no no');
+  });
+
+  it('does nothing for a turn that is not running', async () => {
+    const h = await start(async (turn) => turn.say('hi'));
+    await h.runTurn('hello');
+    expect(await h.client.call('chat.settle', { turnId: 'no-such-turn' })).toBeNull();
+    expect((await h.runTurn('again')).text).toBe('hi');
+  });
+});
+
 describe('agent: the user acting directly', () => {
   it('lets the user mark a todo done and records it as their action', async () => {
     const h = await start(async (turn) => {

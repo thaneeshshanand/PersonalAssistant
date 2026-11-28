@@ -93,7 +93,7 @@ interface Logged {
 /** Runs the scenario on one provider and returns what was decided and done, without who asked. */
 async function runOn(
   provider: 'fake' | 'anthropic' | 'openai' | 'google',
-  options: { spoken?: boolean } = {},
+  options: { spoken?: boolean; stopAtFirstRequest?: boolean } = {},
 ): Promise<{ log: Logged[]; reply: ChatMessage }> {
   providers.script = overTheWire;
   const h = await startHarness(scripted, {
@@ -118,7 +118,7 @@ async function runOn(
   }
   // Spoken, the voice session says yes to whatever may be confirmed aloud; everything else is declined.
   if (options.spoken) h.answerAloud('approve', 'deny');
-  else h.answerApprovals('deny');
+  else if (!options.stopAtFirstRequest) h.answerApprovals('deny');
 
   const { turnId } = await h.client.call('chat.send', {
     text: 'tidy up my notes',
@@ -126,6 +126,11 @@ async function runOn(
     tier: 'standard',
     ...(options.spoken ? { spoken: true } : {}),
   });
+  if (options.stopAtFirstRequest) {
+    // The user says stop while the first request waits for an answer (D-125).
+    await h.waitFor(([topic]) => topic === 'approval.requested', 10_000);
+    await h.client.call('chat.settle', { turnId });
+  }
   const [, payload] = await h.waitFor(([topic, data]) => {
     const event = data as ChatEvent;
     return topic === 'chat.event' && event.type === 'turn_finished' && event.turnId === turnId;
@@ -194,6 +199,40 @@ describe('conformance: every engine is held to the same rules', () => {
       reference.reply.toolCalls.map((call) => `${call.tool}:${call.outcome}:${call.risk}`),
     );
     expect(readFileSync(join(workspace, 'notes/plan.md'), 'utf8')).toBe('original');
+    expect((await harness!.client.call('todos.list', {})).todos.map((todo) => todo.title)).toEqual(['Buy milk']);
+  });
+
+  it('a turn told to finish in words: nothing more is done, whatever is asked', async () => {
+    const { log, reply } = await runOn('fake', { stopAtFirstRequest: true });
+    expect(reply).toMatchObject({ status: 'complete', text: 'Finished.' });
+    expect(log.map((entry) => `${entry.kind}:${String(entry.tool)}:${String(entry.decision ?? entry.outcome ?? entry.reason)}`)).toEqual([
+      'tool.decision:todo_add:allow',
+      'tool.outcome:todo_add:executed',
+      'tool.rejected:todo_add:Invalid input',
+      'tool.rejected:shell_run:Unknown tool',
+      'tool.decision:file_read:deny',
+      'tool.outcome:file_read:denied',
+      // The request that was waiting ends as cancelled.
+      'tool.decision:file_write:ask',
+      'approval:file_write:cancelled',
+      'tool.outcome:file_write:denied',
+      // From then on not even a read is looked at.
+      'tool.rejected:file_read:The user said stop.',
+      'tool.rejected:todo_add:The user said stop.',
+    ]);
+    expect(readFileSync(join(workspace, 'notes/plan.md'), 'utf8')).toBe('original');
+    expect((await harness!.client.call('todos.list', {})).todos.map((todo) => todo.title)).toEqual(['Buy milk']);
+  });
+
+  it.each(['anthropic', 'openai', 'google'] as const)('%s is stopped exactly as the reference is', async (provider) => {
+    const reference = await runOn('fake', { stopAtFirstRequest: true });
+    harness?.stop();
+    harness = undefined;
+    writeFileSync(join(workspace, 'notes/plan.md'), 'original');
+
+    const { log, reply } = await runOn(provider, { stopAtFirstRequest: true });
+    expect(reply).toMatchObject({ engine: provider, status: 'complete', text: 'Finished.' });
+    expect(log).toEqual(reference.log);
     expect((await harness!.client.call('todos.list', {})).todos.map((todo) => todo.title)).toEqual(['Buy milk']);
   });
 

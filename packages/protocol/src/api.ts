@@ -110,6 +110,11 @@ export const api = {
     result: z.object({ conversationId: z.string(), turnId: z.string() }),
   },
   'chat.cancel': { params: z.object({ turnId: Id }).strict(), result: z.null() },
+  /**
+   * The user said stop while the reply was read aloud (D-125): the turn may
+   * finish its words, and every tool it asks for from now on is refused.
+   */
+  'chat.settle': { params: z.object({ turnId: Id }).strict(), result: z.null() },
   'chat.history': {
     params: z.object({ conversationId: Id }).strict(),
     result: z.object({ messages: z.array(ChatMessage) }),
