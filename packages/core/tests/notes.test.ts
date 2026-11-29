@@ -112,6 +112,22 @@ describe('notes: the assistant', () => {
     expect(await decisions(h)).toEqual(['note_list:allow', 'note_show:allow', 'todo_add:allow']);
   });
 
+  it('adds an empty note and shows it, asking nothing when typed', async () => {
+    const h = await start(async (turn) => {
+      const added = await turn.callTool('note_add', { title: 'Apparel list' });
+      const { note } = JSON.parse(added.content) as { note: { id: string } };
+      turn.say(String((await turn.callTool('note_show', { id: note.id })).ok));
+    });
+    const asked = h.answerApprovals('deny');
+
+    expect((await h.runTurn('create an apparel list')).text).toBe('true');
+    expect(asked).toEqual([]);
+    expect(await decisions(h)).toEqual(['note_add:allow', 'note_show:allow']);
+    const [note] = (await h.client.call('notes.list', {})).notes;
+    expect(note).toMatchObject({ title: 'Apparel list' });
+    expect(h.events.filter(([topic]) => topic === 'notes.show')).toEqual([['notes.show', { id: note!.id }]]);
+  });
+
   it('shows nothing for a note that is unknown or removed, or when notes are switched off', async () => {
     let id = 'no-such-note';
     const h = await start(async (turn) => {

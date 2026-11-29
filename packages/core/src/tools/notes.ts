@@ -86,7 +86,9 @@ export function createNoteTools(notes: NoteStore, show: (id: string) => void): A
 
     defineTool({
       name: 'note_add',
-      description: 'Create a note with a title and, optionally, some text. One item per line makes a list.',
+      description:
+        'Create a note with a title and, optionally, some text. One item per line makes a list. ' +
+        'After creating an empty note the user asked for, open it with note_show so they can write or dictate into it.',
       input: z.strictObject({ title: Title, body: Body.optional() }),
       capability: 'notes.write',
       effect: 'write',

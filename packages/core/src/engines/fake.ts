@@ -125,7 +125,7 @@ export class FakeEngine implements AgentEngine {
  *   add <n> todos         birthday <name> <day>/<month>
  *   add note <title>: <text>     list notes     read note <id>
  *   append <text> to note <id>   replace note <id> <text>     remove note <id>
- *   show note <id>
+ *   show note <id>               start note <title>
  *   add todo <title> from note <id>
  *   write file <path> <text>     replace file <path> <text>     read file <path>
  *   remind <seconds>s <message>
@@ -148,6 +148,12 @@ export const demoScript: FakeScript = async (turn) => {
   } else if ((match = message.match(/^add todo (.+) from note (\S+)$/i))) {
     const result = await turn.callTool('todo_add', { title: match[1], noteId: match[2] });
     turn.say(result.ok ? `Added "${match[1]}", linked to the note.` : `I could not add that. ${result.content}`);
+  } else if ((match = message.match(/^start note (.+)$/i))) {
+    // A new, empty note to write in: added, then put on screen.
+    const added = await turn.callTool('note_add', { title: match[1] });
+    const id = added.ok ? (JSON.parse(added.content) as { note: { id: string } }).note.id : null;
+    const shown = id === null ? null : await turn.callTool('note_show', { id });
+    turn.say(shown?.ok ? `Started "${match[1]?.trim()}". Say dictate to fill it.` : `I could not start that. ${(shown ?? added).content}`);
   } else if ((match = message.match(/^add note ([^:]+)(?::\s*(.+))?$/i))) {
     const result = await turn.callTool('note_add', { title: match[1], ...(match[2] ? { body: match[2] } : {}) });
     turn.say(result.ok ? `Saved the note "${match[1]?.trim()}".` : `I could not save that. ${result.content}`);

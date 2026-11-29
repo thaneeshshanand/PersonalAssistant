@@ -2377,6 +2377,40 @@ describe('voice', () => {
       await goTo('Chat');
     });
 
+    it('starts a note when asked aloud, opens it after a spoken yes, and takes dictation into it', async () => {
+      const notes = async () =>
+        ((await request('notes.list')) as unknown as { result: { notes: Array<{ id: string; title: string }> } }).result.notes;
+      const editor = page.getByRole('form', { name: 'Note "Apparel list"' });
+      await expect.poll(lastState, { timeout: 12_000 }).toMatchObject({ state: 'waiting' });
+      await finishSpeaking();
+      await forget();
+
+      // Adding a note is a change, so asked aloud it is read back and waits for a yes.
+      hearNext('Hey Assistant, start note Apparel list');
+      await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'confirming' });
+      await expect.poll(async () => (await heard()).said, { timeout: 5_000 }).toEqual(['Add note "Apparel list".', 'Please confirm.']);
+      expect((await notes()).map((note) => note.title)).not.toContain('Apparel list');
+      await finishSpeaking();
+      hearNext('Yes.');
+      // Showing it is a read and asks nothing: the new note opens, ready to be written in.
+      await editor.waitFor({ timeout: 10_000 });
+      const id = (await notes()).find((note) => note.title === 'Apparel list')!.id;
+      await finishSpeaking();
+      await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'follow-up' });
+
+      hearNext('Dictate.');
+      await expect.poll(lastState, { timeout: 5_000 }).toMatchObject({ state: 'dictating' });
+      hearNext('two shirts', 'a raincoat');
+      await expect.poll(() => editor.getByLabel('Note text').inputValue(), { timeout: 10_000 }).toBe('two shirts\na raincoat');
+      hearNext('Save.');
+      await expect
+        .poll(async () => ((await request('notes.get', { id })) as unknown as { result: { body: string } }).result.body, { timeout: 5_000 })
+        .toBe('two shirts\na raincoat');
+      await expect.poll(lastState, { timeout: 5_000 }).toMatchObject({ state: 'waiting' });
+      await request('notes.remove', { id });
+      await goTo('Chat');
+    });
+
     it('does not add it on "no", on silence, or on a stray sentence twice', async () => {
       await askAloud('never one');
       await finishSpeaking();

@@ -18,6 +18,7 @@ Asked how, the owner chose:
 - **The draft is yours to save.** Save, or the fixed word "save" in always listening, stores it. "Keep as it was", or "cancel", drops it.
 - **Starting.** The Dictate button on an open note, or the wake phrase and "dictate". With no note open, nothing is taken.
 - **Opening a note.** `note_show` lets the assistant put one of your notes on the Notes screen. It returns no text and cannot be used by work run on a schedule. A note with unsaved words is never replaced.
+- **Starting a new note.** Added on 29 Nov 2026 when the owner asked "What about creating a note? Like create a grocery list": the assistant adds the note empty, named from your words, and shows it, so the flow by voice is create, yes, "dictate", "save".
 - **Asking about a note.** The assistant is told to find a note by its title, read it and answer from it. Reading still makes later changes in that conversation ask, as chosen for notes.
 - **An open note follows changes made elsewhere**, and a save can no longer overwrite a line added meanwhile.
 
