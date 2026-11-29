@@ -192,7 +192,11 @@ export class VoiceSession {
     this.#paused = paused;
     if (!this.#enabled) return;
     if (paused) {
-      if (this.#state === 'dictating') this.#actions.dictationEnded('stopped');
+      if (this.#state === 'dictating') {
+        this.#actions.dictationEnded('stopped');
+        // Resumed straight away, its last words must not be taken as following the wake phrase.
+        this.#actions.dropHeard();
+      }
       // Pausing stops every turn; their ends are no longer waited for.
       this.#stopped = false;
       this.#turnLive = false;

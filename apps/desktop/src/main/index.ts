@@ -659,6 +659,7 @@ function openWindow(visible: boolean): BrowserWindow {
   window.on('hide', leftWindow);
   window.on('minimize', leftWindow);
   window.on('closed', () => {
+    leftWindow();
     if (mainWindow === window) mainWindow = null;
     speaking?.close();
   });

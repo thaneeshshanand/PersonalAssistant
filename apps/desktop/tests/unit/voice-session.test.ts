@@ -717,6 +717,8 @@ describe('the voice session: dictating into a note (D-130)', () => {
     startDictating();
     session.setPaused(true);
     expect(log.filter((entry) => entry.startsWith('dictation:'))).toEqual(['dictation:started', 'dictation:stopped']);
+    // What was still being read is dropped, so resuming at once cannot send it as a request.
+    expect(log.slice(log.indexOf('dictation:stopped'))).toEqual(['dictation:stopped', 'drop', 'mute']);
     session.setPaused(false);
     session.heard({ text: 'milk', woke: false });
     expect(log.filter((entry) => entry.startsWith('dictate:'))).toEqual([]);
