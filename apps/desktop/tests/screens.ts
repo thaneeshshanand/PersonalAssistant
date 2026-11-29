@@ -17,7 +17,7 @@ import { startFakeProviders } from '../../../packages/core/tests/fake-providers'
 
 const appDir = join(import.meta.dirname, '..');
 const shots = join(appDir, '..', '..', 'test-results');
-const SECTIONS = ['chat', 'today', 'todos', 'reminders', 'calendar', 'birthdays', 'automations', 'activity', 'memory', 'permissions', 'settings'];
+const SECTIONS = ['chat', 'today', 'todos', 'notes', 'reminders', 'calendar', 'birthdays', 'automations', 'activity', 'memory', 'permissions', 'settings'];
 const LOOKS = [
   { name: 'whiteboard', colorScheme: 'light' },
   { name: 'chalkboard', colorScheme: 'dark' },
@@ -87,11 +87,17 @@ async function main(): Promise<void> {
     await say('birthday Dad 14/3');
     await say('remind 3600s Call mum');
     await say('remember I prefer meetings in the afternoon');
+    await say('add note Grocery list: milk');
+    await say('add note Ideas for the garden: raised beds');
     await say('show formatting');
 
     // Tick one todo off, so the list has both kinds.
     await goTo('todos');
     await page.getByTestId('todo-list').getByRole('listitem').filter({ hasText: 'Send slides' }).getByRole('checkbox').click();
+
+    // One note on the todos, so both screens show the link.
+    await goTo('notes');
+    await page.getByTestId('note-list').getByRole('listitem').filter({ hasText: 'Grocery list' }).getByRole('button', { name: 'Add to todos' }).click();
 
     // A workspace and a shared folder, for the Permissions screen.
     await goTo('permissions');
@@ -179,6 +185,12 @@ async function main(): Promise<void> {
         await page.screenshot({ path: join(shots, `${prefix}-${look.name}-${section}-edit.png`) });
         await page.getByRole('button', { name: 'Keep as it was' }).click();
       }
+      // A note open for writing.
+      await goTo('notes');
+      await page.getByRole('button', { name: 'Open' }).first().click();
+      await page.waitForTimeout(350);
+      await page.screenshot({ path: join(shots, `${prefix}-${look.name}-notes-open.png`) });
+      await page.getByRole('button', { name: 'Keep as it was' }).click();
     }
     console.log(`Pictures saved to ${shots}`);
   } finally {

@@ -8,7 +8,7 @@ import { PageFrame } from './PageFrame';
 const PRIORITY_LABELS: Record<Priority, string> = { low: 'Low priority', normal: 'Normal priority', high: 'High priority' };
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
-export function TodosPage() {
+export function TodosPage({ onOpenNote }: { onOpenNote: (id: string) => void }) {
   const list = useList<Todo>('todos', async () => (await core.call('todos.list', { status: 'all' })).todos);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -31,6 +31,7 @@ export function TodosPage() {
     editing,
     onToggle: (todo: Todo) => void act(core.call('todos.setDone', { id: todo.id, done: todo.status === 'open' })),
     onEdit: setEditing,
+    onOpenNote,
     onRemove: (todo: Todo) => void act(core.call('todos.remove', { id: todo.id })),
     onSave: (todo: Todo, change: TodoChange) => {
       if (Object.keys(change).length === 0) return setEditing(null);
@@ -116,6 +117,7 @@ function TodoGroup(props: {
   editing: string | null;
   onToggle: (todo: Todo) => void;
   onEdit: (id: string | null) => void;
+  onOpenNote: (id: string) => void;
   onRemove: (todo: Todo) => void;
   onSave: (todo: Todo, change: TodoChange) => void;
 }) {
@@ -141,6 +143,12 @@ function TodoGroup(props: {
               <div className="min-w-0 flex-1">
                 <p className={`selectable ${todo.status === 'done' ? 'text-muted line-through' : ''}`}>{todo.title}</p>
                 {todo.notes && <p className="selectable mt-0.5 text-muted">{todo.notes}</p>}
+                {todo.note && (
+                  // The todo holds only a link; the text lives in the note.
+                  <button type="button" onClick={() => props.onOpenNote(todo.note!.id)} className="btn btn-sm mt-1">
+                    Note: {todo.note.title}
+                  </button>
+                )}
                 <p className="meta flex flex-wrap gap-x-3">
                   {todo.dueAt && <span>Due {formatDue(todo.dueAt)}</span>}
                   {todo.priority !== 'normal' && (

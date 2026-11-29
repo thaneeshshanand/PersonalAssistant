@@ -12,6 +12,7 @@ import { CalendarPage } from './pages/CalendarPage';
 import { ChatPage } from './pages/ChatPage';
 import { ComingSoon } from './pages/ComingSoon';
 import { MemoryPage } from './pages/MemoryPage';
+import { NotesPage } from './pages/NotesPage';
 import { PermissionsPage } from './pages/PermissionsPage';
 import { RemindersPage } from './pages/RemindersPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -21,6 +22,16 @@ import { sections, type SectionId } from './sections';
 
 export function App() {
   const [active, setActive] = useState<SectionId>('chat');
+  // The note a todo's link asked for; choosing a screen yourself clears it.
+  const [noteToOpen, setNoteToOpen] = useState<string | null>(null);
+  const select = (section: SectionId): void => {
+    setNoteToOpen(null);
+    setActive(section);
+  };
+  const openNote = (id: string): void => {
+    setNoteToOpen(id);
+    setActive('notes');
+  };
   const core = useCoreStatus();
   const section = sections.find((candidate) => candidate.id === active) ?? sections[0]!;
   const ready = core.phase === 'running';
@@ -32,7 +43,7 @@ export function App() {
 
   return (
     <div className="flex h-full">
-      <Sidebar active={active} onSelect={setActive} core={core} inboxCount={inboxCount} />
+      <Sidebar active={active} onSelect={select} core={core} inboxCount={inboxCount} />
       <main className="flex min-w-0 flex-1 flex-col">
         <div className="drag-region h-11 shrink-0" />
         {/* Chat stays mounted so a reply in progress survives a visit to another screen. */}
@@ -48,7 +59,9 @@ export function App() {
             ) : section.id === 'today' ? (
               <TodayPage onOpen={setActive} />
             ) : section.id === 'todos' ? (
-              <TodosPage />
+              <TodosPage onOpenNote={openNote} />
+            ) : section.id === 'notes' ? (
+              <NotesPage key={noteToOpen ?? 'list'} open={noteToOpen} />
             ) : section.id === 'reminders' ? (
               <RemindersPage />
             ) : section.id === 'calendar' ? (

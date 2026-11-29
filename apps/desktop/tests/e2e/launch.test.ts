@@ -344,6 +344,55 @@ describe('assistant', () => {
     await page.getByText('Todo "Book the dentist" added').first().waitFor();
   });
 
+  it('keeps a note on its own screen, and puts it on the todos as a link that opens it', async () => {
+    await goTo('Notes');
+    const add = page.getByRole('form', { name: 'New note' });
+    await add.getByLabel('Note name').fill('Grocery list');
+    await add.getByRole('button', { name: 'Add' }).click();
+    // A new note opens at once, ready for its text.
+    const editor = page.getByRole('form', { name: 'Note "Grocery list"' });
+    await editor.getByLabel('Note text').fill('milk\neggs');
+    await editor.getByRole('button', { name: 'Save' }).click();
+    const notes = page.getByTestId('note-list').getByRole('listitem');
+    const note = notes.filter({ hasText: 'Grocery list' });
+    await note.getByRole('button', { name: 'Add to todos' }).click();
+    await note.getByText('On your todos').waitFor();
+    expect(await note.getByRole('button', { name: 'Add to todos' }).count()).toBe(0);
+
+    // The todo carries the note's name and none of its text.
+    await goTo('Todos');
+    const todos = page.getByTestId('todo-list').getByRole('listitem');
+    const todo = todos.filter({ hasText: 'Grocery list' });
+    await todo.waitFor();
+    expect(await todo.innerText()).not.toContain('milk');
+    await todo.getByRole('button', { name: 'Note: Grocery list' }).click();
+    await page.getByRole('heading', { name: 'Notes' }).waitFor();
+    const opened = page.getByRole('form', { name: 'Note "Grocery list"' });
+    await expect.poll(() => opened.getByLabel('Note text').inputValue()).toBe('milk\neggs');
+
+    // Renaming the note shows on the todo, because the todo holds only the link.
+    await opened.getByLabel('Note name').fill('Shopping');
+    await opened.getByRole('button', { name: 'Save' }).click();
+    await goTo('Todos');
+    await todos.getByRole('button', { name: 'Note: Shopping' }).waitFor();
+
+    // Removing the note leaves the todo, without a link.
+    await goTo('Notes');
+    await notes.filter({ hasText: 'Shopping' }).getByRole('button', { name: 'Remove' }).click();
+    await expect.poll(() => notes.filter({ hasText: 'Shopping' }).count()).toBe(0);
+    await goTo('Todos');
+    await todo.waitFor();
+    expect(await todo.getByRole('button', { name: /^Note:/ }).count()).toBe(0);
+    await todo.getByRole('button', { name: 'Remove' }).click();
+    await expect.poll(() => todos.filter({ hasText: 'Grocery list' }).count()).toBe(0);
+
+    await goTo('Activity');
+    await page.getByText('Note "Shopping" removed').first().waitFor();
+    await page.getByText('Note "Grocery list" added').first().waitFor();
+    // The log names the note and never holds its text.
+    expect(await page.getByText('eggs').count()).toBe(0);
+  });
+
   it('stops a bulk change and asks before going further', async () => {
     await goTo('Chat');
     await send('add 7 todos');
@@ -378,6 +427,21 @@ describe('assistant', () => {
     await page.getByRole('button', { name: 'Verify log' }).click();
     await expect.poll(() => page.getByTestId('verification').innerText()).toContain('Log is intact');
     await page.screenshot({ path: join(shots, 'm1-activity.png') });
+  });
+
+  it('lets the assistant start a note, which then shows on the Notes screen', async () => {
+    await goTo('Chat');
+    await send('add note Errands: post office');
+    await page.getByText('Saved the note "Errands".').waitFor();
+    await goTo('Notes');
+    const note = page.getByTestId('note-list').getByRole('listitem').filter({ hasText: 'Errands' });
+    await note.getByRole('button', { name: 'Open' }).click();
+    await expect.poll(() => page.getByRole('form', { name: 'Note "Errands"' }).getByLabel('Note text').inputValue()).toBe(
+      'post office',
+    );
+    await page.getByRole('button', { name: 'Keep as it was' }).click();
+    await note.getByRole('button', { name: 'Remove' }).click();
+    await expect.poll(() => page.getByTestId('note-list').count()).toBe(0);
   });
 
   it('pauses: nothing can be sent until the assistant is resumed', async () => {

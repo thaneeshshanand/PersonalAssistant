@@ -499,7 +499,7 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    /* Ten of these, the name above and the status below fit the smallest window without scrolling. */
+    /* Kept short so the list of screens, the name above and the status below fit a small window; the list scrolls when they do not. */
     min-height: 36px;
     padding: 0 10px;
     border: 2px solid transparent;
