@@ -31,27 +31,23 @@ export function useListening(options: {
   });
   useCoreEvent('host.listen.heard', ({ text, send }) => latest.current.onHeard(text, send));
 
-  // Hands-free changes how it listens as a reply starts and ends, so answers
-  // can come back out of order: only the latest request's answer counts.
+  // A start and a stop pressed close together can be answered out of order:
+  // only the latest request's answer counts.
   const asked = useRef(0);
-  const begin = (interrupt: boolean): void => {
+  const start = (): void => {
     const mine = (asked.current += 1);
     setState({ state: 'loading', problem: null });
-    host.call('host.listen.start', interrupt ? { interrupt: true } : {}).then(
+    host.call('host.listen.start', {}).then(
       (next) => {
         if (mine === asked.current) setState(next);
       },
       (cause: unknown) => {
         if (mine !== asked.current) return;
         setState(OFF);
-        // Listening for stop words is a help, not something you asked for: it fails quietly.
-        if (!interrupt) latest.current.onError(errorMessage(cause));
+        latest.current.onError(errorMessage(cause));
       },
     );
   };
-  const start = (): void => begin(false);
-  /** Hear stop words only, while a reply is under way (D-124). No text comes back. */
-  const guard = (): void => begin(true);
   const stop = (): void => {
     const mine = (asked.current += 1);
     const settle = (next: ListenState): void => {
@@ -79,7 +75,6 @@ export function useListening(options: {
     hearing: state.state === 'hearing',
     toggle: () => (on ? stop() : start()),
     start,
-    guard,
     stop,
   };
 }

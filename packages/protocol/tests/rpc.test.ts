@@ -169,6 +169,14 @@ describe('the natural voice on the wire', () => {
     expect(hostApi['host.speak.stop'].params.safeParse({ now: true }).success).toBe(false);
   });
 
+  it('lets a page ask to listen in one way only, never for stop words while a reply is read', () => {
+    const start = hostApi['host.listen.start'].params;
+    expect(start.safeParse({}).success).toBe(true);
+    for (const wrong of [{ interrupt: true }, { interrupt: false }, { wake: { phrase: 'Hey Assistant' } }, { language: 'en' }]) {
+      expect(start.safeParse(wrong).success, JSON.stringify(wrong)).toBe(false);
+    }
+  });
+
   it('says only whether it is speaking, whether the model failed and how many sentences are done, never text', () => {
     expect(state.safeParse({ speaking: true, problem: null, done: 0 }).success).toBe(true);
     expect(state.safeParse({ speaking: true, problem: null, done: 4 }).success).toBe(true);

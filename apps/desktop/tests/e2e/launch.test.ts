@@ -1395,6 +1395,20 @@ describe('voice', () => {
   const listenSwitch = () => page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app' });
   const listenWindow = (): Page | undefined => app.windows().find((window) => window.url().startsWith('app://listen'));
   const hearNext = (...lines: string[]): void => writeFileSync(listenFile, lines.join('\n'));
+  /** True once the listening stand-in has taken the lines it was given. */
+  const consumed = (): boolean => !existsSync(listenFile) || readFileSync(listenFile, 'utf8') === '';
+  type Said = { voice?: string; rate?: number; sentences?: string[]; stop?: true };
+  /** What the speaking stand-in was asked, in order. */
+  const spoken = (): Said[] =>
+    existsSync(speakFile)
+      ? readFileSync(speakFile, 'utf8')
+          .split('\n')
+          .filter((line) => line !== '')
+          .map((line) => JSON.parse(line) as Said)
+      : [];
+  const sentencesSaid = (): string[] => spoken().flatMap((entry) => entry.sentences ?? []);
+  const clearSpoken = (): void => writeFileSync(speakFile, '');
+  const finishNatural = () => app.evaluate(() => void process.emit('assistant-e2e:speak-finished' as never));
   const chatToFront = () =>
     app.evaluate(({ app: electronApp, BrowserWindow }) => {
       electronApp.focus({ steal: true });
@@ -1647,65 +1661,8 @@ describe('voice', () => {
       await expect.poll(() => listenWindow()).toBeUndefined();
       await goTo('Chat');
       expect(await micButton().count()).toBe(0);
-      // Hands-free listens in the app, so without it hands-free is not offered.
+      // Hands-free is gone (D-126): what is heard waits in the box for Send.
       expect(await page.getByRole('button', { name: 'Hands-free' }).count()).toBe(0);
-    });
-  });
-
-  describe('hands-free', () => {
-    const handsFree = () => page.getByRole('button', { name: 'Hands-free' });
-    const status = () => page.getByTestId('hands-free-status');
-    /** True once the listening stand-in has taken the lines it was given, which it does on each start. */
-    const consumed = (): boolean => !existsSync(listenFile) || readFileSync(listenFile, 'utf8') === '';
-
-    beforeAll(async () => {
-      // Hands-free reads replies whether or not Speak replies is on.
-      await goTo('Settings');
-      await setSpeakReplies(false);
-      await page.getByTestId('voice-settings').getByRole('checkbox', { name: 'Speak replies', checked: false }).waitFor();
-      // And it listens in the app, so that has to be on.
-      await listenSwitch().check();
-      await page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app', checked: true }).waitFor();
-      await goTo('Chat');
-      await chatToFront();
-    });
-
-    it('listens again only after the reply has been spoken', async () => {
-      await forget();
-      const before = await replies().count();
-      hearNext('add todo said aloud');
-      await handsFree().click();
-      // Nothing is being said, so it listens at once, and what is heard goes into the box.
-      await expect.poll(consumed).toBe(true);
-      // Sent after a short countdown.
-      await expect.poll(() => status().innerText(), { timeout: 5_000 }).toContain('Sending in');
-      await expect.poll(() => replies().count(), { timeout: 10_000 }).toBe(before + 1);
-      await expect.poll(async () => (await heard()).said).toEqual(['Added "said aloud" to your list.']);
-
-      // Never while the reply is being read, so that it does not hear itself.
-      hearNext('add 6 todos');
-      await page.waitForTimeout(800);
-      expect(consumed()).toBe(false);
-      await finishSpeaking();
-      await expect.poll(consumed).toBe(true);
-    });
-
-    it('refuses to listen for stop words while a Mac voice is the one that reads', async () => {
-      // A Mac voice is not taken out of what the microphone hears, so the app would hear itself.
-      expect(await request('host.listen.start', { interrupt: true })).toMatchObject({ ok: false, error: { code: 'refused' } });
-      expect(await request('host.listen.start', { interrupt: 'yes' })).toMatchObject({
-        ok: false,
-        error: { code: 'invalid_params' },
-      });
-    });
-
-    it('stops hands-free when an approval is waiting', async () => {
-      // "add 6 todos", heard above, asks for approval.
-      await page.getByTestId('approval-card').first().waitFor({ timeout: 15_000 });
-      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
-      expect(await status().count()).toBe(0);
-      await expect.poll(() => micButton().getAttribute('aria-pressed')).toBe('false');
-      expect((await heard()).said.join(' ')).not.toContain('Item');
     });
 
     it('does not treat a heard yes as an approval', async () => {
@@ -1717,12 +1674,18 @@ describe('voice', () => {
               result: { approvals: unknown[] };
             },
         );
+      await goTo('Settings');
+      await listenSwitch().check();
+      await page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app', checked: true }).waitFor();
+      await goTo('Chat');
+      await send('add 6 todos');
+      await page.getByTestId('approval-card').first().waitFor({ timeout: 15_000 });
       expect((await pending()).result.approvals).toHaveLength(1);
       hearNext('yes');
       await startListening();
       await expect.poll(() => box().inputValue()).toBe('yes');
-      // Longer than the countdown.
-      await page.waitForTimeout(5_000);
+      // Nothing heard is ever sent by itself, and a yes in the box answers nothing.
+      await page.waitForTimeout(1_500);
       expect((await pending()).result.approvals).toHaveLength(1);
       expect(await page.getByTestId('approval-card').count()).toBe(1);
       expect(await box().inputValue()).toBe('yes');
@@ -1732,51 +1695,6 @@ describe('voice', () => {
       await page.getByTestId('approval-card').getByRole('button', { name: 'Deny' }).click();
       await expect.poll(() => page.getByRole('button', { name: 'Stop', exact: true }).count(), { timeout: 10_000 }).toBe(0);
       await finishSpeaking();
-    });
-
-    it('waits while you are still speaking', async () => {
-      await chatToFront();
-      const before = await replies().count();
-      hearNext();
-      await handsFree().click();
-      await expect.poll(() => status().innerText()).toContain('Listening');
-      // The first words arrive, and you go on speaking.
-      await listenWindow()!.evaluate(`(() => {
-        window.listening.heard('add todo patient');
-        window.listening.state({ state: 'hearing', problem: null });
-      })()`);
-      await expect.poll(() => status().innerText()).toContain('Hearing you');
-      await page.waitForTimeout(4_500);
-      expect(await replies().count()).toBe(before);
-      // You pause: now it counts down and sends.
-      await listenWindow()!.evaluate(`window.listening.state({ state: 'listening', problem: null })`);
-      await expect.poll(() => status().innerText(), { timeout: 5_000 }).toContain('Sending in');
-      await expect.poll(() => replies().count(), { timeout: 10_000 }).toBe(before + 1);
-      await page.keyboard.press('Escape');
-      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
-      await finishSpeaking();
-    });
-
-    it('stops hands-free on Escape, when the window loses focus and when it is hidden', async () => {
-      await chatToFront();
-      await handsFree().click();
-      await expect.poll(() => status().innerText()).toContain('Listening');
-      await page.keyboard.press('Escape');
-      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
-
-      await handsFree().click();
-      await expect.poll(() => status().innerText()).toContain('Listening');
-      await page.evaluate(`window.dispatchEvent(new Event('blur'))`);
-      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
-
-      // Hidden, the host stops listening, and hands-free ends with it.
-      await chatToFront();
-      await handsFree().click();
-      await expect.poll(() => status().innerText()).toContain('Listening');
-      await showChat(false);
-      await showChat(true);
-      await chatToFront();
-      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
     });
 
     it("refuses to start listening for a page that is not the app's own", async () => {
@@ -1806,22 +1724,8 @@ describe('voice', () => {
   });
 
   describe('natural voice', () => {
-    type Said = { voice?: string; rate?: number; sentences?: string[]; stop?: true };
-    /** What the speaking stand-in was asked, in order. */
-    const spoken = (): Said[] =>
-      existsSync(speakFile)
-        ? readFileSync(speakFile, 'utf8')
-            .split('\n')
-            .filter((line) => line !== '')
-            .map((line) => JSON.parse(line) as Said)
-        : [];
-    const sentencesSaid = (): string[] => spoken().flatMap((entry) => entry.sentences ?? []);
-    const clearSpoken = (): void => writeFileSync(speakFile, '');
-    const finishNatural = () => app.evaluate(() => void process.emit('assistant-e2e:speak-finished' as never));
     const speakWindow = (): Page | undefined => app.windows().find((window) => window.url().startsWith('app://speak'));
     const reader = (name: string) => page.getByTestId('voice-settings').getByRole('radio', { name });
-    const handsFree = () => page.getByRole('button', { name: 'Hands-free' });
-    const consumed = (): boolean => !existsSync(listenFile) || readFileSync(listenFile, 'utf8') === '';
 
     beforeAll(async () => {
       await page.keyboard.press('Escape');
@@ -2036,112 +1940,6 @@ describe('voice', () => {
       for (const method of ['speak:command', 'speak:state', 'host.speak.state', 'host.voice.interrupted', 'host.voice.resumed']) {
         expect(await request(method, { kind: 'say' }), method).toMatchObject({ ok: false, error: { code: 'unknown_method' } });
       }
-    });
-
-    it('hears only a stop word while the natural voice reads, and listens for words again once it is silent', async () => {
-      // Set up here rather than left from earlier tests: hands-free reads
-      // replies whatever Speak replies says, it needs Listen in the app, and
-      // its button appears only once something has been sent in this chat.
-      await goTo('Settings');
-      await setSpeakReplies(false);
-      await page.getByTestId('voice-settings').getByRole('checkbox', { name: 'Speak replies', checked: false }).waitFor();
-      await listenSwitch().check();
-      await page.getByTestId('listen-settings').getByRole('checkbox', { name: 'Listen in the app', checked: true }).waitFor();
-      await ask('list todos');
-      await chatToFront();
-      await handsFree().waitFor();
-      clearSpoken();
-      await forget();
-      const before = await replies().count();
-      hearNext('add todo spoken back');
-      await handsFree().click();
-      await expect.poll(consumed).toBe(true);
-      await expect.poll(() => replies().count(), { timeout: 15_000 }).toBe(before + 1);
-      await expect.poll(sentencesSaid).toEqual(['Added "spoken back" to your list.']);
-
-      // While the natural voice reads, a sentence is heard and dropped: it is
-      // not put in the box, not sent, and does not stop the reply (D-124).
-      const users = page.locator('[data-testid="message"][data-role="user"]');
-      const sent = await users.count();
-      hearNext('add todo too soon', 'I can not wait for Friday', 'yes');
-      await expect.poll(consumed).toBe(true);
-      await page.waitForTimeout(600);
-      expect(await box().inputValue()).toBe('');
-      expect(await users.count()).toBe(sent);
-      expect(spoken().some((entry) => entry.stop)).toBe(false);
-
-      // A stop word stops the voice at once, and carries nothing of what was said.
-      hearNext('Wait, make it Tuesday.');
-      await expect.poll(() => spoken().some((entry) => entry.stop)).toBe(true);
-      expect(await box().inputValue()).toBe('');
-      expect(await users.count()).toBe(sent);
-
-      // Silent now, it listens for words as before, and says the reply can be read on (D-125).
-      const status = () => page.getByTestId('hands-free-status').innerText();
-      await expect.poll(status, { timeout: 5_000 }).toBe('Stopped. Say continue to go on, or ask something else.');
-
-      // "Continue" reads the same reply on from the sentence it was in. It is
-      // no message: nothing is sent, so nothing is looked up or answered again.
-      clearSpoken();
-      hearNext('Continue.');
-      await expect.poll(sentencesSaid).toEqual(['Added "spoken back" to your list.']);
-      await expect.poll(status, { timeout: 5_000 }).toBe('Hands-free: say stop or wait to interrupt.');
-      expect(await box().inputValue()).toBe('');
-      expect(await users.count()).toBe(sent);
-      expect(await replies().count()).toBe(before + 1);
-      await page.keyboard.press('Escape');
-      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
-      await page.keyboard.press('Escape');
-      await box().fill('');
-      await finishNatural();
-      // The Mac's voices said nothing all along.
-      expect((await heard()).said).toEqual([]);
-    });
-
-    it('reads a stopped reply on from the sentence it was in, and lets a new request take its place', async () => {
-      const status = () => page.getByTestId('hands-free-status').innerText();
-      const users = page.locator('[data-testid="message"][data-role="user"]');
-      const said = (count: number) =>
-        app.evaluate((_electron, done) => void process.emit('assistant-e2e:speak-done' as never, done as never), count);
-      await chatToFront();
-      clearSpoken();
-      const before = await replies().count();
-      hearNext('tell me something');
-      await handsFree().click();
-      await expect.poll(() => replies().count(), { timeout: 15_000 }).toBe(before + 1);
-      const reply = ['This is the scripted test engine.', 'Try "add todo buy milk" or "list todos".'];
-      await expect.poll(sentencesSaid).toEqual(reply);
-      const sent = await users.count();
-
-      // The first sentence has been read to its end when the stop word comes.
-      await said(1);
-      await expect.poll(status, { timeout: 5_000 }).toBe('Hands-free: say stop or wait to interrupt.');
-      hearNext('Stop.');
-      await expect.poll(() => spoken().some((entry) => entry.stop)).toBe(true);
-      await expect.poll(status, { timeout: 5_000 }).toBe('Stopped. Say continue to go on, or ask something else.');
-      clearSpoken();
-      hearNext('Go on.');
-      await expect.poll(sentencesSaid).toEqual([reply[1]]);
-      expect(await users.count()).toBe(sent);
-
-      // Stopped a second time, something else is asked instead: that is an
-      // ordinary request, and after it "continue" has nothing left to read on.
-      await expect.poll(status, { timeout: 5_000 }).toBe('Hands-free: say stop or wait to interrupt.');
-      hearNext('Wait.');
-      await expect.poll(status, { timeout: 5_000 }).toBe('Stopped. Say continue to go on, or ask something else.');
-      clearSpoken();
-      hearNext('add todo after a stop');
-      await expect.poll(() => replies().count(), { timeout: 15_000 }).toBe(before + 2);
-      await expect.poll(sentencesSaid).toEqual(['Added "after a stop" to your list.']);
-      expect(await users.count()).toBe(sent + 1);
-      await finishNatural();
-      await expect.poll(status, { timeout: 5_000 }).toBe('Listening. Speak, then pause.');
-
-      await page.keyboard.press('Escape');
-      await expect.poll(() => handsFree().getAttribute('aria-pressed')).toBe('false');
-      await page.keyboard.press('Escape');
-      await box().fill('');
-      expect((await heard()).said).toEqual([]);
     });
 
     it('closes the speaking window when the Mac voices are chosen', async () => {
@@ -2433,6 +2231,140 @@ describe('voice', () => {
       } finally {
         await request('permissions.set', { id: 'todos.write', state: 'auto' });
       }
+    });
+
+    it('refuses to listen for stop words while a Mac voice is the one that reads', async () => {
+      // The page cannot ask for stop-word listening at all: that is the session's alone (D-126).
+      for (const interrupt of [true, 'yes']) {
+        expect(await request('host.listen.start', { interrupt })).toMatchObject({ ok: false, error: { code: 'invalid_params' } });
+      }
+      // A Mac voice is not taken out of what the microphone hears, so the app
+      // would hear itself: while one reads, nothing is heard, not even a stop word.
+      await finishSpeaking();
+      await forget();
+      const before = await replies().count();
+      hearNext('Hey Assistant, tell me something');
+      await expect.poll(() => replies().count(), { timeout: 15_000 }).toBe(before + 1);
+      await expect.poll(async () => (await heard()).said.length).toBeGreaterThan(0);
+      await expect.poll(lastState, { timeout: 5_000 }).toMatchObject({ state: 'replying' });
+      const cancels = (await heard()).cancels;
+      hearNext('Stop.');
+      await page.waitForTimeout(800);
+      expect(consumed()).toBe(false);
+      expect((await heard()).cancels).toBe(cancels);
+      expect((await heard()).held).toBeGreaterThan(0);
+      hearNext();
+      await backToWaiting();
+    });
+
+    describe('with the natural voice', () => {
+      const status = () => page.getByTestId('voice-status').innerText();
+      const users = () => page.locator('[data-testid="message"][data-role="user"]');
+      const reply = ['This is the scripted test engine.', 'Try "add todo buy milk" or "list todos".'];
+      const STOPPED = 'Stopped. Say continue to go on, or ask something else.';
+      const ANSWERING = 'Answering. Say stop or wait to interrupt.';
+      /** Tells the app the speaking page has read this many sentences to their end. */
+      const said = (count: number) =>
+        app.evaluate((_electron, done) => void process.emit('assistant-e2e:speak-done' as never, done as never), count);
+
+      const reader = (name: string) => page.getByTestId('voice-settings').getByRole('radio', { name });
+      /** Chosen in Settings, as you would: the chat reads with the voice the page was told of. */
+      const choose = async (name: string): Promise<void> => {
+        await goTo('Settings');
+        await reader(name).click();
+        await page.getByTestId('voice-settings').getByRole('radio', { name, checked: true }).waitFor();
+        await goTo('Chat');
+      };
+
+      beforeAll(async () => {
+        await choose('Natural voice');
+        await page.getByTestId('voice-status').waitFor();
+      });
+      afterAll(async () => {
+        await finishNatural();
+        await choose('Mac voices');
+        await finishSpeaking();
+        // Out of the follow-up, so the next test starts from waiting for the phrase.
+        hearNext('never mind');
+        for (let tries = 0; tries < 120 && (await lastState())?.state !== 'waiting'; tries += 1) await page.waitForTimeout(100);
+        hearNext();
+      });
+
+      it('hears only a stop word while the natural voice reads, and listens for words again once it is silent', async () => {
+        clearSpoken();
+        await forget();
+        const before = await replies().count();
+        hearNext('Hey Assistant, tell me something');
+        await expect.poll(() => replies().count(), { timeout: 15_000 }).toBe(before + 1);
+        await expect.poll(sentencesSaid).toEqual(reply);
+        await expect.poll(status, { timeout: 5_000 }).toBe(ANSWERING);
+
+        // While the natural voice reads, a sentence is heard and dropped: it is
+        // not put in the box, not sent, and does not stop the reply (D-124).
+        const sent = await users().count();
+        hearNext('add todo too soon', 'I can not wait for Friday', 'yes');
+        await expect.poll(consumed).toBe(true);
+        await page.waitForTimeout(600);
+        expect(await box().inputValue()).toBe('');
+        expect(await users().count()).toBe(sent);
+        expect(spoken().some((entry) => entry.stop)).toBe(false);
+
+        // A stop word stops the voice at once, and carries nothing of what was said.
+        hearNext('Wait, make it Tuesday.');
+        await expect.poll(() => spoken().some((entry) => entry.stop)).toBe(true);
+        expect(await box().inputValue()).toBe('');
+        expect(await users().count()).toBe(sent);
+
+        // Silent now, it listens for words again, and says the reply can be read on (D-125).
+        await expect.poll(status, { timeout: 5_000 }).toBe(STOPPED);
+
+        // "Continue" reads the same reply on from the sentence it was in. It is
+        // no message: nothing is sent, so nothing is looked up or answered again.
+        clearSpoken();
+        hearNext('Continue.');
+        await expect.poll(sentencesSaid).toEqual(reply);
+        await expect.poll(status, { timeout: 5_000 }).toBe(ANSWERING);
+        expect(await box().inputValue()).toBe('');
+        expect(await users().count()).toBe(sent);
+        expect(await replies().count()).toBe(before + 1);
+        await finishNatural();
+        await expect.poll(lastState, { timeout: 5_000 }).toMatchObject({ state: 'follow-up' });
+        // The Mac's voices said nothing all along.
+        expect((await heard()).said).toEqual([]);
+      });
+
+      it('reads a stopped reply on from the sentence it was in, and lets a new request take its place', async () => {
+        clearSpoken();
+        const before = await replies().count();
+        // Still within the follow-up, so the phrase is not needed.
+        hearNext('tell me something');
+        await expect.poll(() => replies().count(), { timeout: 15_000 }).toBe(before + 1);
+        await expect.poll(sentencesSaid).toEqual(reply);
+        const sent = await users().count();
+
+        // The first sentence has been read to its end when the stop word comes.
+        await said(1);
+        await expect.poll(status, { timeout: 5_000 }).toBe(ANSWERING);
+        hearNext('Stop.');
+        await expect.poll(() => spoken().some((entry) => entry.stop)).toBe(true);
+        await expect.poll(status, { timeout: 5_000 }).toBe(STOPPED);
+        clearSpoken();
+        hearNext('Go on.');
+        await expect.poll(sentencesSaid).toEqual([reply[1]]);
+        expect(await users().count()).toBe(sent);
+
+        // Stopped a second time, something else is asked instead: that is an
+        // ordinary request, answered from its start, not the rest of the old reply.
+        await expect.poll(status, { timeout: 5_000 }).toBe(ANSWERING);
+        hearNext('Wait.');
+        await expect.poll(status, { timeout: 5_000 }).toBe(STOPPED);
+        clearSpoken();
+        hearNext('tell me something else');
+        await expect.poll(() => replies().count(), { timeout: 15_000 }).toBe(before + 2);
+        await expect.poll(sentencesSaid).toEqual(reply);
+        expect(await users().count()).toBe(sent + 1);
+        expect((await heard()).said).toEqual([]);
+      });
     });
 
     it('changes the wake phrase while listening only after a yes in the native dialog', async () => {

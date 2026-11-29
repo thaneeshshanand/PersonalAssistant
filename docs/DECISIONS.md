@@ -573,7 +573,7 @@ The model is fetched only by `npm run speech:model`, from the one address in `ap
 `npm run speech:check` plays a recording made with a Mac voice into the built app through Chromium's stand-in microphone and checks the words that arrive in the message box. It is local only, not on GitHub, since it needs the model, the Mac's voices and its graphics chip. Running from source with a recording named, the app lets Chromium's audio service read it.
 
 ### D-106 · Hands-free listens in the app; the end of speech is heard
-23 Nov 2026 · In force · What it says about approvals is extended by D-109; with always listening on, the voice session (D-113) takes the place of hands-free · while the natural voice reads a reply, stop words are heard (D-124)
+23 Nov 2026 · Replaced by D-126: Hands-free is removed · Before that: what it says about approvals was extended by D-109; with always listening on, the voice session (D-113) took the place of hands-free; while the natural voice read a reply, stop words were heard (D-124)
 Replaces D-100 and D-101. Hands-free now starts listening in the app (D-102) instead of Dictation, and is offered only while Listen in the app is on. `host.dictation.start` and the code behind it are gone, so the app no longer starts Dictation at all; the dictation key still works in the message box as a feature of macOS, with no help from the app.
 The end of what you say is heard, not guessed: the listening window says when speech starts and when it has paused (D-103), and the words of each stretch arrive in the message box. The three-second countdown to sending starts once words have arrived and you have paused, and starting to speak again, typing or Escape stops it. The two-second wait for the message box to stand still is gone. Listening is stopped before sending, and starts again only after the reply has been read aloud, so the assistant does not hear itself.
 Everything else in D-101 holds. Approvals stay a click: what is heard only goes into the message box, hands-free ends when an approval is asked for, and while one is waiting nothing can be sent. It also ends on the switch, Escape, pausing, the window losing focus or being hidden, listening stopping for any other reason, and thirty seconds with no words. It is off whenever the app starts and is not a setting.
@@ -637,7 +637,7 @@ Replaces, for always listening only, D-102's "listening starts only while the ap
 Costs: the microphone is open whenever the app runs, and macOS shows its orange dot all the time.
 
 ### D-113 · The voice session lives in the main process, and only fixed words answer a confirmation
-24 Nov 2026 · In force · "Keeps it off while anything is read aloud" is replaced by D-124 for a reply read by the natural voice
+24 Nov 2026 · In force · "Keeps it off while anything is read aloud" is replaced by D-124 for a reply read by the natural voice · Hands-free, which it says is hidden while always listening is on, is removed (D-126)
 A small state machine in the main process (`src/main/voice-session.ts`, unit-tested with its own clock) runs always listening, because the chat page's timers cannot be trusted while its window is hidden. Its states: waiting for the phrase, taking a request (8 seconds after the phrase alone, with a beep), replying, the follow-up (8 seconds after a reply has been read, without the phrase), confirming, and needs-click.
 - It owns the microphone and keeps it off while anything is read aloud: the chat says when it starts and stops reading (`host.voice.speaking`), and the natural voice's own state counts too. If the chat never says it stopped, the microphone comes back after two minutes. Getting this wrong opens the microphone early or late; it approves nothing.
 - A request heard after the phrase is handed to the chat as `host.listen.heard` with `send: true`, after selecting the chat section (`host.navigate` now takes `chat`). A request that is only "cancel" or "never mind" is dropped.
@@ -659,7 +659,7 @@ The chat's part in always listening (step 4 of `features/always-listening.md`). 
 Turned down: making Hands-free a client of the session, as the brief suggested; with always listening on it would do nothing the session does not.
 
 ### D-124 · A stop word interrupts a reply; nothing else is heard while it speaks
-25 Nov 2026 · In force · Replaces "it listens again only after the reply has been read aloud" in D-106 and "keeps it off while anything is read aloud" in D-113, for a reply read by the natural voice · "A stop does what the Stop button does" is replaced by D-125: the reading stops and can be read on
+25 Nov 2026 · In force · Replaces "it listens again only after the reply has been read aloud" in D-106 and "keeps it off while anything is read aloud" in D-113, for a reply read by the natural voice · "A stop does what the Stop button does" is replaced by D-125: the reading stops and can be read on · What it says of hands-free is replaced by D-126: only the voice session listens for stop words
 You asked to be able to interrupt the assistant while it speaks, and chose a fixed list of words ("no", "wait" and the like) over any speech, in both always listening and hands-free. Until now the microphone was off whenever the app spoke, and `features/always-listening.md` left interrupting out because it "needs echo cancelling".
 What: while a reply is under way and the natural voice is the one that reads, the listening window listens in a third way, interrupt mode. It can do one thing: stop the reply.
 - The words are fixed, in `src/listen/interrupt.ts` (unit-tested): stop, wait, no, hold on, hang on, pause, quiet, enough, that's enough, never mind, cancel, one moment, one second, excuse me, and the wake phrase, in hands-free too. What was heard must begin with one, after at most one filler ("okay, stop"). Two or three words that end with the phrase's last word also count ("Dear assistant"), because the first word is the one that gets clipped. English only, like the confirmation words; in another language only the wake phrase interrupts. "Okay", "yes" and "you" are left out, since the model writes them for noise, and no word on the list can approve a confirmation (tested).
@@ -696,7 +696,7 @@ Turned down: stopping on any speech (any voice in the room, or leaked echo, woul
 Costs: shown the stop words, the model will now and then write one for a short sound that was not one, so a reply can stop that nobody stopped; that is why only short stretches are read that way. The microphone is open during a reply, in hands-free too, though only stop words leave the page. Anyone's "stop" stops the reply. What you say after the stop word in the same breath is lost. A stop is acted on after you finish the word and the model has read it, not at your first sound. Switching between ways of listening reopens the microphone, so a Bluetooth headset can lose the first moment after the beep (see the known limits).
 
 ### D-125 · "Continue" reads a stopped reply on; a stopped turn may only finish its words
-28 Nov 2026 · In force · Replaces "a stop does what the Stop button does" in D-124, for a stop by voice
+28 Nov 2026 · In force · Replaces "a stop does what the Stop button does" in D-124, for a stop by voice · "In hands-free the chat matches the word itself" is replaced by D-126: only the main process matches it
 You found that after stopping a reply by voice, saying "continue" was sent as a new message, and the model looked everything up again and answered from the start: it is replayed only the words of earlier messages, never what the tools returned. You chose that "continue" reads the same reply on with no model involved, and that a reply still being written when you say stop finishes writing in silence but takes no further action.
 What, in the core: a new client request, `chat.settle`, beside `chat.cancel`. It is never a tool, and it can only take powers away.
 - A settled turn goes on writing. From that moment the gateway refuses every tool it asks for, before anything is looked at, and logs each as rejected with "The user said stop." The model is told to finish in words.
@@ -716,6 +716,23 @@ Why not let the stopped turn carry on as it was: "stop" said aloud can mean "sto
 Turned down: keeping what the tools returned so the model could continue (slower, a model call, and it may still repeat itself); cancelling as before and reading on only what had been written (a reply cut off part-way would stay cut off).
 Costs: a turn stopped while it was still looking things up will say it was stopped rather than answer. The Stop button and Escape still end the reply outright. The sentence you stopped in is read again from its start. A reply read by a Mac voice cannot be stopped by voice (D-124), so there is nothing to read on. In another language than English a stopped reply cannot be read on by voice.
 You tried it by ear from source on 28 Nov 2026, in always listening, and reported it working: stopping early then continuing, stopping several times in one reply, and stopping then asking something else. What is left to try is in the roadmap, item 12. In the app tests only a reply that had finished writing is stopped and read on; a reply stopped while still writing is covered in the core's tests and the voice session's.
+
+### D-126 · Hands-free is removed; always listening is the one way to talk without Send
+28 Nov 2026 · In force · Replaces D-106, and what D-124 and D-125 say of hands-free
+You could not find the Hands-free button, because it is hidden while always listening is on (D-113), and asked whether it was still needed. Told what each does that the other does not, you chose to remove it.
+
+- The button, its countdown and its status line are gone from the chat, with `useHandsFree.ts`. What the microphone button hears is put in the message box and waits for Send, as before.
+- The page can no longer ask the host to listen for stop words. `host.listen.start` takes no parameters at all, and one that carries any is refused. Listening while a reply is read is started only by the voice session in the main process.
+- A resume word is matched only in the main process. The chat page no longer reads the list.
+- Reading every reply aloud whatever Speak replies says is now the voice session's alone.
+
+Why: always listening does the same job through the main process, which owns the microphone and decides what a heard word may do. Hands-free was a second path by which heard words became a sent message, decided in the page, and every change to voice had to be built and tested twice. Removing it takes a power from the page and leaves one path.
+
+Costs: with always listening off, nothing is sent by voice, and a reply cannot be stopped or read on by voice; both need always listening. Talking without the wake phrase, with the microphone open only while the window is in front and for at most thirty quiet seconds, is gone: always listening keeps the microphone open whenever the app runs, and asks for the phrase except in the few seconds after a reply.
+
+The app tests of a stop word and of reading on, which ran through Hands-free, now run with always listening on and the natural voice, with the same checks. The test that a Mac voice cannot be listened over now shows two things: the page's request is refused whatever it carries, and with always listening on nothing is heard while a Mac voice reads.
+
+Turned down: keeping it and saying in Settings when it is offered (two paths stay); making it a client of the voice session (D-113 turned this down already: it would do nothing the session does not).
 
 ## The look
 

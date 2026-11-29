@@ -1,6 +1,6 @@
 # Natural voice: a voice model inside the app reads replies
 
-Status: built 23 Nov 2026 (D-107, D-108). Written 23 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md) and [listening.md](listening.md), which are built; the listening window is the pattern to copy.
+Status: built 23 Nov 2026 (D-107, D-108). Written 23 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md) and [listening.md](listening.md), which are built; the listening window is the pattern to copy. Hands-free, mentioned here, was removed on 28 Nov 2026 (D-126).
 
 ## What the owner asked for
 

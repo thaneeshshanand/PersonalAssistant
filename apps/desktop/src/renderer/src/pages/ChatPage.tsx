@@ -10,9 +10,7 @@ import { useCoreEvent } from '../lib/events';
 import { engineLabel, errorMessage, routeSourceLabel } from '../lib/format';
 import { SentenceStream } from '../lib/speakable';
 import { speaker, useSpeaking, useSpeechSettings } from '../lib/speech';
-import { COUNTDOWN_SECONDS, useHandsFree } from '../lib/useHandsFree';
 import { useListening } from '../lib/useListening';
-import { isResume } from '../../../listen/resume';
 import { useProviders } from '../lib/useProviders';
 import { useVoiceSession, voiceStatus } from '../lib/useVoiceSession';
 
@@ -37,8 +35,6 @@ export function ChatPage({ paused }: { paused: boolean }) {
   const [live, setLive] = useState<LiveTurn | null>(null);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [draft, setDraft] = useState('');
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
   const [tier, setTier] = useState<'auto' | Tier>('auto');
   const [provider, setProvider] = useState('auto');
   const ready = useProviders().providers.filter((item) => item.ready);
@@ -94,7 +90,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
     return true;
   };
 
-  // What is heard is added to the message box. Only hands-free sends it, after a countdown; it never answers an approval.
+  // What is heard is added to the message box and waits there for Send; it never answers an approval.
   // A request the voice session heard after the wake phrase is sent at once, marked spoken (D-113):
   // the wake phrase is the intent, and the core then asks before any change (D-109).
   const listening = useListening({
@@ -104,49 +100,35 @@ export function ChatPage({ paused }: { paused: boolean }) {
         void send({ text, spoken: true });
         return;
       }
-      // Hands-free: "continue" after a stop reads the same reply on, and is no message (D-125).
-      if (stopped.current !== null && draftRef.current.trim() === '' && isResume(text) && readOn()) return;
       setDraft((current) => (current.trim() === '' ? text : `${current.trimEnd()} ${text}`).slice(0, MESSAGE_LIMIT));
     },
     onError: setError,
   });
   const voice = useVoiceSession({ approvals, speaking });
 
-  const handsFree = useHandsFree({
-    // A reply stopped by voice is not in the way: what you say next is heard while it finishes writing.
-    busy: (live !== null && stoppedReply !== 'writing') || speaking,
-    held: approvals.length > 0 || paused,
-    interruptible,
-    draft,
-    listen: listening,
-    send: () => send(),
-  });
-
-  // Hands-free and the voice session read every reply aloud, whatever Speak replies says.
-  speakingRef.current = speakReplies || handsFree.on || voice.active;
+  // The voice session reads every reply aloud, whatever Speak replies says.
+  speakingRef.current = speakReplies || voice.active;
 
   useEffect(() => {
-    if (!speakReplies && !handsFree.on && !voice.active) stopSpeaking();
-  }, [speakReplies, handsFree.on, voice.active]);
+    if (!speakReplies && !voice.active) stopSpeaking();
+  }, [speakReplies, voice.active]);
 
-  // Escape stops the voice, hands-free and listening, wherever the focus is.
+  // Escape stops the voice and listening, wherever the focus is.
   useEffect(() => {
-    if (!speaking && !handsFree.on && !listening.on) return;
+    if (!speaking && !listening.on) return;
     const onKey = (event: globalThis.KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
       silence();
-      handsFree.stop();
       if (listening.on) listening.stop();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [speaking, handsFree.on, listening.on]);
+  }, [speaking, listening.on]);
 
   useEffect(() => {
     if (!paused) return;
     forgetStopped();
     stopSpeaking();
-    handsFree.stop();
     if (listening.on) listening.stop();
   }, [paused]);
 
@@ -298,8 +280,6 @@ export function ChatPage({ paused }: { paused: boolean }) {
   });
 
   useCoreEvent('approval.requested', (request) => {
-    // An approval is answered with a click, never by voice: hands-free ends here.
-    handsFree.stop();
     setApprovals((previous) => [...previous.filter((item) => item.id !== request.id), request]);
   });
   useCoreEvent('approval.resolved', ({ id }) => {
@@ -353,7 +333,6 @@ export function ChatPage({ paused }: { paused: boolean }) {
     void send();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.key !== 'Escape' && !event.nativeEvent.isComposing) handsFree.typed();
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void send();
@@ -361,7 +340,6 @@ export function ChatPage({ paused }: { paused: boolean }) {
   };
 
   const startNew = (): void => {
-    handsFree.stop();
     silence();
     setConversationId(null);
     setMessages([]);
@@ -371,8 +349,6 @@ export function ChatPage({ paused }: { paused: boolean }) {
   /** A reply was stopped by voice and a resume word would read it on; the words are English. */
   const canReadOn = stoppedReply !== 'none' && listenLanguage === 'en';
   const empty = messages.length === 0 && live === null;
-  // Hands-free is offered once you have sent something in this conversation.
-  const talked = live !== null || messages.some((message) => message.role === 'user');
 
   return (
     <div className="flex h-full flex-col">
@@ -437,27 +413,9 @@ export function ChatPage({ paused }: { paused: boolean }) {
         </p>
       )}
 
-      {listening.on && !handsFree.on && !alwaysListen && (
+      {listening.on && !alwaysListen && (
         <p className="meta shrink-0 px-11 pb-1.5" role="status" data-testid="listening-status">
           {listening.loading ? 'Getting ready to listen.' : 'Listening. Click the microphone or press Escape to stop.'}
-        </p>
-      )}
-
-      {handsFree.on && (
-        <p className="meta shrink-0 px-11 pb-1.5" role="status" data-testid="hands-free-status">
-          {handsFree.countdown !== null
-            ? `Sending in ${handsFree.countdown === 0 ? 1 : handsFree.countdown}. Type or press Escape to stop.`
-            : handsFree.typing
-              ? 'Hands-free is waiting for you to send what you typed.'
-              : handsFree.listening
-                ? listening.hearing
-                  ? 'Hearing you.'
-                  : canReadOn
-                    ? 'Stopped. Say continue to go on, or ask something else.'
-                    : 'Listening. Speak, then pause.'
-                : interruptible && listening.on
-                  ? 'Hands-free: say stop or wait to interrupt.'
-                  : 'Hands-free: listening starts again after the reply.'}
         </p>
       )}
 
@@ -506,7 +464,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
               </option>
             ))}
           </select>
-          {listenInApp && !alwaysListen && !handsFree.on && (
+          {listenInApp && !alwaysListen && (
             <button
               type="button"
               onClick={listening.toggle}
@@ -518,18 +476,6 @@ export function ChatPage({ paused }: { paused: boolean }) {
               data-testid="listen-button"
             >
               <Icon name="microphone" />
-            </button>
-          )}
-          {listenInApp && !alwaysListen && (talked || handsFree.on) && (handsFree.on || !listening.on) && (
-            <button
-              type="button"
-              onClick={handsFree.toggle}
-              aria-pressed={handsFree.on}
-              disabled={paused && !handsFree.on}
-              className={`btn h-11.5 px-4 ${handsFree.on ? 'btn-primary' : ''}`}
-              title={`Reads each reply aloud, then listens on this Mac. What you say is sent ${COUNTDOWN_SECONDS} seconds after you pause.`}
-            >
-              Hands-free
             </button>
           )}
           {speaking && (

@@ -401,7 +401,7 @@ function VoiceSettings({
             <span>Say stop to interrupt</span>
           </label>
           <p className="meta mt-1">
-            With hands-free or always listening on, say stop, wait or no while a reply is read and it stops. Then say
+            With always listening on, say stop, wait or no while a reply is read and it stops. Then say
             what you want. Only those words are heard while the assistant speaks. This works with the natural voice;
             a reply read by a Mac voice cannot be interrupted, because the microphone would hear it.
           </p>

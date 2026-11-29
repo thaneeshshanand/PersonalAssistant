@@ -60,7 +60,7 @@ For a new tool, capability, provider, or anything that reaches outside the app:
 npm run typecheck && npm test && npm run test:e2e
 ```
 
-Chain with `&&`, never `;`, so a failure stops the commit. Leave the Mac alone while the app tests run, about a minute: listening and hands-free end when the app's window is no longer in front, so clicking into another app fails the "voice > hands-free" tests. For anything visual also run `npm run screens` (and `npm run screens -- 880x560` for the smallest window) and look at both looks in `test-results/`. For packaging also run `npm run package && npm run package:verify`; the package needs the speech model, fetched once with `npm run speech:model`. The other commands are in the README.
+Chain with `&&`, never `;`, so a failure stops the commit. Leave the Mac alone while the app tests run, about a minute: listening by the microphone button ends when the app's window is no longer in front, so clicking into another app fails the "voice > listening" tests. For anything visual also run `npm run screens` (and `npm run screens -- 880x560` for the smallest window) and look at both looks in `test-results/`. For packaging also run `npm run package && npm run package:verify`; the package needs the speech model, fetched once with `npm run speech:model`. The other commands are in the README.
 
 ## How the work goes
 

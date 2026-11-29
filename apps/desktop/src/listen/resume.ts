@@ -1,12 +1,11 @@
 /**
  * Whether what was heard asks for a reply that was stopped by voice to be
- * read on (D-125). Used by the voice session in the main process, and by the
- * chat for hands-free.
+ * read on (D-125). Used only by the voice session in the main process (D-126).
  *
  * The words are a fixed list and must be all that was said, like the words
  * that answer a confirmation. A match only reads the rest of a reply that is
  * already written: it is no request, reaches no model and answers nothing.
- * English only; in another language a stopped reply is read on with a click.
+ * English only; in another language a stopped reply cannot be read on by voice.
  */
 
 /** Left out on purpose: "go ahead", "okay" and "yes", which sound like approval. */

@@ -1,6 +1,6 @@
 # Interrupting the assistant by voice
 
-Status: built 25 Nov 2026 (D-124). Tried by ear on 28 Nov and found to miss about half the stop words; the reading was changed that day (short stretches are read again with the stop words shown, a clipped wake phrase counts, and the phrase stops a reply in hands-free too). Since D-125 a stop by voice no longer ends the reply: "continue" reads it on; tried by ear from source on 28 Nov, in always listening, and reported working (stop early then continue, several stops in one reply, stop then a new request). Where this brief differs, D-124 and D-125 are right.
+Status: built 25 Nov 2026 (D-124). Tried by ear on 28 Nov and found to miss about half the stop words; the reading was changed that day (short stretches are read again with the stop words shown, a clipped wake phrase counts, and the phrase stops a reply in hands-free too). Since D-125 a stop by voice no longer ends the reply: "continue" reads it on; tried by ear from source on 28 Nov, in always listening, and reported working (stop early then continue, several stops in one reply, stop then a new request). Where this brief differs, D-124 and D-125 are right. Hands-free was removed on 28 Nov 2026 (D-126), so interrupting and continuing work in always listening only.
 
 ## What the owner asked for
 

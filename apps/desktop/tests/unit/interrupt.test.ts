@@ -51,9 +51,9 @@ describe('interrupting a reply by voice', () => {
   });
 
   it('takes only the stop words where there is no wake phrase', () => {
-    const handsFree = { phrase: null, english: true };
-    expect(matchInterrupt('Wait.', handsFree)).toBe(true);
-    expect(matchInterrupt('Hey Assistant', handsFree)).toBe(false);
+    const noPhrase = { phrase: null, english: true };
+    expect(matchInterrupt('Wait.', noPhrase)).toBe(true);
+    expect(matchInterrupt('Hey Assistant', noPhrase)).toBe(false);
   });
 
   it('stops on the phrase with its first word clipped, but not on its name inside other talk', () => {

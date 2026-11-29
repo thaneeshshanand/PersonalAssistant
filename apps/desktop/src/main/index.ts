@@ -241,7 +241,6 @@ function start(): void {
     getChatWindow: () => mainWindow,
     toChat: (topic, payload) => forwardEvent(mainWindow, topic, payload),
     toSession: (heard) => voice?.heard(heard),
-    onStopWord: stopReply,
     toSessionState: (state) => {
       if (state.problem !== null) console.error(`[main] Always listening stopped: ${state.problem}`);
     },

@@ -758,11 +758,10 @@ export const hostApi = {
    */
   'host.listen.start': {
     /**
-     * `interrupt`: a reply is under way, so only a stop word is heard and no
-     * text comes back (D-124). Refused unless that setting is on and the
-     * natural voice is the one that reads.
+     * Nothing may be asked for with it: listening for stop words while a reply
+     * is read belongs to the voice session in the main process (D-126).
      */
-    params: z.object({ interrupt: z.boolean().optional() }).strict(),
+    params: z.object({}).strict(),
     result: ListenState,
   },
   'host.listen.stop': { params: NoParams, result: ListenState },

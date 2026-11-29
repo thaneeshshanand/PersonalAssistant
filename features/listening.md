@@ -1,6 +1,6 @@
 # Listening: on-device speech to text inside the app
 
-Status: built 23 Nov 2026 (whisper-medium chosen; D-102 to D-106). Not yet checked by ear; see "Checking it by ear" below and the roadmap. Written 20 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md), which is built.
+Status: built 23 Nov 2026 (whisper-medium chosen; D-102 to D-106). Not yet checked by ear; see "Checking it by ear" below and the roadmap. Written 20 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first. This follows [voice.md](voice.md), which is built. Hands-free, described here, was removed on 28 Nov 2026 (D-126); the microphone button stays.
 
 ## What the owner asked for
 

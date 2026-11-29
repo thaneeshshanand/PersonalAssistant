@@ -109,7 +109,7 @@ apps/desktop/src/
                   into out/card: main.ts (the cards, the chime, a Mac voice)
   renderer/src/   App.tsx, sections.ts, pages/ (one per screen), components/,
                   lib/ (the typed clients and small hooks; speech.ts and
-                  speakable.ts read replies aloud, useHandsFree.ts is hands-free,
+                  speakable.ts read replies aloud,
                   useListening.ts is the microphone button),
                   styles.css (all styling)
 ```

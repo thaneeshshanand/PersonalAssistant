@@ -32,7 +32,8 @@ import { APP_SCHEME } from './origin';
  * decides what reaches the chat. In wake mode only what followed the wake
  * phrase is taken from the page (D-111).
  *
- * In interrupt mode (D-124) a reply is being read aloud. Only a stretch that
+ * In interrupt mode (D-124), which only the session can ask for (D-126), a
+ * reply is being read aloud. Only a stretch that
  * begins with a stop word is taken, it is checked again here, and what goes
  * on from here is only that a stop was heard, never the words.
  */
@@ -63,8 +64,8 @@ export interface Heard {
 }
 
 export interface Listening {
-  /** `interrupt`: for hands-free while a reply is under way, stop words only (D-124). */
-  start(language: ListenLanguage, interrupt?: InterruptOptions | null): Promise<ListenState>;
+  /** Listening for the chat's microphone button: every stretch, into the message box. */
+  start(language: ListenLanguage): Promise<ListenState>;
   stop(): ListenState;
   /** Closes the window and lets the model go. */
   close(): void;
@@ -80,8 +81,6 @@ export interface ListeningOptions {
   toChat: (topic: 'host.listen.heard' | 'host.listen.state', payload: unknown) => void;
   /** What the session hears, already checked here. */
   toSession: (heard: Heard) => void;
-  /** A stop word was heard while the chat's hands-free had a reply under way (D-124). */
-  onStopWord: () => void;
   /** How listening is going while the session owns it. */
   toSessionState: (state: ListenState) => void;
   pageRoot: string;
@@ -189,7 +188,6 @@ export function createListening(options: ListeningOptions): Listening {
   /** A stop word while a reply is read. Only that it was heard goes on, never the words. */
   const stopHeard = (): void => {
     if (owner === 'session') options.toSession({ text: '', woke: false, stop: true });
-    else if (owner === 'chat') options.onStopWord();
   };
 
   /** The one way text reaches the chat window from here: a string of message size, nothing else. */
@@ -474,7 +472,7 @@ export function createListening(options: ListeningOptions): Listening {
     }, STAND_IN_POLL_MS);
   };
 
-  async function start(language: ListenLanguage, interrupt: InterruptOptions | null = null): Promise<ListenState> {
+  async function start(language: ListenLanguage): Promise<ListenState> {
     if (owner === 'session') {
       throw new RpcError('refused', 'Always listening is on; the assistant is already listening.');
     }
@@ -484,28 +482,20 @@ export function createListening(options: ListeningOptions): Listening {
     }
     if (idle) clearTimeout(idle);
     idle = null;
-    const sameWay = (interrupting !== null) === (interrupt !== null);
-    if (current.state !== 'off' && sameWay && !stopSent) return current;
+    if (current.state !== 'off' && !stopSent) return current;
     const ask = (chatAsk += 1);
     if (current.state !== 'off') {
-      // Listening one way and asked for the other, or still stopping: the
-      // page finishes first, and its "off" is not the end of listening.
-      if (!stopSent) {
-        stop();
-        // That stop is this start's own, not one that overtakes it.
-        chatAsk = ask;
-      }
-      // With a real page the stop is answered later; the stand-in is off at once.
+      // Still stopping: the page finishes first, and its "off" is not the end of listening.
       if (!isOff()) await new Promise<void>((resolve) => afterOff.push(resolve));
       if (ask !== chatAsk) return current;
     }
     owner = 'chat';
     wakePhrase = null;
-    interrupting = interrupt;
+    // The chat never listens for stop words: that is the session's alone (D-126).
+    interrupting = null;
 
     if (standInFile === undefined) {
-      // Stop words are read by the wake model.
-      if (!(await checkModel()) || (interrupt !== null && !(await checkWakeModel()))) {
+      if (!(await checkModel())) {
         report({ state: 'off', problem: 'model' });
         throw new RpcError(
           'unavailable',
@@ -547,10 +537,6 @@ export function createListening(options: ListeningOptions): Listening {
 
     if (standInFile !== undefined) {
       report({ state: 'listening', problem: null });
-      if (interrupt !== null) {
-        pollStandInForChat();
-        return current;
-      }
       let lines: string[] = [];
       try {
         lines = readFileSync(standInFile, 'utf8').split('\n').filter((line) => line.trim() !== '');
@@ -565,7 +551,7 @@ export function createListening(options: ListeningOptions): Listening {
     }
 
     report({ state: 'loading', problem: null });
-    window.webContents.send('listen:command', { kind: 'start', language, wake: null, interrupt, words });
+    window.webContents.send('listen:command', { kind: 'start', language, wake: null, interrupt: null, words });
     return current;
   }
 

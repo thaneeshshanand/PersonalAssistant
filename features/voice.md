@@ -1,6 +1,6 @@
 # Voice: talk to the assistant, hear it reply
 
-Status: built on 20 Nov 2026 (D-098 to D-101). Reading replies aloud stands as built. Listening through macOS Dictation and the Dictation-driven hands-free were replaced on 23 Nov 2026 by listening in the app ([listening.md](listening.md), D-102 to D-106), so what this page says about D-078 and about starting Dictation is history. Not yet checked by ear end to end; see "Checking it by ear". Written 20 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first; its rules apply to every step here.
+Status: built on 20 Nov 2026 (D-098 to D-101). Reading replies aloud stands as built. Listening through macOS Dictation and the Dictation-driven hands-free were replaced on 23 Nov 2026 by listening in the app ([listening.md](listening.md), D-102 to D-106), so what this page says about D-078 and about starting Dictation is history. Not yet checked by ear end to end; see "Checking it by ear". Written 20 Nov 2026 for whoever builds it. Read [CLAUDE.md](../CLAUDE.md) first; its rules apply to every step here. Hands-free was removed altogether on 28 Nov 2026 (D-126).
 
 ## What the owner asked for
 

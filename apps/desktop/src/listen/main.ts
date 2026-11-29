@@ -177,7 +177,7 @@ class Capture {
       this.warm = this.warmth.push(samples, performance.now());
       if (this.warm) this.nowWarm();
     } else if (this.cutter.speaking !== before) {
-      // Saying when speech starts and stops lets hands-free wait while you talk.
+      // Saying when speech starts and stops lets the session wait while you talk.
       window.listening.state({ state: this.cutter.speaking ? 'hearing' : 'listening', problem: null });
     }
     if (cut) this.transcribe(cut);
