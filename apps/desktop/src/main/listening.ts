@@ -435,8 +435,9 @@ export function createListening(options: ListeningOptions): Listening {
     wakePhrase = interrupt ? null : (mode.wake?.phrase ?? null);
     if (idle) clearTimeout(idle);
     idle = null;
-    if (current.state !== 'off' && accepting) {
-      // Already listening for the session: a change of mode starts over.
+    if (current.state !== 'off' && accepting && !chatTail) {
+      // Already listening for the session: a change of mode starts over. Taken
+      // over from the button, its stop has been sent already.
       window?.webContents.send('listen:command', { kind: 'stop' });
     }
     // Stop words are read by the wake model, as the wake phrase is.

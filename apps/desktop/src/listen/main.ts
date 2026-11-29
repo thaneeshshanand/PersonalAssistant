@@ -281,6 +281,10 @@ async function stop(): Promise<void> {
     stopping = current.close();
     await stopping;
     stopping = null;
+  } else if (stopping) {
+    // A second stop while the first is still reading what it had heard:
+    // "off" is said only after that has been handed back, never before it.
+    await stopping;
   }
   window.listening.state({ state: 'off', problem: null });
 }
