@@ -153,6 +153,18 @@ Turned down: one todo per line of the note, and copying the text into the todo's
 Costs: after the assistant reads a note, every change in that conversation asks. Text you paste into a note can reach any provider you have switched on. A title is not fenced, so a note's title is trusted as a todo's is. There is no screen yet to bring a removed note back.
 Guard: `notes.test.ts`; `stores.test.ts`: "a todo linked to a note"; `conformance.test.ts`; `background.test.ts`: "queues a change to a note as well…".
 
+### D-129 · Dictation into a note is a tool-less rewrite of an unsaved draft
+29 Nov 2026 · In force
+You asked to dictate into a note, with the dictation understanding you the way Claude's own does: "add these items as a list" makes a list rather than writing those words down.
+Dictating through the chat assistant would not do. A spoken turn confirms every change aloud (D-109), so each line would need a yes, and the assistant would have to read the note, after which every change needs a click (D-127). Loosening either rule for dictation would loosen it for everything that is heard.
+So dictation does not go through the assistant or the gateway. `notes.dictate` is a client request (D-116). It takes the text on screen and one stretch of speech and asks a model that has no tools, no history and no memory what the text should now be: the words added at the end, the text reworked, the last change taken back, or nothing. The core checks the answer against a strict shape and the note's size, and hands the new draft back to the screen. It stores nothing. An answer that is not exactly the expected shape, is too long, is late (20 seconds) or fails changes nothing.
+You chose that the draft stays on screen until you save it: a fixed word or the Save button stores it through the ordinary `notes.update`, and "Keep as it was" drops it. One confirmation covers the whole dictation, and nothing the microphone picks up reaches a stored note by itself.
+What a planted line in a note can do here: at most, make the model return a different draft of that same note, which you see before saving and can drop. It cannot reach a tool, another note, or anything outside the app, because the model is given none and the answer is only ever text.
+The text and the speech go to the model as two JSON strings, which neither can break out of. The everyday model of the provider that answers chat is used; a note is not private content (D-127), so no provider is ruled out. Dictation is refused while the assistant is paused. The activity log records that a note was dictated into and how many characters were heard, never the words.
+Turned down: storing each stretch as it lands, with an undo. Nothing would be lost if you walked away, but whatever the microphone heard would be written with no confirmation. Sending the note to the model as fenced text, as tools do: the model has to hand the text back, and escaping it would damage it.
+Costs: every stretch of speech is a model call, about as slow as the standard model plus the three seconds listening already takes. A model can misread content as an instruction or the other way round; "scratch that" and "Keep as it was" are the way back. An unsaved draft is lost if the app closes.
+Guard: `dictation.test.ts`.
+
 ### D-131 · The assistant may put one of your notes on screen
 29 Nov 2026 · In force
 You asked to be able to tell the assistant to open a note. Until now nothing the assistant did could move the screen: only the main process could, after a click on a notification. `note_show` takes a note's id and, when the gateway lets it run, the core sends `notes.show` with that id; the app then opens that note on the Notes screen. The window is not raised or focused.

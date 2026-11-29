@@ -6,6 +6,7 @@ import {
   type EngineEvent,
   type EngineTurnInput,
 } from './engine';
+import { DICTATION_MARK } from '../notes/dictation';
 
 /**
  * A scripted stand-in for a model. Tests use it to drive the gateway with
@@ -37,9 +38,38 @@ export function isRiskCheck(input: CompletionInput): boolean {
   return input.prompt.includes('<proposed_action>');
 }
 
-/** Grades every request "standard" and finds every action in keeping with the request. */
+/** True when a one-shot question is dictation into a note (D-129). */
+export function isDictation(input: CompletionInput): boolean {
+  return input.prompt.startsWith(DICTATION_MARK);
+}
+
+/**
+ * Dictation as the scripted engine takes it: "make that a list" puts a dash
+ * before each line, "scratch that" takes the last change back, "hello there"
+ * is not for the note, and anything else is written down as heard.
+ */
+function scriptedDictation(input: CompletionInput): string {
+  const { note, heard } = JSON.parse(input.prompt.slice(DICTATION_MARK.length, input.prompt.lastIndexOf('</dictation>'))) as {
+    note: string;
+    heard: string;
+  };
+  const said = heard.trim().replace(/[.!?]$/, '');
+  if (/^make that a list$/i.test(said)) {
+    const text = note.split('\n').map((line) => (line === '' || line.startsWith('- ') ? line : `- ${line}`)).join('\n');
+    return JSON.stringify({ action: 'rewrite', text });
+  }
+  if (/^scratch that$/i.test(said)) return '{"action":"undo"}';
+  if (/^hello there$/i.test(said)) return '{"action":"none"}';
+  return JSON.stringify({ action: 'append', text: said });
+}
+
+/** Grades every request "standard", finds every action in keeping with the request, and takes dictation. */
 export const agreeableCompletion: FakeCompletion = (input) =>
-  isRiskCheck(input) ? '{"verdict":"ok","reason":"This matches what you asked for."}' : 'standard';
+  isRiskCheck(input)
+    ? '{"verdict":"ok","reason":"This matches what you asked for."}'
+    : isDictation(input)
+      ? scriptedDictation(input)
+      : 'standard';
 
 export class FakeEngine implements AgentEngine {
   readonly id: string;

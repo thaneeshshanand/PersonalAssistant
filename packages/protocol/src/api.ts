@@ -62,6 +62,9 @@ import {
 const NoParams = z.object({}).strict();
 const Id = z.string().min(1).max(64);
 
+/** The longest text a message can hold, and so the most that can be heard at once. */
+export const MESSAGE_LIMIT = 8000;
+
 export const ClaudeAuthState = z.object({
   /** login: the Claude Code sign-in already on this computer. token: a dedicated token kept by this app. */
   mode: z.enum(['login', 'token']),
@@ -217,6 +220,20 @@ export const api = {
     result: Note,
   },
   'notes.remove': { params: z.object({ id: Id }).strict(), result: NoteSummary },
+  /**
+   * Dictation into an open note (D-129). `draft` is the text on screen and
+   * `heard` one stretch of speech. A model with no tools says what the text
+   * should now be: `text` is the whole new draft. Nothing is stored; the screen
+   * shows the draft and saving is `notes.update`. `undo` asks the screen to go
+   * back to its own earlier draft, and `none` means nothing changed.
+   */
+  'notes.dictate': {
+    params: z.object({ id: Id, draft: NoteBody, heard: z.string().trim().min(1).max(MESSAGE_LIMIT) }).strict(),
+    result: z.discriminatedUnion('action', [
+      z.object({ action: z.enum(['append', 'rewrite']), text: NoteBody }).strict(),
+      z.object({ action: z.enum(['undo', 'none']) }).strict(),
+    ]),
+  },
   'reminders.list': { params: NoParams, result: z.object({ reminders: z.array(Reminder) }) },
   'reminders.add': {
     params: z.object({ message: ReminderMessage, fireAt: DateTime, recurrence: RepeatRule.optional() }).strict(),
@@ -643,9 +660,6 @@ export const ListenState = z.object({
   problem: z.enum(['microphone', 'model']).nullable(),
 });
 export type ListenState = z.infer<typeof ListenState>;
-
-/** The longest text a message can hold, and so the most that can be heard at once. */
-export const MESSAGE_LIMIT = 8000;
 
 /** Events the core pushes to clients. */
 export const events = {

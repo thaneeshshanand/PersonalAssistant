@@ -55,6 +55,7 @@ import { BirthdayStore } from './stores/birthdays';
 import { FolderRefused, FolderStore } from './stores/folders';
 import { MemoryStore } from './stores/memory';
 import { ReminderStore } from './stores/reminders';
+import { Dictation } from './notes/dictation';
 import { NoteStore } from './stores/notes';
 import { TodoStore } from './stores/todos';
 import { createBirthdayTools } from './tools/birthdays';
@@ -309,6 +310,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       .map((candidate) => ({ provider: candidate.id, engine: candidate.engine, model: candidate.table.standard.model }));
   }, onInternalError);
 
+  // Dictation runs on the everyday model of whichever provider would answer a chat (D-129).
+  // A note is not private content, so no provider is ruled out.
+  const dictation = new Dictation(
+    () => providers.candidates().map((candidate) => ({ engine: candidate.engine, model: candidate.table.standard.model })),
+    onInternalError,
+  );
+
   const inbox = new InboxStore(db, clock, changed('inbox'));
   const gateway = new ToolGateway({
     tools: [
@@ -531,6 +539,19 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       const note = direct(() => notes.update(id, patch, ifUpdatedAt));
       audit.append({ kind: 'user.note', actor: 'user', data: { id, action: 'changed', title: note.title } });
       return note;
+    },
+    // The model here has no tools and stores nothing: its answer is a draft for the screen (D-129).
+    'notes.dictate': async ({ id, draft, heard }) => {
+      const title = direct(() => notes.get(id).title);
+      if (acl.paused()) throw new RpcError('refused', 'The assistant is paused.');
+      if (!dictation.ready()) throw new RpcError('refused', 'No model is connected to take dictation.');
+      const result = await dictation.take({ draft, heard });
+      audit.append({
+        kind: 'user.note',
+        actor: 'user',
+        data: { id, action: 'dictated', title, heard: heard.length, result: result.action },
+      });
+      return result;
     },
     'notes.remove': ({ id }) => {
       const { body: _body, ...note } = direct(() => notes.remove(id));

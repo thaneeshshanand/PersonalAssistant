@@ -183,6 +183,10 @@ function standaloneRow(entry: ActivityEntry): Row {
     case 'user.reminder':
       return { ...base, title: `Reminder "${text(entry.data['message'])}" ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'low' }, detail: null };
     case 'user.note':
+      // Dictation is logged for each stretch of speech: that it happened, never what was said.
+      if (entry.data['action'] === 'dictated') {
+        return { ...base, title: `Dictated into note "${text(entry.data['title'])}"`, badge: { text: 'You', tone: 'low' }, detail: null };
+      }
       return { ...base, title: `Note "${text(entry.data['title'])}" ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'low' }, detail: null };
     case 'user.birthday':
       return { ...base, title: `Birthday for "${text(entry.data['name'])}" ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'low' }, detail: null };

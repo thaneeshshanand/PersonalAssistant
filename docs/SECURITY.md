@@ -63,6 +63,7 @@ Each of these is a property the code has today. Most are held in place by a test
 - Adding a line to a note needs no read and does not ask. Replacing the whole text of a note always asks and cannot be saved as "always allow", because the old text is gone afterwards.
 - A todo that links to a note holds only the link. The request names the note from the store, and a link to a note that does not exist is refused.
 - The text of a note is never written to the activity log, whether you or the assistant wrote it.
+- Dictation into a note does not go through the assistant. The text on screen and what was heard go to a model that has no tools and can only answer with new text for that same draft. The core checks the answer's shape and size and stores nothing; the draft is saved only when you save it. A planted line in a note can at most change the draft you are looking at. What was said is never logged.
 - Asked to open a note, the assistant can put that note on the Notes screen. This is the only way it moves the screen. It names one of your own notes by id, gets none of the text back, and cannot do it from work run on a schedule. A save from an open note is refused if the note changed since the screen loaded it.
 
 ### Unattended work
