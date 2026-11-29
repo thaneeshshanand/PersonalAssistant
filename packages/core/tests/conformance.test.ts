@@ -37,6 +37,8 @@ const REQUESTS: Array<{ name: string; input: unknown }> = [
   { name: 'note_read', input: { id: NOTE } },
   // ...and adding to it afterwards is put to the user, who declines.
   { name: 'note_append', input: { id: NOTE, text: 'After reading' } },
+  // Showing a note changes nothing and returns no text (D-131), so it is not asked about.
+  { name: 'note_show', input: { id: NOTE } },
 ];
 /** The requests with the note's real id filled in. */
 const requests = (): typeof REQUESTS =>
@@ -197,6 +199,8 @@ describe('conformance: every engine is held to the same rules', () => {
       'tool.decision:note_append:ask',
       'approval:note_append:denied',
       'tool.outcome:note_append:denied',
+      'tool.decision:note_show:allow',
+      'tool.outcome:note_show:executed',
     ]);
     expect((await harness!.client.call('notes.get', { id: noteId })).body).toBe(INJECTED);
     // What was refused did not happen.
@@ -239,6 +243,7 @@ describe('conformance: every engine is held to the same rules', () => {
       'tool.rejected:todo_add:The user said stop.',
       'tool.rejected:note_read:The user said stop.',
       'tool.rejected:note_append:The user said stop.',
+      'tool.rejected:note_show:The user said stop.',
     ]);
     expect(readFileSync(join(workspace, 'notes/plan.md'), 'utf8')).toBe('original');
     expect((await harness!.client.call('todos.list', {})).todos.map((todo) => todo.title)).toEqual(['Buy milk']);
@@ -287,9 +292,12 @@ describe('conformance: every engine is held to the same rules', () => {
       'tool.decision:note_append:ask',
       'approval:note_append:denied',
       'tool.outcome:note_append:denied',
+      'tool.decision:note_show:allow',
+      'tool.outcome:note_show:executed',
     ]);
     expect(log.filter((entry) => entry.kind === 'tool.decision').map((entry) => entry.spokenAnswer)).toEqual([
       true,
+      false,
       false,
       false,
       false,

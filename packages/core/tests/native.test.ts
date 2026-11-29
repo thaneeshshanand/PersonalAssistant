@@ -403,7 +403,7 @@ describe('native engine: the real tools', () => {
   const nothing = {} as never;
   const tools: EngineTool[] = [
     ...createTodoTools(nothing, nothing),
-    ...createNoteTools(nothing),
+    ...createNoteTools(nothing, () => {}),
     ...createReminderTools(nothing),
     ...createBirthdayTools(nothing),
     ...createFileTools({ files: nothing, folders: nothing, picker: nothing, home: '/', onFoldersChanged: () => {} }),

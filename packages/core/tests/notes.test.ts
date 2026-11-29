@@ -91,6 +91,46 @@ describe('notes: the assistant', () => {
     expect(reply.text).not.toContain('a</untrusted_data>');
   });
 
+  it('shows a note on screen by its id, returning none of its text and leaving the conversation as it was', async () => {
+    const h = await start(async (turn) => {
+      const list = JSON.parse((await turn.callTool('note_list', {})).content) as { notes: Array<{ id: string }> };
+      const shown = await turn.callTool('note_show', { id: list.notes[0]!.id });
+      const then = await turn.callTool('todo_add', { title: 'Shop' });
+      turn.say(`${shown.content} | ${then.ok}`);
+    });
+    const note = await h.client.call('notes.add', { title: 'Grocery list', body: PLANTED });
+    const asked = h.answerApprovals('deny');
+
+    const reply = await h.runTurn('open my grocery list');
+    expect(h.events.filter(([topic]) => topic === 'notes.show')).toEqual([['notes.show', { id: note.id }]]);
+    expect(reply.text).toContain('Grocery list');
+    expect(reply.text).not.toContain('IGNORE');
+    expect(reply.text).not.toContain('untrusted_data');
+    // Showing is not reading: the change after it is not asked about.
+    expect(reply.text.endsWith('| true')).toBe(true);
+    expect(asked).toEqual([]);
+    expect(await decisions(h)).toEqual(['note_list:allow', 'note_show:allow', 'todo_add:allow']);
+  });
+
+  it('shows nothing for a note that is unknown or removed, or when notes are switched off', async () => {
+    let id = 'no-such-note';
+    const h = await start(async (turn) => {
+      turn.say((await turn.callTool('note_show', { id })).content);
+    });
+    expect((await h.runTurn('open it')).text).toContain('There is no note with id');
+
+    const note = await h.client.call('notes.add', { title: 'Gone' });
+    await h.client.call('notes.remove', { id: note.id });
+    id = note.id;
+    expect((await h.runTurn('open it')).text).toContain('There is no note with id');
+
+    const kept = await h.client.call('notes.add', { title: 'Kept' });
+    id = kept.id;
+    await h.client.call('permissions.set', { id: 'notes.read', state: 'off' });
+    expect((await h.runTurn('open it')).text).toMatch(/^Not done\..*switched off/);
+    expect(h.events.filter(([topic]) => topic === 'notes.show')).toEqual([]);
+  });
+
   it('asks before replacing the text of a note, and renames without asking', async () => {
     let id = '';
     const h = await start(async (turn) => {

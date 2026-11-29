@@ -153,6 +153,16 @@ Turned down: one todo per line of the note, and copying the text into the todo's
 Costs: after the assistant reads a note, every change in that conversation asks. Text you paste into a note can reach any provider you have switched on. A title is not fenced, so a note's title is trusted as a todo's is. There is no screen yet to bring a removed note back.
 Guard: `notes.test.ts`; `stores.test.ts`: "a todo linked to a note"; `conformance.test.ts`; `background.test.ts`: "queues a change to a note as well…".
 
+### D-131 · The assistant may put one of your notes on screen
+29 Nov 2026 · In force
+You asked to be able to tell the assistant to open a note. Until now nothing the assistant did could move the screen: only the main process could, after a click on a notification. `note_show` takes a note's id and, when the gateway lets it run, the core sends `notes.show` with that id; the app then opens that note on the Notes screen. The window is not raised or focused.
+It is a read at no risk under the existing "notes: read" capability, so it runs unasked, typed or spoken. It returns the note's title and none of its text, so it is not a read of the note: it does not make the conversation ask. An id that matches no note is refused, and so is a run on a schedule, which has nobody to show anything to.
+What this gives the model: it can change which of your own notes you are looking at. It cannot show anything else, start dictation, save, or reach a setting. A planted instruction it had read could flip the screen to a note; the note is yours and nothing is sent anywhere.
+Also in this change: an open note reloads when it changes elsewhere, and a save from the screen says when the note last changed as the screen saw it, so it can never silently replace a line the assistant added meanwhile.
+Turned down: a link on the chat's tool line that you click. Safer by a hair, but no use when you are talking to the app from across the room.
+Costs: the screen can change without a click from you. Leaving the note is one click.
+Guard: `notes.test.ts`: "shows a note on screen by its id…", "shows nothing for a note that is unknown or removed…"; `background.test.ts`: "cannot move the screen to a note while nobody is there"; `conformance.test.ts`; app test: "lets the assistant start a note, which then shows on the Notes screen".
+
 ## Security
 
 ### D-023 · Nothing is allowed unless it is a switched-on capability

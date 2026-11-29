@@ -397,7 +397,7 @@ export class ToolGateway {
     if (turn.wordsOnly?.aborted) return refuse(decision.risk, STOPPED_REASON);
 
     try {
-      const output: unknown = await tool.execute(input, { tainted: turn.state.tainted });
+      const output: unknown = await tool.execute(input, { tainted: turn.state.tainted, attended: turn.mode === 'interactive' });
       const effect = assessment.effect ?? tool.effect;
       if (effect !== 'read') turn.state.writes += 1;
       if (tool.returnsUntrusted) turn.state.tainted = true;
@@ -470,7 +470,7 @@ export class ToolGateway {
     }
     audit.append({ kind: 'approval', actor: 'user', ...ref, data: { tool: tool.name, outcome: 'approved', via: 'inbox' } });
     try {
-      await tool.execute(input, { tainted: stored.tainted });
+      await tool.execute(input, { tainted: stored.tainted, attended: true });
       record('executed', null);
       return { executed: true, detail: null };
     } catch (error) {

@@ -674,6 +674,12 @@ export const events = {
     ]),
   }),
   'agent.paused': z.object({ paused: z.boolean() }),
+  /**
+   * The assistant was asked to open a note (D-131): the app shows it. This is
+   * the only event by which the assistant moves the screen, it names one of the
+   * user's own notes by id, and it carries none of the note's text.
+   */
+  'notes.show': z.object({ id: Id }).strict(),
   /** Sent by the host, not the core: show this screen (after a notification click). */
   'host.navigate': z.object({ section: z.enum(['today', 'automations', 'chat']) }),
   /**

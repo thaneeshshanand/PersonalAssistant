@@ -24,6 +24,8 @@ export interface ToolAssessment {
 export interface ToolRunContext {
   /** The request has read content from outside sources. */
   tainted: boolean;
+  /** The user is at the app for this request. False for work done on a schedule. */
+  attended: boolean;
 }
 
 /**

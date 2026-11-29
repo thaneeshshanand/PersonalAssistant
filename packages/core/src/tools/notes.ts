@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { NoteBody as Body, NoteLine as Line, NoteTitle as Title } from '@assistant/protocol';
-import { defineTool, type AnyTool, type ToolAssessment } from '../gateway/tool';
+import { defineTool, ToolError, type AnyTool, type ToolAssessment } from '../gateway/tool';
 import type { NoteStore } from '../stores/notes';
 import { compact, field, Id, named } from './shared';
 
@@ -21,8 +21,11 @@ function preview(text: string | undefined): string | undefined {
  * arrives fenced as data, and the rest of that conversation asks before it
  * changes anything. Listing shows titles only, and adding a line needs no
  * read, so the everyday "add oat milk to my grocery list" stays one step.
+ *
+ * `show` asks the app to put a note on screen (D-131). It is the one way the
+ * model moves the screen, and it can only ever show the user their own note.
  */
-export function createNoteTools(notes: NoteStore): AnyTool[] {
+export function createNoteTools(notes: NoteStore, show: (id: string) => void): AnyTool[] {
   /** The activity log records that a note changed and how long the text was, never the text. */
   const withoutText = (input: { body?: string; text?: string }): unknown => ({
     ...input,
@@ -57,6 +60,28 @@ export function createNoteTools(notes: NoteStore): AnyTool[] {
       returnsUntrusted: true,
       describe: (input) => ({ title: `Read note ${named(notes.titleOf(input.id))}`, fields: [] }),
       execute: (input) => ({ note: notes.get(input.id) }),
+    }),
+
+    defineTool({
+      name: 'note_show',
+      description:
+        "Open one note on the user's screen, for example when they ask to open or see it. It returns no text: " +
+        'use note_read when you need to know what the note says. You cannot start dictation; ' +
+        'the user starts it by saying "dictate" or pressing Dictate on the open note.',
+      input: z.strictObject({ id: Id }),
+      capability: 'notes.read',
+      effect: 'read',
+      baseRisk: 0,
+      returnsUntrusted: false,
+      describe: (input) => ({ title: `Show note ${named(notes.titleOf(input.id))}`, fields: [] }),
+      execute: (input, context) => {
+        const title = notes.titleOf(input.id);
+        if (title === null) throw new ToolError(`There is no note with id "${input.id}".`);
+        // Work done on a schedule has nobody to show anything to, and must not move the screen.
+        if (!context.attended) throw new ToolError('A note can only be shown while the user is here.');
+        show(input.id);
+        return { shown: { id: input.id, title } };
+      },
     }),
 
     defineTool({

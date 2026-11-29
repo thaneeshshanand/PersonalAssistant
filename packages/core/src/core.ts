@@ -313,7 +313,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const gateway = new ToolGateway({
     tools: [
       ...createTodoTools(todos, notes),
-      ...createNoteTools(notes),
+      ...createNoteTools(notes, (id) => emit('notes.show', { id })),
       ...createReminderTools(reminders),
       ...createBirthdayTools(birthdays),
       ...createFileTools({ files, folders, picker, home, onFoldersChanged: changed('folders') }),

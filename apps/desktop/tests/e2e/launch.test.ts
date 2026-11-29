@@ -440,6 +440,21 @@ describe('assistant', () => {
       'post office',
     );
     await page.getByRole('button', { name: 'Keep as it was' }).click();
+
+    // Asked to open it, the assistant names the note and the app shows it (D-131).
+    const lastReply = () => page.locator('[data-testid="message"][data-role="assistant"]').last();
+    await goTo('Chat');
+    await send('list notes');
+    await expect.poll(() => lastReply().innerText(), { timeout: 10_000 }).toContain('Your notes:');
+    const id = /[0-9a-f]{8}-[0-9a-f-]{27}/.exec(await lastReply().innerText())?.[0];
+    expect(id).toBeTruthy();
+    await send(`show note ${id}`);
+    await page.getByRole('heading', { name: 'Notes' }).waitFor();
+    await expect.poll(() => page.getByRole('form', { name: 'Note "Errands"' }).getByLabel('Note text').inputValue()).toBe(
+      'post office',
+    );
+    await page.getByRole('button', { name: 'Keep as it was' }).click();
+
     await note.getByRole('button', { name: 'Remove' }).click();
     await expect.poll(() => page.getByTestId('note-list').count()).toBe(0);
   });

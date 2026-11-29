@@ -40,6 +40,8 @@ export function App() {
 
   // Clicking a notification brings the window to the screen it is about.
   useCoreEvent('host.navigate', ({ section: target }) => setActive(target));
+  // The assistant was asked to open a note (D-131). It names the note; the screen is still yours to leave.
+  useCoreEvent('notes.show', ({ id }) => openNote(id));
 
   return (
     <div className="flex h-full">

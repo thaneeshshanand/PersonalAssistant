@@ -575,6 +575,22 @@ describe('scheduled tasks: changes wait in the inbox', () => {
     expect(actions[0]?.reasons).toContain('Running unattended.');
   });
 
+  it('cannot move the screen to a note while nobody is there', async () => {
+    const h = await start();
+    const task = await addTask(h, ['notes.read']);
+    const note = await h.client.call('notes.add', { title: 'Grocery list' });
+    let answer = '';
+    script = async (turn) => {
+      answer = (await turn.callTool('note_show', { id: note.id })).content;
+      turn.say('done');
+    };
+    await h.client.call('tasks.runNow', { id: task.id });
+    await h.tick();
+
+    expect(answer).toContain('only be shown while the user is here');
+    expect(h.events.filter(([topic]) => topic === 'notes.show')).toEqual([]);
+  });
+
   it('carries out exactly the stored action when approved, and only once', async () => {
     const h = await start();
     await queueOne(h);

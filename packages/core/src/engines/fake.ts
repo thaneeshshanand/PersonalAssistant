@@ -95,6 +95,7 @@ export class FakeEngine implements AgentEngine {
  *   add <n> todos         birthday <name> <day>/<month>
  *   add note <title>: <text>     list notes     read note <id>
  *   append <text> to note <id>   replace note <id> <text>     remove note <id>
+ *   show note <id>
  *   add todo <title> from note <id>
  *   write file <path> <text>     replace file <path> <text>     read file <path>
  *   remind <seconds>s <message>
@@ -126,6 +127,9 @@ export const demoScript: FakeScript = async (turn) => {
   } else if ((match = message.match(/^read note (\S+)$/i))) {
     const result = await turn.callTool('note_read', { id: match[1] });
     turn.say(result.ok ? `It says: ${result.content}` : `I could not read that. ${result.content}`);
+  } else if ((match = message.match(/^show note (\S+)$/i))) {
+    const result = await turn.callTool('note_show', { id: match[1] });
+    turn.say(result.ok ? 'Opened.' : `I could not open that. ${result.content}`);
   } else if ((match = message.match(/^append (.+) to note (\S+)$/i))) {
     const result = await turn.callTool('note_append', { id: match[2], text: match[1] });
     turn.say(result.ok ? 'Added to the note.' : `I could not add that. ${result.content}`);
