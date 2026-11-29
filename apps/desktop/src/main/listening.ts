@@ -241,7 +241,7 @@ export function createListening(options: ListeningOptions): Listening {
       if (dictated.success) options.toChat('host.dictate.heard', dictated.data);
       return;
     }
-    const parsed = events['host.listen.heard'].safeParse({ text, send: false });
+    const parsed = events['host.listen.heard'].safeParse({ text, send: false, afterWake: false });
     if (!parsed.success) return;
     options.toChat('host.listen.heard', parsed.data);
   };

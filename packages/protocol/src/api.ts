@@ -112,6 +112,14 @@ export const api = {
          * a change that would run without asking asks to be confirmed instead.
          */
         spoken: z.boolean().optional(),
+        /**
+         * The message followed the wake phrase (D-132). If the conversation
+         * named has read outside content, the message starts a new one instead,
+         * so that what was read cannot steer it and a spoken yes can answer it.
+         * It can only leave history behind, which leaving `conversationId` out
+         * does too. The result says which conversation the message went to.
+         */
+        afterWake: z.boolean().optional(),
       })
       .strict(),
     result: z.object({ conversationId: z.string(), turnId: z.string() }),
@@ -701,7 +709,14 @@ export const events = {
    * sound. `send` is true when the voice session heard a request (D-113): the
    * chat sends it at once, marked spoken. Otherwise it goes into the box.
    */
-  'host.listen.heard': z.object({ text: z.string().min(1).max(MESSAGE_LIMIT), send: z.boolean() }).strict(),
+  'host.listen.heard': z
+    .object({
+      text: z.string().min(1).max(MESSAGE_LIMIT),
+      send: z.boolean(),
+      /** With `send`: the request followed the wake phrase, and was not a follow-up to a reply (D-132). */
+      afterWake: z.boolean(),
+    })
+    .strict(),
   /**
    * Sent by the host: what the voice session is doing (D-113). While
    * `confirming`, the chat reads the waiting request's own title, which it has

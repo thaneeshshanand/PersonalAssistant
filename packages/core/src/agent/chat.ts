@@ -58,6 +58,8 @@ export interface SendParams {
   effort?: Effort | undefined;
   /** The message was spoken (D-109): changes are confirmed before they run. */
   spoken?: boolean | undefined;
+  /** The message followed the wake phrase: it leaves a conversation that has read outside content (D-132). */
+  afterWake?: boolean | undefined;
 }
 
 export interface UsageRow {
@@ -89,6 +91,18 @@ export class ChatService {
     this.#deps = deps;
   }
 
+  /** Whether a reply still replayed in this conversation was written after reading outside content. */
+  #readOutside(conversationId: string): boolean {
+    return this.#deps.db
+      .select({ tainted: schema.messages.tainted })
+      .from(schema.messages)
+      .where(eq(schema.messages.conversationId, conversationId))
+      .orderBy(desc(schema.messages.createdAt))
+      .limit(HISTORY_LIMIT)
+      .all()
+      .some((row) => row.tainted);
+  }
+
   send(params: SendParams): { conversationId: string; turnId: string } {
     const { db, clock } = this.#deps;
     if (this.#deps.acl.paused()) {
@@ -109,6 +123,15 @@ export class ChatService {
         .where(eq(schema.conversations.id, conversationId))
         .get();
       if (!exists) throw new RpcError('not_found', 'That conversation does not exist.');
+      // A request that followed the wake phrase does not go on in a chat that
+      // has read outside content: it starts a new one, with none of that chat's
+      // history, exactly as "New chat" would (D-132).
+      if (params.afterWake === true && this.#readOutside(conversationId)) {
+        conversationId = randomUUID();
+        db.insert(schema.conversations)
+          .values({ id: conversationId, title: titleFrom(params.text), createdAt: now, updatedAt: now })
+          .run();
+      }
     }
     if (this.#busyConversations.has(conversationId)) {
       throw new RpcError('busy', 'Wait for the current reply to finish.');
@@ -124,14 +147,7 @@ export class ChatService {
     );
     // If an earlier reply in this conversation was shaped by outside content,
     // that content may still be steering the model, so the caution carries over.
-    const carriedTaint = this.#deps.db
-      .select({ tainted: schema.messages.tainted })
-      .from(schema.messages)
-      .where(eq(schema.messages.conversationId, conversationId))
-      .orderBy(desc(schema.messages.createdAt))
-      .limit(HISTORY_LIMIT)
-      .all()
-      .some((row) => row.tainted);
+    const carriedTaint = this.#readOutside(conversationId);
     const userRow: MessageRow = {
       id: randomUUID(),
       conversationId,

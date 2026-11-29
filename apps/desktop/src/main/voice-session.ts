@@ -46,7 +46,7 @@ export const RELEASE_AFTER_MS = 10 * 60_000;
 /** Dictation ends by itself when nothing has been heard for this long; the draft stays unsaved. */
 export const DICTATION_QUIET_MS = 60_000;
 
-const APPROVE = new Set(['yes', 'yes please', 'confirm', 'confirmed']);
+const APPROVE = new Set(['yes', 'yes please', 'yup', 'confirm', 'confirmed', 'approve', 'approved']);
 const DENY = new Set(['no', 'cancel', 'stop']);
 /** A request that is only one of these is dropped and never reaches the chat. */
 const NEVER_MIND = new Set(['cancel', 'never mind', 'nevermind']);
@@ -87,8 +87,12 @@ export interface VoiceSessionActions {
   show(state: VoiceState): void;
   /** Select the chat section, without showing or focusing the window. */
   toChat(): void;
-  /** Hand a heard request to the chat, to be sent at once as spoken. */
-  send(text: string): void;
+  /**
+   * Hand a heard request to the chat, to be sent at once as spoken. `afterWake`
+   * is true when it followed the wake phrase and false for a follow-up to a
+   * reply: only the first may leave a chat that has read outside content (D-132).
+   */
+  send(text: string, afterWake: boolean): void;
   resolveSpoken(id: string, decision: 'approve' | 'deny'): void;
   /** Dictation has begun: the Notes screen takes it for the note that is open (D-130). */
   dictationStarted(): void;
@@ -234,7 +238,7 @@ export class VoiceSession {
         if (this.#startsDictation(text)) return this.#dictate();
         this.#actions.toChat();
         if (this.#resumes(text)) this.#resume();
-        else this.#request(text);
+        else this.#request(text, true);
         return;
       }
       case 'request':
@@ -247,7 +251,7 @@ export class VoiceSession {
         if (this.#startsDictation(text)) return this.#dictate();
         this.#actions.toChat();
         if (this.#resumes(text)) this.#resume();
-        else this.#request(text);
+        else this.#request(text, this.#state === 'request');
         return;
       }
       case 'dictating': {
@@ -429,13 +433,13 @@ export class VoiceSession {
     this.#go('waiting');
   }
 
-  #request(text: string): void {
+  #request(text: string, afterWake: boolean): void {
     this.#usedSpeech = true;
     // A new request is the end of the stopped reply: it is not read on after this.
     this.#stopped = false;
     if (this.#turnLive) this.#staleEnds += 1;
     this.#turnLive = true;
-    this.#actions.send(text);
+    this.#actions.send(text, afterWake);
     this.#toReplying();
   }
 

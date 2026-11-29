@@ -294,3 +294,73 @@ describe('notes: the user acting directly', () => {
     expect((await h.client.call('todos.list', {})).todos).toEqual([]);
   });
 });
+
+describe('a request after the wake phrase, in a chat that has read a note (D-132)', () => {
+  /** Sends one spoken message and waits for its reply. */
+  const say = async (h: Harness, params: { text: string; conversationId?: string; afterWake?: boolean }) => {
+    const sent = await h.client.call('chat.send', { ...params, spoken: true });
+    await h.waitFor(([topic, data]) => {
+      const event = data as { type?: string; turnId?: string };
+      return topic === 'chat.event' && event.type === 'turn_finished' && event.turnId === sent.turnId;
+    });
+    return sent.conversationId;
+  };
+  const script: FakeScript = async (turn) => {
+    if (turn.userMessage.startsWith('read')) {
+      const list = JSON.parse((await turn.callTool('note_list', {})).content) as { notes: Array<{ id: string }> };
+      turn.say((await turn.callTool('note_read', { id: list.notes[0]!.id })).content);
+    } else {
+      turn.say((await turn.callTool('todo_add', { title: turn.userMessage })).ok ? 'added' : 'refused');
+    }
+  };
+
+  it('starts a new chat, where the change is confirmed aloud and nothing read earlier is carried', async () => {
+    let history = -1;
+    const h = await start(async (turn) => {
+      if (!turn.userMessage.startsWith('read')) history = turn.history.length;
+      await script(turn);
+    });
+    await h.client.call('notes.add', { title: 'Grocery list', body: PLANTED });
+    const asked = h.answerAloud('approve', 'deny');
+    const first = await say(h, { text: 'read my grocery list' });
+
+    const second = await say(h, { text: 'buy milk', conversationId: first, afterWake: true });
+    expect(second).not.toBe(first);
+    expect(history).toBe(0);
+    expect(asked.map((request) => request.spokenAnswer)).toEqual([true]);
+    expect((await h.client.call('todos.list', {})).todos.map((todo) => todo.title)).toEqual(['buy milk']);
+    // The chat that read the note is as it was, and still asks with a click.
+    await say(h, { text: 'buy eggs', conversationId: first });
+    expect(asked.map((request) => request.spokenAnswer)).toEqual([true, false]);
+    expect((await h.client.call('todos.list', {})).todos.map((todo) => todo.title)).toEqual(['buy milk']);
+  });
+
+  it('stays in the chat for a follow-up, which still needs a click, and in a chat that has read nothing', async () => {
+    const h = await start(script);
+    await h.client.call('notes.add', { title: 'Grocery list', body: PLANTED });
+    const asked = h.answerAloud('approve', 'deny');
+
+    const clean = await say(h, { text: 'buy bread' });
+    expect(await say(h, { text: 'buy jam', conversationId: clean, afterWake: true })).toBe(clean);
+
+    const read = await say(h, { text: 'read my grocery list', conversationId: clean });
+    expect(read).toBe(clean);
+    expect(await say(h, { text: 'buy eggs', conversationId: clean })).toBe(clean);
+    expect(asked.map((request) => request.spokenAnswer)).toEqual([true, true, false]);
+    expect((await h.client.call('todos.list', {})).todos.map((todo) => todo.title).sort()).toEqual(['buy bread', 'buy jam']);
+  });
+
+  it('takes the mark only as true or false, and a typed message may carry it too without gaining anything', async () => {
+    const h = await start(script);
+    await expect(h.client.call('chat.send', { text: 'buy milk', afterWake: 'yes' } as never)).rejects.toThrow();
+    await h.client.call('notes.add', { title: 'Grocery list', body: PLANTED });
+    const asked = h.answerApprovals('deny');
+    const first = await h.client.call('chat.send', { text: 'read my grocery list' });
+    await h.waitFor(([topic, data]) => topic === 'chat.event' && (data as { type?: string; turnId?: string }).type === 'turn_finished' && (data as { turnId?: string }).turnId === first.turnId);
+    // Typed with the mark it is a new chat, which is what leaving the conversation out gives anyway.
+    const typed = await h.client.call('chat.send', { text: 'buy milk', conversationId: first.conversationId, afterWake: true });
+    expect(typed.conversationId).not.toBe(first.conversationId);
+    await h.waitFor(([topic, data]) => topic === 'chat.event' && (data as { type?: string; turnId?: string }).type === 'turn_finished' && (data as { turnId?: string }).turnId === typed.turnId);
+    expect(asked).toEqual([]);
+  });
+});

@@ -2258,7 +2258,7 @@ describe('voice', () => {
         expect(await eventsSeen('host.navigate')).toEqual([]);
 
         await askAloud('buy oat milk');
-        expect(await eventsSeen('host.listen.heard')).toEqual([{ text: 'add todo buy oat milk', send: true }]);
+        expect(await eventsSeen('host.listen.heard')).toEqual([{ text: 'add todo buy oat milk', send: true, afterWake: true }]);
         expect(await eventsSeen('host.navigate')).toEqual([{ section: 'chat' }]);
         expect(await chatVisible()).toBe(false);
         // The request is marked for a spoken answer by the core, and read from its own title.
@@ -2409,6 +2409,44 @@ describe('voice', () => {
       await expect.poll(lastState, { timeout: 5_000 }).toMatchObject({ state: 'waiting' });
       await request('notes.remove', { id });
       await goTo('Chat');
+    });
+
+    it('moves a request after the phrase to a new chat once the open one has read a note, so a spoken "yup" confirms it', async () => {
+      const made = (await request('notes.add', { title: 'Read aloud', body: 'milk' })) as unknown as { result: { id: string } };
+      const users = page.locator('[data-testid="message"][data-role="user"]');
+      await expect.poll(lastState, { timeout: 12_000 }).toMatchObject({ state: 'waiting' });
+      await finishSpeaking();
+      await forget();
+
+      // Reading a note is not asked about. From then on this chat asks with a click.
+      hearNext(`Hey Assistant, read note ${made.result.id}`);
+      await expect.poll(async () => (await heard()).said.join(' '), { timeout: 10_000 }).toContain('It says');
+      await finishSpeaking();
+      await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'follow-up' });
+      expect(await page.getByTestId('moved-chat').count()).toBe(0);
+
+      // A follow-up stays in that chat, so its change needs a click and a yes is not heard.
+      await forget();
+      hearNext('add todo from the same chat');
+      await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'needs-click' });
+      const [clicked] = await pendingApprovals();
+      expect(clicked).toMatchObject({ spokenAnswer: false });
+      await page.getByTestId('approval-card').getByRole('button', { name: 'Deny' }).click();
+      await expect.poll(pendingApprovals, { timeout: 10_000 }).toEqual([]);
+      await backToWaiting();
+
+      // After the phrase, the same kind of request goes to a new chat and is confirmed aloud.
+      await askAloud('buy yoghurt');
+      await page.getByTestId('moved-chat').waitFor();
+      expect(await users.count()).toBe(1);
+      const [asked] = await pendingApprovals();
+      expect(asked).toMatchObject({ title: 'Add todo "buy yoghurt"', spokenAnswer: true });
+      await finishSpeaking();
+      hearNext('Yup.');
+      await expect.poll(todoTitles, { timeout: 10_000 }).toContain('buy yoghurt');
+      expect(await todoTitles()).not.toContain('from the same chat');
+      await backToWaiting();
+      await request('notes.remove', { id: made.result.id });
     });
 
     it('does not add it on "no", on silence, or on a stray sentence twice', async () => {

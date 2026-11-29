@@ -22,6 +22,8 @@ Asked how, the owner chose:
 - **Asking about a note.** The assistant is told to find a note by its title, read it and answer from it. Reading still makes later changes in that conversation ask, as chosen for notes.
 - **An open note follows changes made elsewhere**, and a save can no longer overwrite a line added meanwhile.
 
+- **A spoken yes after a read.** Added on 29 Nov 2026 when the owner found "yes" did nothing for "add milk to my todo list": a request after the wake phrase starts a new chat when the open one has read outside content (D-132), and "yup", "approve" and "approved" also count as yes.
+
 ## Limits
 
 - Speech arrives a stretch at a time, after a pause, and each stretch is a model call: expect a few seconds before words land.

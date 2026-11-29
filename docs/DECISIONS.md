@@ -153,6 +153,19 @@ Turned down: one todo per line of the note, and copying the text into the todo's
 Costs: after the assistant reads a note, every change in that conversation asks. Text you paste into a note can reach any provider you have switched on. A title is not fenced, so a note's title is trusted as a todo's is. There is no screen yet to bring a removed note back.
 Guard: `notes.test.ts`; `stores.test.ts`: "a todo linked to a note"; `conformance.test.ts`; `background.test.ts`: "queues a change to a note as well…".
 
+### D-132 · A request after the wake phrase leaves a chat that has read outside content
+29 Nov 2026 · In force
+You said "add milk to my todo list" aloud, the request came up, and "yes" did nothing. Every spoken request went into whichever chat was open. Once that chat had read a note, the calendar or a file, every later change in it needs a click (D-032, D-127), which a spoken yes cannot give (D-109). With notes readable by asking, this is easy to walk into: ask what is on a list, and every change asked for aloud after it needs a click.
+You chose: a request that follows the wake phrase starts a new chat when the open one has read outside content. The voice session says whether a request followed the phrase or was a follow-up to a reply; the chat passes that on as `afterWake`; the core, which alone knows what a chat has read, starts a new conversation for the message when the one named has read outside content. The new chat has none of the old one's history, so nothing read there can steer it. It is what pressing "New chat" does. The chat window follows the request to the new chat and says why.
+A follow-up in the eight seconds after a reply stays in the same chat, so "what is on my list" and then "add milk to it" still needs a click.
+This does not loosen D-109: a spoken turn is still never looser than the same turn typed in the same chat. A page could always start a new chat by leaving the conversation out, so the mark gives it nothing.
+The words that count as a spoken yes gain "yup", "approve" and "approved" at your asking, beside yes, yes please, confirm and confirmed. Still a fixed list, all that was said, matched in the main process.
+The menu bar said "listening" while a request waited for a click, with the microphone off. It now says "needs a click", and "dictating" during dictation.
+Turned down: a new chat for every request after the phrase, which is simpler to predict but loses the thread every time. Keeping the rule and only saying it more clearly.
+Costs: a request moved to a new chat does not know what was said in the old one, so "add that to my todos" after a read, said after the phrase rather than as a follow-up, has nothing to refer to. Chats made this way add up in the list. Three more words that anyone in the room can say to confirm a small change.
+Not confirmed: that this was what you hit. It is the only path found where a plain spoken request cannot take a yes; it is to be tried by ear.
+Guard: `notes.test.ts`: "a request after the wake phrase, in a chat that has read a note"; `voice-session.test.ts`: "which requests followed the wake phrase", "the words that answer a spoken confirmation"; app test: "moves a request after the phrase to a new chat once the open one has read a note…".
+
 ### D-129 · Dictation into a note is a tool-less rewrite of an unsaved draft
 29 Nov 2026 · In force
 You asked to dictate into a note, with the dictation understanding you the way Claude's own does: "add these items as a list" makes a list rather than writing those words down.
@@ -692,7 +705,7 @@ Replaces, for always listening only, D-102's "listening starts only while the ap
 Costs: the microphone is open whenever the app runs, and macOS shows its orange dot all the time.
 
 ### D-113 · The voice session lives in the main process, and only fixed words answer a confirmation
-24 Nov 2026 · In force · "Keeps it off while anything is read aloud" is replaced by D-124 for a reply read by the natural voice · Hands-free, which it says is hidden while always listening is on, is removed (D-126)
+24 Nov 2026 · In force · The words that count as yes gained "yup", "approve" and "approved" on 29 Nov 2026 (D-132) · "Keeps it off while anything is read aloud" is replaced by D-124 for a reply read by the natural voice · Hands-free, which it says is hidden while always listening is on, is removed (D-126)
 A small state machine in the main process (`src/main/voice-session.ts`, unit-tested with its own clock) runs always listening, because the chat page's timers cannot be trusted while its window is hidden. Its states: waiting for the phrase, taking a request (8 seconds after the phrase alone, with a beep), replying, the follow-up (8 seconds after a reply has been read, without the phrase), confirming, and needs-click.
 - It owns the microphone and keeps it off while anything is read aloud: the chat says when it starts and stops reading (`host.voice.speaking`), and the natural voice's own state counts too. If the chat never says it stopped, the microphone comes back after two minutes. Getting this wrong opens the microphone early or late; it approves nothing.
 - A request heard after the phrase is handed to the chat as `host.listen.heard` with `send: true`, after selecting the chat section (`host.navigate` now takes `chat`). A request that is only "cancel" or "never mind" is dropped.

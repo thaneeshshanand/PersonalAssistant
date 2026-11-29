@@ -422,7 +422,7 @@ function createVoiceSession(): VoiceSession {
     },
     // The chat section is chosen; the window is neither shown nor focused.
     toChat: () => forwardEvent(mainWindow, 'host.navigate', { section: 'chat' }),
-    send: (text) => forwardEvent(mainWindow, 'host.listen.heard', { text, send: true }),
+    send: (text, afterWake) => forwardEvent(mainWindow, 'host.listen.heard', { text, send: true, afterWake }),
     resolveSpoken: (id, decision) => {
       void askCore('approvals.resolveSpoken', { id, decision }).catch(() => {});
     },
@@ -684,7 +684,10 @@ function createTray(): void {
 /** What the menu bar says while always listening is on: waiting for the phrase, or taking words now. */
 function listeningTitle(): string {
   if (voiceShown === 'off') return '';
-  return voiceShown === 'waiting' || voiceShown === 'replying' || voiceShown === 'needs-click' ? 'listening' : 'awake';
+  // A request that needs a click is not listening: the microphone is off and no word can answer it.
+  if (voiceShown === 'needs-click') return 'needs a click';
+  if (voiceShown === 'dictating') return 'dictating';
+  return voiceShown === 'waiting' || voiceShown === 'replying' ? 'listening' : 'awake';
 }
 
 /** Rebuilds the menu bar menu so the Pause and listening items reflect the current state. */

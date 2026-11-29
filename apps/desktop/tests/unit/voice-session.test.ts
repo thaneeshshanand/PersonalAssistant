@@ -45,12 +45,15 @@ class Clock implements Timers {
 let clock: Clock;
 let log: string[];
 let states: VoiceState[];
+/** For each request sent, whether it followed the wake phrase. */
+let afterWakes: boolean[];
 let session: VoiceSession;
 
 beforeEach(() => {
   clock = new Clock();
   log = [];
   states = [];
+  afterWakes = [];
   session = new VoiceSession(
     {
       listen: (mode) => log.push(`listen:${mode}`),
@@ -61,7 +64,10 @@ beforeEach(() => {
       resume: () => log.push('resume'),
       show: (state) => states.push(state),
       toChat: () => log.push('chat'),
-      send: (text) => log.push(`send:${text}`),
+      send: (text, afterWake) => {
+        log.push(`send:${text}`);
+        afterWakes.push(afterWake);
+      },
       resolveSpoken: (id, decision) => log.push(`resolve:${id}:${decision}`),
       dictationStarted: () => log.push('dictation:started'),
       dictate: (text) => log.push(`dictate:${text}`),
@@ -122,6 +128,19 @@ describe('the voice session: waking', () => {
     session.heard({ text: 'cancel', woke: false });
     expect(log.filter((entry) => entry.startsWith('send'))).toEqual([]);
     expect(session.state).toBe('waiting');
+  });
+});
+
+describe('the voice session: which requests followed the wake phrase (D-132)', () => {
+  it('marks a request after the phrase, in one breath or two, and not a follow-up to a reply', () => {
+    ask('what is on my grocery list');
+    replyRead();
+    session.heard({ text: 'add milk to it', woke: false });
+    replyRead();
+    clock.advance(REQUEST_WINDOW_MS);
+    session.heard({ text: '', woke: true });
+    session.heard({ text: 'add milk to my todo list', woke: false });
+    expect(afterWakes).toEqual([true, false, true]);
   });
 });
 
@@ -790,5 +809,24 @@ describe('the fixed words of dictation', () => {
 
   it('shares no word with those that approve a request', () => {
     for (const word of [...DICTATE_START_WORDS, ...DICTATE_SAVE_WORDS]) expect(answerOf(word), word).not.toBe('approve');
+  });
+});
+
+describe('the words that answer a spoken confirmation', () => {
+  it('takes each fixed word for yes, as the speech model writes it, and nothing longer', () => {
+    for (const heard of ['Yes.', 'yes please', 'Yup.', 'Confirm', 'Confirmed.', 'Approve.', 'Approved!']) {
+      expect(answerOf(heard), heard).toBe('approve');
+    }
+    for (const heard of ['yes and delete the rest', 'approved by nobody', 'I do not approve', 'yup yup', 'okay', 'sure']) {
+      expect(answerOf(heard), heard).toBeNull();
+    }
+  });
+
+  it('shares no yes word with the words that stop a reply or end dictation', () => {
+    for (const word of ['yes', 'yes please', 'yup', 'confirm', 'confirmed', 'approve', 'approved']) {
+      expect(dictateEnd(word), word).toBeNull();
+      expect(isDictateStart(word), word).toBe(false);
+      expect(isResume(word), word).toBe(false);
+    }
   });
 });

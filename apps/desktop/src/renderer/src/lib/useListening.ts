@@ -18,7 +18,7 @@ const PROBLEMS: Record<NonNullable<ListenState['problem']>, string> = {
  */
 export function useListening(options: {
   /** `send`: the voice session heard a request after the wake phrase, to be sent at once (D-113). */
-  onHeard: (text: string, send: boolean) => void;
+  onHeard: (text: string, send: boolean, afterWake: boolean) => void;
   onError: (message: string) => void;
 }) {
   const [state, setState] = useState<ListenState>(OFF);
@@ -29,7 +29,7 @@ export function useListening(options: {
     setState(next);
     if (next.state === 'off' && next.problem !== null) latest.current.onError(PROBLEMS[next.problem]);
   });
-  useCoreEvent('host.listen.heard', ({ text, send }) => latest.current.onHeard(text, send));
+  useCoreEvent('host.listen.heard', ({ text, send, afterWake }) => latest.current.onHeard(text, send, afterWake));
 
   // A start and a stop pressed close together can be answered out of order:
   // only the latest request's answer counts.

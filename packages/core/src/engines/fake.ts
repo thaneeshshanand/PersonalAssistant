@@ -16,6 +16,8 @@ import { DICTATION_MARK } from '../notes/dictation';
 
 export interface FakeTurn {
   userMessage: string;
+  /** The earlier messages of the conversation this turn was given. */
+  history: ReadonlyArray<{ role: string; text: string }>;
   /** The instructions this turn was given, including anything remembered about the user. */
   systemPrompt: string;
   /** The model and effort this turn was routed to. */
@@ -99,6 +101,7 @@ export class FakeEngine implements AgentEngine {
     queue.push({ type: 'model_resolved', model: input.model });
     const turn: FakeTurn = {
       userMessage: input.userMessage,
+      history: input.history,
       systemPrompt: input.systemPrompt,
       model: input.model,
       effort: input.effort,

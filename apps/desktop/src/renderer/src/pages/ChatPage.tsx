@@ -31,6 +31,10 @@ const STOPPED_TURN_END_MS = 3000;
 
 export function ChatPage({ paused }: { paused: boolean }) {
   const [conversationId, setConversationId] = useState<string | null>(null);
+  /** A spoken request was moved to this new chat because the last one had read outside content (D-132). */
+  const [moved, setMoved] = useState(false);
+  /** A request that followed the wake phrase has been sent, and its turn has not started yet. */
+  const awaitingFresh = useRef(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [live, setLive] = useState<LiveTurn | null>(null);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
@@ -94,10 +98,10 @@ export function ChatPage({ paused }: { paused: boolean }) {
   // A request the voice session heard after the wake phrase is sent at once, marked spoken (D-113):
   // the wake phrase is the intent, and the core then asks before any change (D-109).
   const listening = useListening({
-    onHeard: (text, now) => {
+    onHeard: (text, now, afterWake) => {
       if (now) {
         setDraft(text);
-        void send({ text, spoken: true });
+        void send({ text, spoken: true, afterWake });
         return;
       }
       setDraft((current) => (current.trim() === '' ? text : `${current.trimEnd()} ${text}`).slice(0, MESSAGE_LIMIT));
@@ -163,7 +167,17 @@ export function ChatPage({ paused }: { paused: boolean }) {
 
   useCoreEvent('chat.event', (event) => {
     const current = conversationRef.current;
-    if (current !== null && event.conversationId !== current) return;
+    if (current !== null && event.conversationId !== current) {
+      // A request after the wake phrase was moved to a new chat by the core,
+      // because this one had read outside content (D-132). The chat follows it.
+      if (event.type !== 'turn_started' || !awaitingFresh.current) return;
+      conversationRef.current = event.conversationId;
+      setMessages([]);
+      setMoved(true);
+    } else if (event.type === 'turn_started') {
+      setMoved(false);
+    }
+    if (event.type === 'turn_started') awaitingFresh.current = false;
 
     const reading = speakingRef.current && silenced.current !== event.turnId;
     /** Read aloud, or kept for later when this is the reply that was stopped by voice. */
@@ -291,7 +305,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
   }, [messages, live, approvals]);
 
   /** Sends the message box, or what the voice session heard, which is marked spoken. */
-  const send = async (heard?: { text: string; spoken: true }): Promise<boolean> => {
+  const send = async (heard?: { text: string; spoken: true; afterWake: boolean }): Promise<boolean> => {
     const text = (heard?.text ?? draft).trim();
     if (!text) return false;
     const turn = liveRef.current;
@@ -310,6 +324,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
     setError(null);
     // Only what is being sent is taken out of the box; anything typed meanwhile stays.
     setDraft((current) => (current.trim() === text ? '' : current));
+    awaitingFresh.current = heard?.afterWake === true;
     return core
       .call('chat.send', {
         text,
@@ -317,10 +332,12 @@ export function ChatPage({ paused }: { paused: boolean }) {
         ...(tier === 'auto' ? {} : { tier }),
         ...(pickedProvider === 'auto' ? {} : { provider: pickedProvider }),
         ...(heard ? { spoken: true } : {}),
+        ...(heard?.afterWake ? { afterWake: true } : {}),
       })
       .then(
         () => true,
         (cause: unknown) => {
+          awaitingFresh.current = false;
           setDraft(text);
           setError(errorMessage(cause));
           return false;
@@ -344,6 +361,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
     setConversationId(null);
     setMessages([]);
     setError(null);
+    setMoved(false);
   };
 
   /** A reply was stopped by voice and a resume word would read it on; the words are English. */
@@ -360,6 +378,11 @@ export function ChatPage({ paused }: { paused: boolean }) {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-11 py-4" data-testid="chat-log">
+        {moved && (
+          <p className="meta mb-3" role="status" data-testid="moved-chat">
+            New chat: the last one had read a note, the calendar or a file, so a change asked for there would have needed a click.
+          </p>
+        )}
         {empty && (
           <div className="flex h-full flex-col items-center justify-center text-center text-muted">
             <p className="text-2xl text-ink">What can I help with?</p>
