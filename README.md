@@ -10,7 +10,7 @@ The documents:
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is not yet proven, not built, or on hold
 - [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md): connecting Google Calendar
 - [docs/PLAN.md](docs/PLAN.md): the original plan, kept as it was written
-- [features/](features): the brief each later feature was built from ([voice](features/voice.md), [listening](features/listening.md), [natural voice](features/natural-voice.md), [always listening](features/always-listening.md), [interrupting](features/interrupting.md), [editing on screens](features/editing-on-screens.md), [notes](features/notes.md)), kept as written with a status line
+- [features/](features): the brief each later feature was built from ([voice](features/voice.md), [listening](features/listening.md), [natural voice](features/natural-voice.md), [always listening](features/always-listening.md), [interrupting](features/interrupting.md), [editing on screens](features/editing-on-screens.md), [notes](features/notes.md), [notes by voice](features/notes-by-voice.md)), kept as written with a status line
 - [CLAUDE.md](CLAUDE.md): the rules for working in this repository
 
 ## Status
@@ -22,6 +22,8 @@ While the app is running (its window can be closed; it stays in the menu bar), r
 Todos, reminders and birthdays can each be added, changed and removed on their own screen as well as by asking. Reminders shows everything still to come and, below, the ones that have fired or were cancelled. What you do on these screens goes straight to the core, not through the assistant, and is recorded in Activity as yours. Under Automations every scheduled task can be deleted, the daily briefing included; "Restore daily briefing" brings it back.
 
 Notes is a small scratchpad: name a note, such as Grocery list, and write a few lines in it. "Add to todos" puts it on your list as one todo that links to the note; the todo shows the note's name and opens it, and holds no copy of the text. The assistant can start a note, add a line to one and read one when you ask. What a note says is handled as outside content, because pasted text ends up in notes: after the assistant has read one, it asks before every change for the rest of that conversation. Replacing the whole text of a note always asks.
+
+You can talk to a note. Ask the assistant to open one ("open my grocery list") and it shows on the Notes screen; ask what is on it and the assistant reads it and answers. With Listen in the app switched on, an open note has a Dictate button: what you say is written into the note, and words about the text are carried out instead of written down, so "milk, eggs and bread" becomes three lines, "make that a list" reworks them and "scratch that" takes the last change back. Nothing is stored until you press Save. With always listening on you can do it hands-free: say the wake phrase and "dictate" with a note open, speak, and end with "save" or "cancel".
 
 The assistant keeps a memory of lasting facts and preferences you tell it, and has them in mind at the start of every conversation. The Memory screen lists every item with who saved it and when; you can edit, add, restore and erase items, or erase everything.
 
@@ -125,7 +127,7 @@ Start the app with the scripted test engine, which understands commands such as 
 ASSISTANT_ENGINE=fake npm run dev
 ```
 
-It also understands `add note Grocery list: milk`, `list notes`, `read note <id>`, `append eggs to note <id>`, `replace note <id> new text`, `remove note <id>` and `add todo Shopping from note <id>`, as well as `write file notes/a.md some text`, `replace file notes/a.md new text`, `read file notes/a.md`, `remind 5s stretch your legs`, `remember I like tea`, `recall` and `forget tea`, and, with a calendar connected, `list events`, `add event Lunch in 3h`, `move first event 1h` and `delete first event`. `read aloud` answers with a code block and a link, to try Speak replies.
+It also understands `add note Grocery list: milk`, `list notes`, `read note <id>`, `append eggs to note <id>`, `replace note <id> new text`, `remove note <id>`, `show note <id>` and `add todo Shopping from note <id>`, as well as `write file notes/a.md some text`, `replace file notes/a.md new text`, `read file notes/a.md`, `remind 5s stretch your legs`, `remember I like tea`, `recall` and `forget tea`, and, with a calendar connected, `list events`, `add event Lunch in 3h`, `move first event 1h` and `delete first event`. `read aloud` answers with a code block and a link, to try Speak replies.
 
 ## Security in brief
 

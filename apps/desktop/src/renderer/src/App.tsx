@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { PendingAction } from '@assistant/protocol';
 import { Sidebar } from './components/Sidebar';
-import { core as coreClient } from './lib/core';
+import { core as coreClient, host } from './lib/core';
 import { useCoreEvent } from './lib/events';
+import { noteEditor } from './lib/noteEditor';
 import { useCoreStatus } from './lib/useCoreStatus';
 import { useList } from './lib/useList';
 import { ActivityPage } from './pages/ActivityPage';
@@ -41,7 +42,14 @@ export function App() {
   // Clicking a notification brings the window to the screen it is about.
   useCoreEvent('host.navigate', ({ section: target }) => setActive(target));
   // The assistant was asked to open a note (D-131). It names the note; the screen is still yours to leave.
-  useCoreEvent('notes.show', ({ id }) => openNote(id));
+  // It never replaces a note you are in the middle of writing.
+  useCoreEvent('notes.show', ({ id }) => {
+    if (!noteEditor.hasUnsaved()) openNote(id);
+  });
+  // Dictation is for the note that is open (D-130). With none open there is nowhere for it to go.
+  useCoreEvent('host.dictate.started', () => {
+    if (!noteEditor.isOpen()) void host.call('host.dictate.stop', {}).catch(() => undefined);
+  });
 
   return (
     <div className="flex h-full">

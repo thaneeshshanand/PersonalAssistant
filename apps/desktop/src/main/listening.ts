@@ -64,9 +64,15 @@ export interface Heard {
 }
 
 export interface Listening {
-  /** Listening for the chat's microphone button: every stretch, into the message box. */
-  start(language: ListenLanguage): Promise<ListenState>;
+  /**
+   * Listening by the microphone button: every stretch, into the message box,
+   * or, for `dictate`, to the open note's draft (D-130). Either way it only
+   * fills a box on screen.
+   */
+  start(language: ListenLanguage, purpose?: 'chat' | 'dictate'): Promise<ListenState>;
   stop(): ListenState;
+  /** Stops listening if it is dictation by the button; the chat's own listening is left alone. */
+  stopDictation(): void;
   /** Closes the window and lets the model go. */
   close(): void;
   /** Listening for the voice session (D-112), whether the window is in front or not. */
@@ -78,7 +84,10 @@ export interface Listening {
 export interface ListeningOptions {
   getChatWindow: () => BrowserWindow | null;
   /** Passes a host event to the chat window; it checks the shape again. */
-  toChat: (topic: 'host.listen.heard' | 'host.listen.state', payload: unknown) => void;
+  toChat: (
+    topic: 'host.listen.heard' | 'host.listen.state' | 'host.dictate.heard' | 'host.dictate.ended',
+    payload: unknown,
+  ) => void;
   /** What the session hears, already checked here. */
   toSession: (heard: Heard) => void;
   /** How listening is going while the session owns it. */
@@ -117,6 +126,8 @@ export function createListening(options: ListeningOptions): Listening {
   let watched: BrowserWindow | null = null;
   /** Who listening is for: the chat (as before) or the voice session. */
   let owner: 'chat' | 'session' | null = null;
+  /** For the chat as owner: where what is heard goes, the message box or the open note's draft. */
+  let purpose: 'chat' | 'dictate' = 'chat';
   /** In wake mode, the phrase; text that does not follow it is never taken. */
   let wakePhrase: string | null = null;
   /** In interrupt mode, what counts as a stop; nothing else heard is taken. */
@@ -148,9 +159,18 @@ export function createListening(options: ListeningOptions): Listening {
   const expected = (language: ListenLanguage): Promise<string[]> => options.words(language).catch(() => []);
 
   const report = (next: ListenState): void => {
+    const was = current;
     current = next;
-    if (owner === 'session') options.toSessionState(next);
-    else options.toChat('host.listen.state', next);
+    if (owner === 'session') {
+      options.toSessionState(next);
+      return;
+    }
+    options.toChat('host.listen.state', next);
+    if (next.state === 'off' && was.state !== 'off' && purpose === 'dictate') {
+      // The note's screen is told, so that it stops showing that it listens.
+      purpose = 'chat';
+      options.toChat('host.dictate.ended', { outcome: 'stopped' });
+    }
   };
 
   const isListeningPage = (event: IpcMainEvent): boolean =>
@@ -199,6 +219,11 @@ export function createListening(options: ListeningOptions): Listening {
 
   /** The one way text reaches the chat window from here: a string of message size, nothing else. */
   const hear = (text: unknown): void => {
+    if (purpose === 'dictate') {
+      const dictated = events['host.dictate.heard'].safeParse({ text });
+      if (dictated.success) options.toChat('host.dictate.heard', dictated.data);
+      return;
+    }
     const parsed = events['host.listen.heard'].safeParse({ text, send: false });
     if (!parsed.success) return;
     options.toChat('host.listen.heard', parsed.data);
@@ -490,7 +515,7 @@ export function createListening(options: ListeningOptions): Listening {
     }, STAND_IN_POLL_MS);
   };
 
-  async function start(language: ListenLanguage): Promise<ListenState> {
+  async function start(language: ListenLanguage, wanted: 'chat' | 'dictate' = 'chat'): Promise<ListenState> {
     if (owner === 'session') {
       throw new RpcError('refused', 'Always listening is on; the assistant is already listening.');
     }
@@ -498,6 +523,7 @@ export function createListening(options: ListeningOptions): Listening {
     if (!chat || chat.isDestroyed() || !chat.isVisible() || !chat.isFocused()) {
       throw new RpcError('refused', 'Listening starts only while the assistant window is in front.');
     }
+    purpose = wanted;
     if (idle) clearTimeout(idle);
     idle = null;
     if (current.state !== 'off' && !stopSent) return current;
@@ -600,6 +626,10 @@ export function createListening(options: ListeningOptions): Listening {
     return current;
   }
 
+  function stopDictation(): void {
+    if (owner !== 'session' && purpose === 'dictate') stop();
+  }
+
   function close(): void {
     if (idle) clearTimeout(idle);
     idle = null;
@@ -611,5 +641,5 @@ export function createListening(options: ListeningOptions): Listening {
     if (closing && !closing.isDestroyed()) closing.destroy();
   }
 
-  return { start, stop, close, startForSession, stopForSession };
+  return { start, stop, stopDictation, close, startForSession, stopForSession };
 }

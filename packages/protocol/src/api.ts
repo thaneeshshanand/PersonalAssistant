@@ -621,7 +621,7 @@ export type CardReport = z.infer<typeof CardReport>;
  */
 export const VoiceState = z
   .object({
-    state: z.enum(['off', 'waiting', 'request', 'replying', 'follow-up', 'confirming', 'needs-click']),
+    state: z.enum(['off', 'waiting', 'request', 'replying', 'follow-up', 'confirming', 'needs-click', 'dictating']),
     approvalId: z.string().min(1).max(64).nullable(),
     again: z.boolean(),
   })
@@ -719,6 +719,23 @@ export const events = {
    * voice (D-125). The chat reads the rest of that reply. It carries nothing.
    */
   'host.voice.resumed': z.object({}).strict(),
+  /**
+   * Sent by the host: dictation into the open note has begun (D-130), by the
+   * Dictate button or, in always listening, by a fixed word. The Notes screen
+   * answers with `host.dictate.stop` when no note is open.
+   */
+  'host.dictate.started': z.object({}).strict(),
+  /**
+   * Sent by the host: one stretch of speech heard while dictating. Text only.
+   * It is for the open note's draft and is never a request to the assistant.
+   */
+  'host.dictate.heard': z.object({ text: z.string().min(1).max(MESSAGE_LIMIT) }).strict(),
+  /**
+   * Sent by the host: dictation is over. `save` and `discard` follow a fixed
+   * word heard by the voice session; `stopped` is everything else (the button,
+   * a minute of quiet, a pause), and leaves the draft on screen, unsaved.
+   */
+  'host.dictate.ended': z.object({ outcome: z.enum(['save', 'discard', 'stopped']) }).strict(),
   /** Sent by the host: listening started, stopped or could not go on. */
   'host.listen.state': ListenState,
   /** Sent by the host: the natural voice started or finished speaking, or its model failed. */
@@ -810,6 +827,14 @@ export const hostApi = {
     result: ListenState,
   },
   'host.listen.stop': { params: NoParams, result: ListenState },
+  /**
+   * Starts dictation into the note that is open (D-130). With always listening
+   * on, the voice session takes it; otherwise the microphone button's way of
+   * listening is used, with the same limits. What is heard arrives as
+   * `host.dictate.heard`. Nothing can be asked for with it.
+   */
+  'host.dictate.start': { params: z.object({}).strict(), result: z.null() },
+  'host.dictate.stop': { params: NoParams, result: z.null() },
   /**
    * Reads sentences aloud with the voice model, in the app's hidden speaking
    * window (D-107). Refused unless the natural voice is chosen. The voice is

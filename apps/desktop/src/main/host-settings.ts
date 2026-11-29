@@ -58,6 +58,11 @@ export function createHostHandler(options: {
   onSpeechChanged: (settings: HostSettings) => void;
   /** The chat window says when it starts and stops reading aloud. */
   onPageSpeaking: (speaking: boolean) => void;
+  /**
+   * Dictation into the open note while always listening is on (D-130): the
+   * voice session takes it. `start` returns whether it began.
+   */
+  dictation: { start: () => boolean; stop: () => void; started: () => void; failed: () => void };
 }): RpcHandler {
   const read = (): HostSettings => readSettings(options.preferencesFile);
   return createDispatcher(hostApi, {
@@ -125,6 +130,29 @@ export function createHostHandler(options: {
       return options.listening.start(listenLanguage);
     },
     'host.listen.stop': () => options.listening.stop(),
+    'host.dictate.start': async () => {
+      const { listenInApp, alwaysListen, listenLanguage } = read();
+      if (!listenInApp) throw new RpcError('refused', 'Listen in the app is switched off in Settings, Voice.');
+      if (alwaysListen) {
+        // The session owns the microphone; it says itself that dictation began.
+        if (!options.dictation.start()) throw new RpcError('refused', 'The assistant is busy. Try again when it has finished.');
+        return null;
+      }
+      // Said first: what is heard can arrive as soon as listening starts.
+      options.dictation.started();
+      try {
+        await options.listening.start(listenLanguage, 'dictate');
+      } catch (error) {
+        options.dictation.failed();
+        throw error;
+      }
+      return null;
+    },
+    'host.dictate.stop': () => {
+      options.dictation.stop();
+      options.listening.stopDictation();
+      return null;
+    },
     'host.speak.say': ({ sentences, rate }) => {
       const { speaker, modelVoice } = read();
       if (speaker !== 'model') throw new RpcError('refused', 'The natural voice is not chosen in Settings, Voice.');

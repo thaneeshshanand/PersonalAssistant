@@ -1,9 +1,11 @@
 import type { VoiceState } from '@assistant/protocol';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { dictateEnd, DICTATE_DISCARD_WORDS, DICTATE_SAVE_WORDS, DICTATE_START_WORDS, isDictateStart } from '../../src/listen/dictate';
 import { isResume, RESUME_WORDS } from '../../src/listen/resume';
 import {
   ANSWER_WINDOW_MS,
   answerOf,
+  DICTATION_QUIET_MS,
   READ_BACK_CAP_MS,
   REPLY_CAP_MS,
   RELEASE_AFTER_MS,
@@ -61,6 +63,9 @@ beforeEach(() => {
       toChat: () => log.push('chat'),
       send: (text) => log.push(`send:${text}`),
       resolveSpoken: (id, decision) => log.push(`resolve:${id}:${decision}`),
+      dictationStarted: () => log.push('dictation:started'),
+      dictate: (text) => log.push(`dictate:${text}`),
+      dictationEnded: (outcome) => log.push(`dictation:${outcome}`),
     },
     clock,
   );
@@ -618,5 +623,169 @@ describe('the voice session: reading a stopped reply on (D-125)', () => {
     for (const said of ['continue with the list', 'go on then', 'yes', 'okay', 'go ahead', '']) {
       expect(isResume(said), said).toBe(false);
     }
+  });
+});
+
+describe('the voice session: dictating into a note (D-130)', () => {
+  /** The phrase alone, then the fixed word. */
+  const startDictating = (): void => {
+    session.heard({ text: '', woke: true });
+    session.heard({ text: 'Dictate.', woke: false });
+  };
+
+  it('starts on the fixed word after the phrase, and sends nothing to the chat', () => {
+    session.heard({ text: 'Start dictating', woke: true });
+    expect(log).toEqual(['listen:wake', 'beep', 'dictation:started', 'listen:speech']);
+    expect(session.state).toBe('dictating');
+    expect(log.filter((entry) => entry.startsWith('send') || entry === 'chat')).toEqual([]);
+  });
+
+  it('starts on the fixed word in the 8 seconds after a reply, without the phrase', () => {
+    ask();
+    replyRead();
+    expect(session.state).toBe('follow-up');
+    session.heard({ text: 'dictate', woke: false });
+    expect(session.state).toBe('dictating');
+  });
+
+  it('does not start on talk that merely has the word in it: that is a request like any other', () => {
+    ask('dictate a letter to my landlord');
+    expect(session.state).toBe('replying');
+    expect(log).toContain('send:dictate a letter to my landlord');
+    expect(log).not.toContain('dictation:started');
+  });
+
+  it('passes every stretch to the note and never to the chat, for as long as you keep talking', () => {
+    startDictating();
+    log.length = 0;
+    for (let index = 0; index < 5; index += 1) {
+      clock.advance(REQUEST_WINDOW_MS * 2);
+      session.heard({ text: `line ${index}`, woke: false });
+    }
+    expect(log).toEqual(['dictate:line 0', 'dictate:line 1', 'dictate:line 2', 'dictate:line 3', 'dictate:line 4']);
+    expect(session.state).toBe('dictating');
+  });
+
+  it('treats a heard yes, a stop word or a request as words for the note, never as an answer or a request', () => {
+    startDictating();
+    log.length = 0;
+    session.heard({ text: 'yes', woke: false });
+    session.heard({ text: 'confirm', woke: false });
+    session.heard({ text: 'delete all my todos', woke: false });
+    session.heard({ text: '', woke: false, stop: true });
+    expect(log).toEqual(['dictate:yes', 'dictate:confirm', 'dictate:delete all my todos']);
+  });
+
+  it('ends on a save word, telling the note to save, and goes back to waiting for the phrase', () => {
+    startDictating();
+    session.heard({ text: 'milk and eggs', woke: false });
+    log.length = 0;
+    session.heard({ text: 'Save it.', woke: false });
+    expect(log).toEqual(['dictation:save', 'beep', 'listen:wake']);
+    expect(session.state).toBe('waiting');
+  });
+
+  it('ends on a discard word, telling the note to drop its draft', () => {
+    startDictating();
+    log.length = 0;
+    session.heard({ text: 'Never mind', woke: false });
+    expect(log).toEqual(['dictation:discard', 'beep', 'listen:wake']);
+  });
+
+  it('takes an end word only when it is all that was said', () => {
+    startDictating();
+    log.length = 0;
+    session.heard({ text: 'save the receipts', woke: false });
+    session.heard({ text: 'cancel the milk order', woke: false });
+    expect(log).toEqual(['dictate:save the receipts', 'dictate:cancel the milk order']);
+  });
+
+  it('stops after a minute of quiet without saving, and counts the minute from the last words', () => {
+    startDictating();
+    clock.advance(DICTATION_QUIET_MS - 1);
+    session.heard({ text: 'milk', woke: false });
+    clock.advance(DICTATION_QUIET_MS - 1);
+    expect(session.state).toBe('dictating');
+    log.length = 0;
+    clock.advance(1);
+    expect(log).toEqual(['dictation:stopped', 'beep', 'listen:wake']);
+    expect(session.state).toBe('waiting');
+  });
+
+  it('stops without saving when paused, switched off, or a request needs you', () => {
+    startDictating();
+    session.setPaused(true);
+    expect(log.filter((entry) => entry.startsWith('dictation:'))).toEqual(['dictation:started', 'dictation:stopped']);
+    session.setPaused(false);
+    session.heard({ text: 'milk', woke: false });
+    expect(log.filter((entry) => entry.startsWith('dictate:'))).toEqual([]);
+
+    startDictating();
+    session.approvalRequested({ id: 'a1', spokenAnswer: true });
+    expect(session.state).toBe('waiting');
+    expect(log.at(-3)).toBe('dictation:stopped');
+
+    startDictating();
+    session.disable();
+    expect(log.filter((entry) => entry === 'dictation:stopped')).toHaveLength(3);
+  });
+
+  it('starts from the note\'s button only at rest, and its button ends it without saving', () => {
+    expect(session.dictate()).toBe(true);
+    expect(session.state).toBe('dictating');
+    session.endDictation();
+    expect(log.slice(-3)).toEqual(['dictation:stopped', 'beep', 'listen:wake']);
+
+    ask();
+    expect(session.dictate()).toBe(false);
+    session.approvalRequested({ id: 'a1', spokenAnswer: true });
+    expect(session.dictate()).toBe(false);
+    session.approvalResolved('a1');
+    replyRead();
+    session.speaking('page', true);
+    expect(session.dictate()).toBe(false);
+    session.speaking('page', false);
+    session.setPaused(true);
+    expect(session.dictate()).toBe(false);
+  });
+
+  it('keeps the microphone off while a reminder sounds, and goes on dictating after it', () => {
+    startDictating();
+    expect(session.quiet).toBe(true);
+    log.length = 0;
+    session.speaking('alert', true);
+    expect(log).toEqual(['mute']);
+    session.speaking('alert', false);
+    expect(log).toEqual(['mute', 'listen:speech']);
+    expect(session.state).toBe('dictating');
+  });
+
+  it('has no spoken start or end in another language: the buttons do both', () => {
+    session.disable();
+    session.enable({ english: false });
+    session.heard({ text: 'dictate', woke: true });
+    expect(session.state).toBe('replying');
+    session.turnFinished();
+    clock.advance(REPLY_START_GRACE_MS + REQUEST_WINDOW_MS);
+    expect(session.dictate()).toBe(true);
+    log.length = 0;
+    session.heard({ text: 'save', woke: false });
+    expect(log).toEqual(['dictate:save']);
+  });
+});
+
+describe('the fixed words of dictation', () => {
+  it('matches each word as the speech model writes it, and only when it is all that was said', () => {
+    for (const word of DICTATE_START_WORDS) expect(isDictateStart(word), word).toBe(true);
+    expect(isDictateStart('Dictate.')).toBe(true);
+    expect(isDictateStart('dictate this')).toBe(false);
+    for (const word of DICTATE_SAVE_WORDS) expect(dictateEnd(word), word).toBe('save');
+    for (const word of DICTATE_DISCARD_WORDS) expect(dictateEnd(word), word).toBe('discard');
+    expect(dictateEnd('Save.')).toBe('save');
+    expect(dictateEnd('save some for later')).toBeNull();
+  });
+
+  it('shares no word with those that approve a request', () => {
+    for (const word of [...DICTATE_START_WORDS, ...DICTATE_SAVE_WORDS]) expect(answerOf(word), word).not.toBe('approve');
   });
 });

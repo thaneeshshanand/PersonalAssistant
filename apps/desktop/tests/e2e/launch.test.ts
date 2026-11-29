@@ -1606,6 +1606,40 @@ describe('voice', () => {
       await box().fill('');
     });
 
+    it('takes dictation into an open note by its button, carries out words about the text, and stores nothing until Save', async () => {
+      const made = (await request('notes.add', { title: 'Dictated' })) as unknown as { result: { id: string } };
+      const stored = async () =>
+        ((await request('notes.get', { id: made.result.id })) as unknown as { result: { body: string } }).result.body;
+      await goTo('Notes');
+      await page.getByTestId('note-list').getByRole('listitem').filter({ hasText: 'Dictated' }).getByRole('button', { name: 'Open' }).click();
+      const editor = page.getByRole('form', { name: 'Note "Dictated"' });
+      const text = () => editor.getByLabel('Note text').inputValue();
+
+      hearNext('milk', 'eggs', 'make that a list');
+      await chatToFront();
+      await editor.getByRole('button', { name: 'Dictate' }).click();
+      await expect.poll(text, { timeout: 10_000 }).toBe('- milk\n- eggs');
+      // "Scratch that" takes the last change back; words that are not for the note change nothing.
+      hearNext('scratch that', 'hello there');
+      await expect.poll(text, { timeout: 10_000 }).toBe('milk\neggs');
+      await editor.getByTestId('dictation-missed').waitFor();
+      // The draft is on screen only: the note itself is still empty, and the chat was given nothing.
+      expect(await stored()).toBe('');
+      await editor.getByRole('button', { name: 'Stop dictating' }).click();
+      await editor.getByRole('button', { name: 'Dictate' }).waitFor();
+      hearNext('bread');
+      await page.waitForTimeout(600);
+      expect(await text()).toBe('milk\neggs');
+
+      await editor.getByRole('button', { name: 'Save' }).click();
+      await expect.poll(stored).toBe('milk\neggs');
+      await goTo('Chat');
+      expect(await box().inputValue()).toBe('');
+      await expect.poll(() => micButton().getAttribute('aria-pressed')).toBe('false');
+      hearNext();
+      await request('notes.remove', { id: made.result.id });
+    });
+
     it('gives the listening window the microphone and nothing else', async () => {
       const listen = listenWindow();
       expect(listen).toBeDefined();
@@ -2261,6 +2295,76 @@ describe('voice', () => {
       hearNext('list todos');
       await page.waitForTimeout(800);
       expect(await users.count()).toBe(before + 1);
+    });
+
+    it('opens a note when asked aloud, takes dictation on the fixed word, and stores it only on "save"', async () => {
+      const made = (await request('notes.add', { title: 'Spoken list' })) as unknown as { result: { id: string } };
+      const id = made.result.id;
+      const stored = async () => ((await request('notes.get', { id })) as unknown as { result: { body: string } }).result.body;
+      const editor = page.getByRole('form', { name: 'Note "Spoken list"' });
+      const text = () => editor.getByLabel('Note text').inputValue();
+      await expect.poll(lastState, { timeout: 12_000 }).toMatchObject({ state: 'waiting' });
+      const sentBefore = (await eventsSeen('host.listen.heard')).length;
+
+      // Showing a note is a read: it runs with no confirmation, and the app opens the note.
+      hearNext(`Hey Assistant, show note ${id}`);
+      await editor.waitFor({ timeout: 10_000 });
+      await finishSpeaking();
+      await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'follow-up' });
+
+      // The fixed word, with no phrase; then everything heard is the note's, a "yes" included.
+      hearNext('Dictate.');
+      await expect.poll(lastState, { timeout: 5_000 }).toMatchObject({ state: 'dictating' });
+      await editor.getByTestId('dictation-status').waitFor();
+      hearNext('milk', 'yes', 'make that a list');
+      await expect.poll(text, { timeout: 10_000 }).toBe('- milk\n- yes');
+      expect(await stored()).toBe('');
+      expect(await pendingApprovals()).toEqual([]);
+      // None of it went to the chat as a request.
+      expect((await eventsSeen('host.listen.heard')).length).toBe(sentBefore + 1);
+      expect(await eventsSeen('host.dictate.heard')).toEqual([{ text: 'milk' }, { text: 'yes' }, { text: 'make that a list' }]);
+
+      hearNext('Save.');
+      await expect.poll(lastState, { timeout: 5_000 }).toMatchObject({ state: 'waiting' });
+      await expect.poll(stored, { timeout: 5_000 }).toBe('- milk\n- yes');
+      await expect.poll(() => editor.count()).toBe(0);
+    });
+
+    it('drops a dictated draft on "cancel", and takes no dictation when no note is open', async () => {
+      const { result } = (await request('notes.list')) as unknown as { result: { notes: Array<{ id: string; title: string }> } };
+      const id = result.notes.find((note) => note.title === 'Spoken list')!.id;
+      const stored = async () => ((await request('notes.get', { id })) as unknown as { result: { body: string } }).result.body;
+      const editor = page.getByRole('form', { name: 'Note "Spoken list"' });
+
+      // No note is open: the screen turns dictation down at once, and what is said next is not taken.
+      const endedBefore = (await eventsSeen('host.dictate.ended')).length;
+      hearNext('Hey Assistant, dictate');
+      await expect.poll(async () => (await eventsSeen('host.dictate.ended')).length, { timeout: 5_000 }).toBe(endedBefore + 1);
+      await expect.poll(lastState, { timeout: 5_000 }).toMatchObject({ state: 'waiting' });
+      hearNext('bread');
+      await page.waitForTimeout(600);
+      expect(await stored()).toBe('- milk\n- yes');
+
+      await page.getByTestId('note-list').getByRole('listitem').filter({ hasText: 'Spoken list' }).getByRole('button', { name: 'Open' }).click();
+      await expect.poll(() => editor.getByLabel('Note text').inputValue()).toBe('- milk\n- yes');
+      hearNext('Hey Assistant, dictate');
+      await expect.poll(lastState, { timeout: 5_000 }).toMatchObject({ state: 'dictating' });
+      hearNext('bread');
+      await expect.poll(() => editor.getByLabel('Note text').inputValue(), { timeout: 10_000 }).toBe('- milk\n- yes\nbread');
+      hearNext('Cancel.');
+      await expect.poll(lastState, { timeout: 5_000 }).toMatchObject({ state: 'waiting' });
+      await expect.poll(() => editor.count()).toBe(0);
+      expect(await stored()).toBe('- milk\n- yes');
+
+      // The page cannot hand itself dictation, or end it with a save: both come only from the main process.
+      for (const [method, params] of [
+        ['host.dictate.start', { note: id }],
+        ['host.dictate.stop', { outcome: 'save' }],
+      ] as const) {
+        expect(await request(method, params), method).toMatchObject({ ok: false, error: { code: 'invalid_params' } });
+      }
+      await request('notes.remove', { id });
+      await goTo('Chat');
     });
 
     it('does not add it on "no", on silence, or on a stray sentence twice', async () => {

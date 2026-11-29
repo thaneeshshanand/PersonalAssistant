@@ -285,6 +285,12 @@ function start(): void {
       confirmAlwaysListen,
       onSpeechChanged: (settings) => followSettings(settings),
       onPageSpeaking: (on) => voice?.speaking('page', on),
+      dictation: {
+        start: () => voice?.dictate() ?? false,
+        stop: () => voice?.endDictation(),
+        started: () => forwardEvent(mainWindow, 'host.dictate.started', {}),
+        failed: () => forwardEvent(mainWindow, 'host.dictate.ended', { outcome: 'stopped' }),
+      },
     }),
   );
 
@@ -410,6 +416,10 @@ function createVoiceSession(): VoiceSession {
     resolveSpoken: (id, decision) => {
       void askCore('approvals.resolveSpoken', { id, decision }).catch(() => {});
     },
+    // Dictation goes to the Notes screen for the note that is open, never to the chat (D-130).
+    dictationStarted: () => forwardEvent(mainWindow, 'host.dictate.started', {}),
+    dictate: (text) => forwardEvent(mainWindow, 'host.dictate.heard', { text }),
+    dictationEnded: (outcome) => forwardEvent(mainWindow, 'host.dictate.ended', { outcome }),
   });
 }
 

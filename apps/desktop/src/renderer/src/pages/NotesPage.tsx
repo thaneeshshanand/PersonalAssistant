@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Note, NoteSummary, Todo } from '@assistant/protocol';
-import { core } from '../lib/core';
+import { core, host } from '../lib/core';
+import { useCoreEvent } from '../lib/events';
 import { errorMessage, formatWhen } from '../lib/format';
+import { noteEditor } from '../lib/noteEditor';
+import { useSpeechSettings } from '../lib/speech';
 import { useList } from '../lib/useList';
 import { PageFrame } from './PageFrame';
 
@@ -167,18 +170,107 @@ function Editor({ note, onSave, onCancel }: { note: NoteSummary; onSave: (change
     };
   }, [note.id, note.updatedAt]);
 
-  const submit = (event: FormEvent): void => {
-    event.preventDefault();
-    const text = title.trim();
+  const save = (): void => {
+    const { title: name, body: words } = draft.current;
+    const text = name.trim();
     if (!text || !loaded) return;
     // Saving after being told the note changed keeps this text over the other.
     const base = newer ?? loaded;
     // Only what changed is sent.
     onSave({
       ...(text !== base.title ? { title: text } : {}),
-      ...(body !== base.body ? { body } : {}),
+      ...(words !== base.body ? { body: words } : {}),
       ifUpdatedAt: base.updatedAt,
     });
+  };
+  const submit = (event: FormEvent): void => {
+    event.preventDefault();
+    save();
+  };
+
+  // The rest of the window is told a note is open, and whether it holds unsaved words.
+  useEffect(() => noteEditor.opened(), []);
+  useEffect(() => {
+    noteEditor.setUnsaved(loaded !== null && (title.trim() !== loaded.title || body !== loaded.body));
+  }, [loaded, title, body]);
+
+  // Dictation (D-129, D-130). Each stretch of speech and the text shown here go
+  // to a model that can only answer with new text for this draft. Nothing is
+  // stored until you save, by the button or, in always listening, by a fixed word.
+  const { listenInApp, alwaysListen } = useSpeechSettings();
+  const [dictating, setDictating] = useState(false);
+  const [working, setWorking] = useState(0);
+  const [hearing, setHearing] = useState(false);
+  const [missed, setMissed] = useState<string | null>(null);
+  const dictatingRef = useRef(false);
+  /** Drafts as they were before each dictated change, for "scratch that". */
+  const earlier = useRef<string[]>([]);
+  /** Stretches are taken one at a time, in the order they were heard. */
+  const queue = useRef<Promise<void>>(Promise.resolve());
+
+  const write = (text: string): void => {
+    // Kept here at once, so the next stretch starts from this text and not an older one.
+    draft.current = { ...draft.current, body: text };
+    setBody(text);
+  };
+
+  const take = (heard: string): void => {
+    setWorking((count) => count + 1);
+    queue.current = queue.current.then(async () => {
+      try {
+        const before = draft.current.body;
+        const result = await core.call('notes.dictate', { id: note.id, draft: before, heard });
+        setMissed(null);
+        if (result.action === 'append' || result.action === 'rewrite') {
+          earlier.current.push(before);
+          write(result.text);
+        } else if (result.action === 'undo') {
+          const back = earlier.current.pop();
+          if (back === undefined) setMissed('There is nothing dictated to take back.');
+          else write(back);
+        } else {
+          setMissed('That was not understood, so nothing was changed.');
+        }
+      } catch (cause: unknown) {
+        setMissed(errorMessage(cause));
+      } finally {
+        setWorking((count) => count - 1);
+      }
+    });
+  };
+
+  useCoreEvent('host.dictate.started', () => {
+    if (!loaded) return;
+    setMissed(null);
+    // At once, not at the next drawing: the first words can be right behind this.
+    dictatingRef.current = true;
+    setDictating(true);
+  });
+  useCoreEvent('host.dictate.heard', ({ text }) => {
+    if (dictatingRef.current) take(text);
+  });
+  useCoreEvent('host.dictate.ended', ({ outcome }) => {
+    if (!dictatingRef.current) return;
+    dictatingRef.current = false;
+    setDictating(false);
+    setHearing(false);
+    // What was already heard is finished first; then the fixed word is followed.
+    void queue.current.then(() => {
+      if (outcome === 'save') save();
+      else if (outcome === 'discard') onCancel();
+    });
+  });
+  useCoreEvent('host.listen.state', (state) => setHearing(state.state === 'hearing'));
+  // Closing the note ends dictation.
+  useEffect(
+    () => () => {
+      if (dictatingRef.current) void host.call('host.dictate.stop', {}).catch(() => undefined);
+    },
+    [],
+  );
+  const toggleDictation = (): void => {
+    setMissed(null);
+    void host.call(dictating ? 'host.dictate.stop' : 'host.dictate.start', {}).catch((cause: unknown) => setMissed(errorMessage(cause)));
   };
 
   return (
@@ -197,7 +289,7 @@ function Editor({ note, onSave, onCancel }: { note: NoteSummary; onSave: (change
       ) : (
         <textarea
           value={body}
-          onChange={(event) => setBody(event.target.value)}
+          onChange={(event) => write(event.target.value)}
           maxLength={10_000}
           rows={10}
           autoFocus
@@ -215,13 +307,34 @@ function Editor({ note, onSave, onCancel }: { note: NoteSummary; onSave: (change
           </button>
         </p>
       )}
-      <div className="flex gap-2.5">
+      {dictating && (
+        <p className="meta" role="status" data-testid="dictation-status">
+          {working > 0
+            ? 'Working on what you said.'
+            : hearing
+              ? 'Hearing you.'
+              : alwaysListen
+                ? 'Listening. Say save or cancel to end. Nothing is stored until then.'
+                : 'Listening. Press Stop dictating when you are done, then Save.'}
+        </p>
+      )}
+      {missed && (
+        <p className="meta" role="status" data-testid="dictation-missed">
+          {missed}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2.5">
         <button type="submit" disabled={title.trim() === '' || !loaded} className="btn btn-primary">
           Save
         </button>
         <button type="button" onClick={onCancel} className="btn">
           Keep as it was
         </button>
+        {listenInApp && !failed && (
+          <button type="button" onClick={toggleDictation} disabled={!loaded} aria-pressed={dictating} className="btn">
+            {dictating ? 'Stop dictating' : 'Dictate'}
+          </button>
+        )}
       </div>
     </form>
   );

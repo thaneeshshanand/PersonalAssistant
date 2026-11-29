@@ -1,5 +1,6 @@
 import type { VoiceState } from '@assistant/protocol';
 import type { Heard } from './listening';
+import { dictateEnd, isDictateStart } from '../listen/dictate';
 import { isResume } from '../listen/resume';
 
 /**
@@ -16,6 +17,11 @@ import { isResume } from '../listen/resume';
  * approves anything itself: a spoken yes is only passed to the core, which
  * refuses it for any request not marked for a spoken answer (D-109), and the
  * words that count as yes or no are a fixed list matched here, never in a page.
+ *
+ * Dictation into a note (D-130) is a state of its own. It starts on a fixed
+ * word or the note's Dictate button, never on anything the assistant does.
+ * While it lasts, what is heard goes to the open note's draft and nowhere
+ * else: it is no request and no answer. Fixed words end it.
  *
  * Everything outside it (the listening window, the chat, the menu bar, the
  * core) is reached through the actions it is given, and time through the
@@ -36,6 +42,9 @@ export const SPEAKING_CAP_MS = 120_000;
 export const REPLY_CAP_MS = 6 * 60_000;
 /** Without a request for this long, the speech model is let go by reopening the listening window (D-113). */
 export const RELEASE_AFTER_MS = 10 * 60_000;
+
+/** Dictation ends by itself when nothing has been heard for this long; the draft stays unsaved. */
+export const DICTATION_QUIET_MS = 60_000;
 
 const APPROVE = new Set(['yes', 'yes please', 'confirm', 'confirmed']);
 const DENY = new Set(['no', 'cancel', 'stop']);
@@ -81,6 +90,12 @@ export interface VoiceSessionActions {
   /** Hand a heard request to the chat, to be sent at once as spoken. */
   send(text: string): void;
   resolveSpoken(id: string, decision: 'approve' | 'deny'): void;
+  /** Dictation has begun: the Notes screen takes it for the note that is open (D-130). */
+  dictationStarted(): void;
+  /** One stretch of dictation, for the open note's draft. Never a request. */
+  dictate(text: string): void;
+  /** Dictation is over: save or drop the draft on a fixed word, or leave it as it is. */
+  dictationEnded(outcome: 'save' | 'discard' | 'stopped'): void;
 }
 
 export interface Timers {
@@ -152,6 +167,7 @@ export class VoiceSession {
   /** Always listening switched off, or Stop listening. */
   disable(): void {
     if (!this.#enabled) return;
+    if (this.#state === 'dictating') this.#actions.dictationEnded('stopped');
     this.#enabled = false;
     this.#stopped = false;
     this.#turnLive = false;
@@ -171,6 +187,7 @@ export class VoiceSession {
     this.#paused = paused;
     if (!this.#enabled) return;
     if (paused) {
+      if (this.#state === 'dictating') this.#actions.dictationEnded('stopped');
       // Pausing stops every turn; their ends are no longer waited for.
       this.#stopped = false;
       this.#turnLive = false;
@@ -205,6 +222,7 @@ export class VoiceSession {
         }
         this.#usedSpeech = true;
         if (isNeverMind(text)) return;
+        if (this.#startsDictation(text)) return this.#dictate();
         this.#actions.toChat();
         if (this.#resumes(text)) this.#resume();
         else this.#request(text);
@@ -217,9 +235,19 @@ export class VoiceSession {
           this.#go('waiting');
           return;
         }
+        if (this.#startsDictation(text)) return this.#dictate();
         this.#actions.toChat();
         if (this.#resumes(text)) this.#resume();
         else this.#request(text);
+        return;
+      }
+      case 'dictating': {
+        if (text === '') return;
+        this.#dictationQuiet();
+        // The words that end it are fixed and must be all that was said; the rest is the note's.
+        const end = this.#english ? dictateEnd(text) : null;
+        if (end !== null) this.#endDictation(end);
+        else this.#actions.dictate(text);
         return;
       }
       case 'confirming': {
@@ -246,13 +274,30 @@ export class VoiceSession {
   }
 
   /**
+   * The Dictate button on an open note. Only from rest: never over a request,
+   * a reply or a confirmation. Returns whether dictation began.
+   */
+  dictate(): boolean {
+    if (!this.#active() || this.#speakingNow()) return false;
+    if (this.#state !== 'waiting' && this.#state !== 'request' && this.#state !== 'follow-up') return false;
+    this.#dictate();
+    return true;
+  }
+
+  /** The note's screen ended dictation: its button, or no note was open. */
+  endDictation(): void {
+    if (this.#active() && this.#state === 'dictating') this.#endDictation('stopped');
+  }
+
+  /**
    * Whether a due reminder may sound now: nothing is being read aloud and the
    * session is not in the middle of a request, a reply or a confirmation. True
    * whenever always listening is off or paused and nothing is speaking.
    */
   get quiet(): boolean {
     if (this.#speakingNow()) return false;
-    return !this.#active() || this.#state === 'waiting';
+    // During dictation too: the microphone is off while it sounds, and dictation goes on after.
+    return !this.#active() || this.#state === 'waiting' || this.#state === 'dictating';
   }
 
   /**
@@ -313,6 +358,8 @@ export class VoiceSession {
 
   /** The core asked for approval. Only a request made by a spoken turn is the session's business. */
   approvalRequested(request: { id: string; spokenAnswer: boolean }): void {
+    // A request that needs you ends dictation, so that no word meant for it lands in the note.
+    if (this.#active() && this.#state === 'dictating') this.#endDictation('stopped');
     if (!this.#active() || this.#state !== 'replying') return;
     this.#approvalId = request.id;
     this.#again = false;
@@ -337,6 +384,39 @@ export class VoiceSession {
     if (this.#approvalId !== id) return;
     if (this.#state === 'confirming' || this.#state === 'needs-click') this.#toReplying();
     else this.#approvalId = null;
+  }
+
+  /** A start word. The words exist in English only. */
+  #startsDictation(text: string): boolean {
+    return this.#english && isDictateStart(text);
+  }
+
+  #dictate(): void {
+    this.#usedSpeech = true;
+    this.#state = 'dictating';
+    this.#approvalId = null;
+    this.#again = false;
+    this.#readingBack = false;
+    this.#replyEnded = false;
+    this.#clear('releaseTimer');
+    this.#dictationQuiet();
+    this.#actions.beep();
+    this.#actions.dictationStarted();
+    this.#applyMic();
+    this.#publish();
+  }
+
+  /** Counts the quiet from now. */
+  #dictationQuiet(): void {
+    this.#setTimer(() => {
+      if (this.#state === 'dictating') this.#endDictation('stopped');
+    }, DICTATION_QUIET_MS);
+  }
+
+  #endDictation(outcome: 'save' | 'discard' | 'stopped'): void {
+    this.#actions.dictationEnded(outcome);
+    this.#actions.beep();
+    this.#go('waiting');
   }
 
   #request(text: string): void {
@@ -482,7 +562,7 @@ export class VoiceSession {
       if (this.#interruptible && !this.#alertSounding) wanted = 'interrupt';
     } else if (this.#active() && !this.#speakingNow()) {
       if (this.#state === 'waiting') wanted = 'wake';
-      else if (this.#state === 'request' || this.#state === 'follow-up') wanted = 'speech';
+      else if (this.#state === 'request' || this.#state === 'follow-up' || this.#state === 'dictating') wanted = 'speech';
       else if (this.#state === 'confirming' && !this.#readingBack) wanted = 'speech';
     }
     if (wanted === this.#mic) return;
