@@ -715,7 +715,7 @@ What, in the app:
 Why not let the stopped turn carry on as it was: "stop" said aloud can mean "stop reading" or "stop what you are doing", and the app cannot tell which. Finishing the words costs nothing and loses nothing; a change made after you said stop could not be taken back.
 Turned down: keeping what the tools returned so the model could continue (slower, a model call, and it may still repeat itself); cancelling as before and reading on only what had been written (a reply cut off part-way would stay cut off).
 Costs: a turn stopped while it was still looking things up will say it was stopped rather than answer. The Stop button and Escape still end the reply outright. The sentence you stopped in is read again from its start. A reply read by a Mac voice cannot be stopped by voice (D-124), so there is nothing to read on. In another language than English a stopped reply cannot be read on by voice.
-You tried it by ear from source on 28 Nov 2026 and reported it working: stopping early then continuing, stopping several times in one reply, and stopping then asking something else. What is left to try is in the roadmap, item 12. In the app tests only a reply that had finished writing is stopped and read on; a reply stopped while still writing is covered in the core's tests and the voice session's.
+You tried it by ear from source on 28 Nov 2026, in always listening, and reported it working: stopping early then continuing, stopping several times in one reply, and stopping then asking something else. What is left to try is in the roadmap, item 12. In the app tests only a reply that had finished writing is stopped and read on; a reply stopped while still writing is covered in the core's tests and the voice session's.
 
 ## The look
 
