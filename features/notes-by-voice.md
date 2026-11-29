@@ -15,7 +15,7 @@ Asked how, the owner chose:
 ## What was built
 
 - **Dictation is not a chat turn.** A spoken turn confirms every change aloud, and reading a note makes every later change ask, so dictating through the assistant would have meant a yes per line. Instead the text on screen and each stretch of speech go to a model that has no tools and can only answer with new text for that draft: lines to add, the text reworked, the last change taken back, or nothing. The core checks the answer and stores nothing.
-- **The draft is yours to save.** Save, or the fixed word "save" in always listening, stores it. Tried by ear, "save" was missed once and written as "safe" once; D-133 keeps short words while dictating and takes "safe" alone as "save". "Keep as it was", or "cancel", drops it.
+- **The draft is yours to save.** Save, or the fixed word "save" in always listening, stores it. Tried by ear, "save" was missed once and written as "safe" once; D-133 keeps short words while dictating and takes "safe" alone as "save", and tried again by ear it worked. "Keep as it was", or "cancel", drops it.
 - **Starting.** The Dictate button on an open note, or the wake phrase and "dictate". With no note open, nothing is taken.
 - **Opening a note.** `note_show` lets the assistant put one of your notes on the Notes screen. It returns no text and cannot be used by work run on a schedule. A note with unsaved words is never replaced.
 - **Starting a new note.** Added on 29 Nov 2026 when the owner asked "What about creating a note? Like create a grocery list": the assistant adds the note empty, named from your words, and shows it, so the flow by voice is create, yes, "dictate", "save".
