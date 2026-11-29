@@ -57,5 +57,13 @@ export const migrations: Migration[] = [
       "CREATE TABLE `memory_items` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`content` text NOT NULL,\n\t`category` text NOT NULL,\n\t`source` text NOT NULL,\n\t`after_outside_content` integer DEFAULT false NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\t`removed_at` text\n);",
       "ALTER TABLE `pending_actions` ADD `tainted` integer DEFAULT false NOT NULL;"
     ]
+  },
+  {
+    "id": 7,
+    "name": "0006_sharp_gamora",
+    "statements": [
+      "CREATE TABLE `notes` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`title` text NOT NULL,\n\t`body` text DEFAULT '' NOT NULL,\n\t`deleted_at` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL\n);",
+      "ALTER TABLE `todos` ADD `note_id` text;"
+    ]
   }
 ];

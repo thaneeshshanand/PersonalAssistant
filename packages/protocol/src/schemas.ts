@@ -138,10 +138,18 @@ export const BirthdayDay = z.number().int().min(1).max(31);
 export const BirthdayYear = z.number().int().min(1900).max(2100);
 export const BirthdayNotes = z.string().trim().max(500);
 
+export const NoteTitle = z.string().trim().min(1).max(200);
+/** Not trimmed: a note is free text, and its line breaks and spacing are the user's. */
+export const NoteBody = z.string().max(10_000);
+/** One addition to the end of a note. */
+export const NoteLine = z.string().trim().min(1).max(2000);
+
 export const Todo = z.object({
   id: z.string(),
   title: z.string(),
   notes: z.string().nullable(),
+  /** The note this todo points at (D-127). Only the link is kept; the title is read when asked. */
+  note: z.object({ id: z.string(), title: z.string() }).nullable(),
   dueAt: z.string().nullable(),
   priority: Priority,
   tags: z.array(z.string()),
@@ -179,6 +187,19 @@ export const Birthday = z.object({
   turning: z.number().int().nullable(),
 });
 export type Birthday = z.infer<typeof Birthday>;
+
+export const Note = z.object({
+  id: z.string(),
+  title: z.string(),
+  body: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type Note = z.infer<typeof Note>;
+
+/** A note without its text, for lists. */
+export const NoteSummary = Note.omit({ body: true });
+export type NoteSummary = z.infer<typeof NoteSummary>;
 
 // --- Approvals -------------------------------------------------------------
 

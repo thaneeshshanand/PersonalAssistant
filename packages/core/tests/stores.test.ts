@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ToolError } from '../src/gateway/tool';
 import { BirthdayStore } from '../src/stores/birthdays';
+import { NoteStore, NOTE_BODY_LIMIT } from '../src/stores/notes';
 import { ReminderStore } from '../src/stores/reminders';
 import { TodoStore } from '../src/stores/todos';
 import { createTestDb, fixedClock, type TestDb } from './helpers';
@@ -73,6 +74,87 @@ describe('todos', () => {
   it('reports an unknown id in words the model can relay', () => {
     const todos = new TodoStore(testDb.db, clock, changed);
     expect(() => todos.remove('nope')).toThrow(/no todo with id/);
+  });
+});
+
+describe('notes', () => {
+  it('adds, changes and lists without the text', () => {
+    const notes = new NoteStore(testDb.db, clock, changed);
+    const created = notes.add({ title: 'Grocery list', body: 'milk\neggs' });
+    expect(notes.get(created.id).body).toBe('milk\neggs');
+
+    notes.update(created.id, { title: 'Groceries' });
+    expect(notes.get(created.id)).toMatchObject({ title: 'Groceries', body: 'milk\neggs' });
+    expect(notes.list()).toEqual([expect.objectContaining({ id: created.id, title: 'Groceries' })]);
+    expect(notes.list()[0]).not.toHaveProperty('body');
+    expect(changes).toBe(2);
+  });
+
+  it('adds a line to the end and leaves the rest as it was', () => {
+    const notes = new NoteStore(testDb.db, clock, changed);
+    const created = notes.add({ title: 'Grocery list' });
+    expect(notes.append(created.id, 'milk').body).toBe('milk');
+    expect(notes.append(created.id, 'eggs').body).toBe('milk\neggs');
+  });
+
+  it('refuses an addition that would pass the limit, and keeps the note whole', () => {
+    const notes = new NoteStore(testDb.db, clock, changed);
+    const created = notes.add({ title: 'Long', body: 'x'.repeat(NOTE_BODY_LIMIT - 2) });
+    expect(() => notes.append(created.id, 'more')).toThrow(/longer than/);
+    expect(notes.get(created.id).body).toHaveLength(NOTE_BODY_LIMIT - 2);
+  });
+
+  it('hides a removed note but keeps the row so it can be restored', () => {
+    const notes = new NoteStore(testDb.db, clock, changed);
+    const created = notes.add({ title: 'Temporary', body: 'text' });
+    notes.remove(created.id);
+
+    expect(notes.list()).toHaveLength(0);
+    expect(notes.titleOf(created.id)).toBeNull();
+    expect(() => notes.get(created.id)).toThrow(/no note with id/);
+    const row = testDb.sqlite.prepare('SELECT deleted_at FROM notes WHERE id = ?').get(created.id) as {
+      deleted_at: string | null;
+    };
+    expect(row.deleted_at).not.toBeNull();
+  });
+});
+
+describe('a todo linked to a note', () => {
+  it('holds only the link, and shows the title the note has now', () => {
+    const notes = new NoteStore(testDb.db, clock, changed);
+    const todos = new TodoStore(testDb.db, clock, changed);
+    const note = notes.add({ title: 'Grocery list', body: 'milk\neggs' });
+    const todo = todos.add({ title: 'Grocery list', noteId: note.id });
+
+    expect(todo.note).toEqual({ id: note.id, title: 'Grocery list' });
+    expect(todo.notes).toBeNull();
+    const row = testDb.sqlite.prepare('SELECT * FROM todos WHERE id = ?').get(todo.id) as Record<string, unknown>;
+    expect(JSON.stringify(row)).not.toContain('milk');
+
+    notes.update(note.id, { title: 'Shopping' });
+    expect(todos.list()[0]?.note).toEqual({ id: note.id, title: 'Shopping' });
+  });
+
+  it('reads as no link once the note is removed', () => {
+    const notes = new NoteStore(testDb.db, clock, changed);
+    const todos = new TodoStore(testDb.db, clock, changed);
+    const note = notes.add({ title: 'Grocery list' });
+    todos.add({ title: 'Shop', noteId: note.id });
+    notes.remove(note.id);
+    expect(todos.list()[0]?.note).toBeNull();
+  });
+
+  it('refuses a link to a note that does not exist, and unlinks with null', () => {
+    const notes = new NoteStore(testDb.db, clock, changed);
+    const todos = new TodoStore(testDb.db, clock, changed);
+    expect(() => todos.add({ title: 'Shop', noteId: 'nope' })).toThrow(/no note with id/);
+    expect(todos.list()).toHaveLength(0);
+
+    const note = notes.add({ title: 'Grocery list' });
+    const todo = todos.add({ title: 'Shop', noteId: note.id });
+    expect(() => todos.update(todo.id, { noteId: 'nope' })).toThrow(/no note with id/);
+    expect(todos.update(todo.id, { title: 'Shopping' }).note?.id).toBe(note.id);
+    expect(todos.update(todo.id, { noteId: null }).note).toBeNull();
   });
 });
 

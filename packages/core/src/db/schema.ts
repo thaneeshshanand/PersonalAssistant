@@ -31,6 +31,17 @@ export const todos = sqliteTable('todos', {
   tags: text('tags').notNull().default('[]'),
   status: text('status', { enum: ['open', 'done'] }).notNull().default('open'),
   completedAt: text('completed_at'),
+  /** A link to a note. The note's text is never copied here. */
+  noteId: text('note_id'),
+  deletedAt: text('deleted_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const notes = sqliteTable('notes', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  body: text('body').notNull().default(''),
   deletedAt: text('deleted_at'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
