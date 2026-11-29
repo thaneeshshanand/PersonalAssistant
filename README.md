@@ -1,6 +1,6 @@
 # Personal Assistant
 
-A security-first personal assistant for todos, reminders, birthdays and Google Calendar. The assistant's logic lives in a headless core that can run on a Mac today and on a server later; the macOS app is one client of it. Model providers (Claude, OpenAI, Gemini) plug in behind one interface, and every action passes a policy check before it runs.
+A security-first personal assistant for todos, reminders, birthdays, notes and Google Calendar. The assistant's logic lives in a headless core that can run on a Mac today and on a server later; the macOS app is one client of it. Model providers (Claude, OpenAI, Gemini) plug in behind one interface, and every action passes a policy check before it runs.
 
 The documents:
 
@@ -10,7 +10,7 @@ The documents:
 - [docs/ROADMAP.md](docs/ROADMAP.md): what is not yet proven, not built, or on hold
 - [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md): connecting Google Calendar
 - [docs/PLAN.md](docs/PLAN.md): the original plan, kept as it was written
-- [features/](features): the brief each later feature was built from ([voice](features/voice.md), [listening](features/listening.md), [natural voice](features/natural-voice.md), [always listening](features/always-listening.md)), kept as written with a status line
+- [features/](features): the brief each later feature was built from ([voice](features/voice.md), [listening](features/listening.md), [natural voice](features/natural-voice.md), [always listening](features/always-listening.md), [interrupting](features/interrupting.md), [editing on screens](features/editing-on-screens.md), [notes](features/notes.md)), kept as written with a status line
 - [CLAUDE.md](CLAUDE.md): the rules for working in this repository
 
 ## Status
@@ -20,6 +20,8 @@ Milestones M0 to M9 of the original plan are built, apart from a few things list
 While the app is running (its window can be closed; it stays in the menu bar), reminders show a card on top of your other apps when they come due, with a chime, and are read aloud unless you switch that off under Settings, Voice, birthdays are announced a week ahead and on the day, and scheduled tasks run on their own. A daily briefing at 08:00 is built in and switched on; change its time or switch it off under Automations. A scheduled task can read what you allow it, but anything it wants to change waits in an inbox for your approval. The Today screen gathers what is due, today's reminders, this week's birthdays and the latest briefing. Nothing fires while the app is not running; missed reminders are announced when it next starts.
 
 Todos, reminders and birthdays can each be added, changed and removed on their own screen as well as by asking. Reminders shows everything still to come and, below, the ones that have fired or were cancelled. What you do on these screens goes straight to the core, not through the assistant, and is recorded in Activity as yours. Under Automations every scheduled task can be deleted, the daily briefing included; "Restore daily briefing" brings it back.
+
+Notes is a small scratchpad: name a note, such as Grocery list, and write a few lines in it. "Add to todos" puts it on your list as one todo that links to the note; the todo shows the note's name and opens it, and holds no copy of the text. The assistant can start a note, add a line to one and read one when you ask. What a note says is handled as outside content, because pasted text ends up in notes: after the assistant has read one, it asks before every change for the rest of that conversation. Replacing the whole text of a note always asks.
 
 The assistant keeps a memory of lasting facts and preferences you tell it, and has them in mind at the start of every conversation. The Memory screen lists every item with who saved it and when; you can edit, add, restore and erase items, or erase everything.
 
@@ -123,7 +125,7 @@ Start the app with the scripted test engine, which understands commands such as 
 ASSISTANT_ENGINE=fake npm run dev
 ```
 
-It also understands `write file notes/a.md some text`, `replace file notes/a.md new text`, `read file notes/a.md`, `remind 5s stretch your legs`, `remember I like tea`, `recall` and `forget tea`, and, with a calendar connected, `list events`, `add event Lunch in 3h`, `move first event 1h` and `delete first event`. `read aloud` answers with a code block and a link, to try Speak replies.
+It also understands `add note Grocery list: milk`, `list notes`, `read note <id>`, `append eggs to note <id>`, `replace note <id> new text`, `remove note <id>` and `add todo Shopping from note <id>`, as well as `write file notes/a.md some text`, `replace file notes/a.md new text`, `read file notes/a.md`, `remind 5s stretch your legs`, `remember I like tea`, `recall` and `forget tea`, and, with a calendar connected, `list events`, `add event Lunch in 3h`, `move first event 1h` and `delete first event`. `read aloud` answers with a code block and a link, to try Speak replies.
 
 ## Security in brief
 
