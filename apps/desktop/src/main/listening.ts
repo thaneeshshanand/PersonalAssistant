@@ -79,6 +79,12 @@ export interface Listening {
   startForSession(mode: SessionListen): Promise<void>;
   /** Stops the microphone for the session; the window and its models stay. */
   stopForSession(): void;
+  /**
+   * Dictation has ended (D-130): what the page is still reading from the
+   * microphone was said for the note, and is dropped rather than taken as
+   * having followed the wake phrase.
+   */
+  dropSessionTail(): void;
 }
 
 export interface ListeningOptions {
@@ -146,6 +152,17 @@ export function createListening(options: ListeningOptions): Listening {
    * would otherwise count as having followed the wake phrase.
    */
   let chatTail = false;
+  /**
+   * The same for the session's own dictation: until the page says "off", what
+   * it hands back was heard while dictating and is dropped.
+   */
+  let sessionTail = false;
+  let sessionTailCap: ReturnType<typeof setTimeout> | null = null;
+  const endSessionTail = (): void => {
+    sessionTail = false;
+    if (sessionTailCap) clearTimeout(sessionTailCap);
+    sessionTailCap = null;
+  };
   /** Starts waiting for that "off". While one waits the chat is not told of it, since listening goes straight on. */
   let afterOff: Array<() => void> = [];
   const isOff = (): boolean => current.state === 'off';
@@ -184,7 +201,7 @@ export function createListening(options: ListeningOptions): Listening {
   // Each message from the page is one string of message size, nothing else.
   const isText = (text: unknown): text is string => typeof text === 'string' && text.length <= MESSAGE_LIMIT;
   const onHeard = (event: IpcMainEvent, text: unknown): void => {
-    if (!isListeningPage(event) || !accepting || chatTail || !isText(text)) return;
+    if (!isListeningPage(event) || !accepting || chatTail || sessionTail || !isText(text)) return;
     if (interrupting !== null) {
       // The page has matched already; what counts is decided here.
       if (matchInterrupt(text, interrupting)) stopHeard();
@@ -266,6 +283,7 @@ export function createListening(options: ListeningOptions): Listening {
     // Exactly the known fields, nothing extra.
     const parsed = ListenState.strict().safeParse(state);
     if (!parsed.success) return;
+    if (parsed.data.state === 'off') endSessionTail();
     if (parsed.data.state === 'off' && chatTail) {
       // The button's listening has ended on the page; what comes now is the session's.
       chatTail = false;
@@ -390,6 +408,7 @@ export function createListening(options: ListeningOptions): Listening {
     accepting = false;
     stopSent = false;
     chatTail = false;
+    endSessionTail();
     releaseWaiting();
     unwatch();
     stopStandInPoll();
@@ -447,7 +466,22 @@ export function createListening(options: ListeningOptions): Listening {
     }
   }
 
+  function dropSessionTail(): void {
+    // The stand-in hands over whole lines and has no tail.
+    if (owner !== 'session' || standInFile !== undefined || !accepting || isOff()) return;
+    if (!window || window.isDestroyed()) return;
+    sessionTail = true;
+    // If the page never says "off", listening must not stay deaf.
+    if (sessionTailCap) clearTimeout(sessionTailCap);
+    sessionTailCap = setTimeout(endSessionTail, 30_000);
+  }
+
   async function startForSession(mode: SessionListen): Promise<void> {
+    if (owner === 'chat' && purpose === 'dictate') {
+      // Dictation by the button ends when the session takes the microphone.
+      purpose = 'chat';
+      options.toChat('host.dictate.ended', { outcome: 'stopped' });
+    }
     if (owner === 'chat' && current.state !== 'off') {
       stop();
       // With a real page the stop is answered later, after it has read what it had heard.
@@ -522,6 +556,11 @@ export function createListening(options: ListeningOptions): Listening {
     const chat = options.getChatWindow();
     if (!chat || chat.isDestroyed() || !chat.isVisible() || !chat.isFocused()) {
       throw new RpcError('refused', 'Listening starts only while the assistant window is in front.');
+    }
+    // One way of listening at a time: the page cannot turn what is being heard
+    // for the message box into dictation, or the other way, by asking again.
+    if (current.state !== 'off' && !stopSent && owner === 'chat' && purpose !== wanted) {
+      throw new RpcError('refused', 'The microphone is already listening. Stop it first.');
     }
     purpose = wanted;
     if (idle) clearTimeout(idle);
@@ -641,5 +680,5 @@ export function createListening(options: ListeningOptions): Listening {
     if (closing && !closing.isDestroyed()) closing.destroy();
   }
 
-  return { start, stop, stopDictation, close, startForSession, stopForSession };
+  return { start, stop, stopDictation, close, startForSession, stopForSession, dropSessionTail };
 }

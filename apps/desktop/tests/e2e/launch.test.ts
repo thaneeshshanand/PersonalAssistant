@@ -2356,6 +2356,16 @@ describe('voice', () => {
       await expect.poll(() => editor.count()).toBe(0);
       expect(await stored()).toBe('- milk\n- yes');
 
+      // Nor can the page have what is heard in the background handed to it: the button counts only with the window in front.
+      await showChat(false);
+      try {
+        expect(await request('host.dictate.start')).toMatchObject({ ok: false, error: { code: 'refused' } });
+        expect((await lastState())?.state).toBe('waiting');
+      } finally {
+        await showChat(true);
+        await chatToFront();
+      }
+
       // The page cannot hand itself dictation, or end it with a save: both come only from the main process.
       for (const [method, params] of [
         ['host.dictate.start', { note: id }],

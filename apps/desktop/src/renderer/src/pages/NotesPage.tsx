@@ -142,6 +142,8 @@ function Editor({ note, onSave, onCancel }: { note: NoteSummary; onSave: (change
   const [failed, setFailed] = useState<string | null>(null);
   const [title, setTitle] = useState(note.title);
   const [body, setBody] = useState('');
+  const newerRef = useRef(newer);
+  newerRef.current = newer;
   const draft = useRef({ loaded, title, body });
   draft.current = { loaded, title, body };
 
@@ -256,8 +258,11 @@ function Editor({ note, onSave, onCancel }: { note: NoteSummary; onSave: (change
     setHearing(false);
     // What was already heard is finished first; then the fixed word is followed.
     void queue.current.then(() => {
-      if (outcome === 'save') save();
-      else if (outcome === 'discard') onCancel();
+      if (outcome === 'discard') return onCancel();
+      if (outcome !== 'save') return;
+      // A spoken save never writes over a change you have not seen: that one is yours to press.
+      if (newerRef.current) setMissed('Not saved: this note changed elsewhere. Look at both, then press Save.');
+      else save();
     });
   });
   useCoreEvent('host.listen.state', (state) => setHearing(state.state === 'hearing'));

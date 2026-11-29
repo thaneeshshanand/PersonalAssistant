@@ -62,7 +62,7 @@ export function createHostHandler(options: {
    * Dictation into the open note while always listening is on (D-130): the
    * voice session takes it. `start` returns whether it began.
    */
-  dictation: { start: () => boolean; stop: () => void; started: () => void; failed: () => void };
+  dictation: { start: () => boolean; stop: () => void; started: () => void; failed: () => void; inFront: () => boolean };
 }): RpcHandler {
   const read = (): HostSettings => readSettings(options.preferencesFile);
   return createDispatcher(hostApi, {
@@ -134,14 +134,21 @@ export function createHostHandler(options: {
       const { listenInApp, alwaysListen, listenLanguage } = read();
       if (!listenInApp) throw new RpcError('refused', 'Listen in the app is switched off in Settings, Voice.');
       if (alwaysListen) {
+        // The button is pressed in the window. Without this a page could have every
+        // stretch heard in the background handed to it, with no wake phrase (D-130).
+        if (!options.dictation.inFront()) {
+          throw new RpcError('refused', 'Dictation starts by its button only while the assistant window is in front.');
+        }
         // The session owns the microphone; it says itself that dictation began.
-        if (!options.dictation.start()) throw new RpcError('refused', 'The assistant is busy. Try again when it has finished.');
+        if (!options.dictation.start()) throw new RpcError('refused', 'Dictation cannot start just now. Try again in a moment.');
         return null;
       }
       // Said first: what is heard can arrive as soon as listening starts.
       options.dictation.started();
       try {
-        await options.listening.start(listenLanguage, 'dictate');
+        const state = await options.listening.start(listenLanguage, 'dictate');
+        // Overtaken by a stop while it waited: the note's screen is told it did not begin.
+        if (state.state === 'off') options.dictation.failed();
       } catch (error) {
         options.dictation.failed();
         throw error;

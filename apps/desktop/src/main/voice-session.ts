@@ -96,6 +96,11 @@ export interface VoiceSessionActions {
   dictate(text: string): void;
   /** Dictation is over: save or drop the draft on a fixed word, or leave it as it is. */
   dictationEnded(outcome: 'save' | 'discard' | 'stopped'): void;
+  /**
+   * Drop whatever is still being read from the microphone. Called as dictation
+   * ends, so its last words are never taken as a request (D-130).
+   */
+  dropHeard(): void;
 }
 
 export interface Timers {
@@ -415,6 +420,7 @@ export class VoiceSession {
 
   #endDictation(outcome: 'save' | 'discard' | 'stopped'): void {
     this.#actions.dictationEnded(outcome);
+    this.#actions.dropHeard();
     this.#actions.beep();
     this.#go('waiting');
   }

@@ -51,6 +51,11 @@ let alertVoiceDone: (() => void) | null = null;
 /** What the voice session listens for, from the saved settings. */
 let voiceSettings: { phrase: string; language: HostSettings['listenLanguage']; words: string; interruptible: boolean } | null = null;
 let voiceShown: VoiceState['state'] = 'off';
+/**
+ * Dictation in always listening was started by the note's button, not by a
+ * fixed word: it follows the window, as the microphone button does (D-130).
+ */
+let dictationByButton = false;
 let paused = false;
 let quitting = false;
 
@@ -286,9 +291,14 @@ function start(): void {
       onSpeechChanged: (settings) => followSettings(settings),
       onPageSpeaking: (on) => voice?.speaking('page', on),
       dictation: {
-        start: () => voice?.dictate() ?? false,
+        start: () => {
+          const began = voice?.dictate() ?? false;
+          if (began) dictationByButton = true;
+          return began;
+        },
         stop: () => voice?.endDictation(),
         started: () => forwardEvent(mainWindow, 'host.dictate.started', {}),
+        inFront: () => mainWindow !== null && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused(),
         failed: () => forwardEvent(mainWindow, 'host.dictate.ended', { outcome: 'stopped' }),
       },
     }),
@@ -419,7 +429,11 @@ function createVoiceSession(): VoiceSession {
     // Dictation goes to the Notes screen for the note that is open, never to the chat (D-130).
     dictationStarted: () => forwardEvent(mainWindow, 'host.dictate.started', {}),
     dictate: (text) => forwardEvent(mainWindow, 'host.dictate.heard', { text }),
-    dictationEnded: (outcome) => forwardEvent(mainWindow, 'host.dictate.ended', { outcome }),
+    dictationEnded: (outcome) => {
+      dictationByButton = false;
+      forwardEvent(mainWindow, 'host.dictate.ended', { outcome });
+    },
+    dropHeard: () => listening?.dropSessionTail(),
   });
 }
 
@@ -637,6 +651,13 @@ function openWindow(visible: boolean): BrowserWindow {
       window.hide();
     }
   });
+  // Dictation started by the button ends when the window is left; started by voice, it does not.
+  const leftWindow = (): void => {
+    if (dictationByButton) voice?.endDictation();
+  };
+  window.on('blur', leftWindow);
+  window.on('hide', leftWindow);
+  window.on('minimize', leftWindow);
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null;
     speaking?.close();

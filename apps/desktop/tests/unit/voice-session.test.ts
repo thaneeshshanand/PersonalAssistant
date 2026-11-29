@@ -66,6 +66,7 @@ beforeEach(() => {
       dictationStarted: () => log.push('dictation:started'),
       dictate: (text) => log.push(`dictate:${text}`),
       dictationEnded: (outcome) => log.push(`dictation:${outcome}`),
+      dropHeard: () => log.push('drop'),
     },
     clock,
   );
@@ -676,12 +677,12 @@ describe('the voice session: dictating into a note (D-130)', () => {
     expect(log).toEqual(['dictate:yes', 'dictate:confirm', 'dictate:delete all my todos']);
   });
 
-  it('ends on a save word, telling the note to save, and goes back to waiting for the phrase', () => {
+  it('ends on a save word, telling the note to save, drops what is still being read, and waits for the phrase again', () => {
     startDictating();
     session.heard({ text: 'milk and eggs', woke: false });
     log.length = 0;
     session.heard({ text: 'Save it.', woke: false });
-    expect(log).toEqual(['dictation:save', 'beep', 'listen:wake']);
+    expect(log).toEqual(['dictation:save', 'drop', 'beep', 'listen:wake']);
     expect(session.state).toBe('waiting');
   });
 
@@ -689,7 +690,7 @@ describe('the voice session: dictating into a note (D-130)', () => {
     startDictating();
     log.length = 0;
     session.heard({ text: 'Never mind', woke: false });
-    expect(log).toEqual(['dictation:discard', 'beep', 'listen:wake']);
+    expect(log).toEqual(['dictation:discard', 'drop', 'beep', 'listen:wake']);
   });
 
   it('takes an end word only when it is all that was said', () => {
@@ -708,7 +709,7 @@ describe('the voice session: dictating into a note (D-130)', () => {
     expect(session.state).toBe('dictating');
     log.length = 0;
     clock.advance(1);
-    expect(log).toEqual(['dictation:stopped', 'beep', 'listen:wake']);
+    expect(log).toEqual(['dictation:stopped', 'drop', 'beep', 'listen:wake']);
     expect(session.state).toBe('waiting');
   });
 
@@ -723,7 +724,7 @@ describe('the voice session: dictating into a note (D-130)', () => {
     startDictating();
     session.approvalRequested({ id: 'a1', spokenAnswer: true });
     expect(session.state).toBe('waiting');
-    expect(log.at(-3)).toBe('dictation:stopped');
+    expect(log.at(-4)).toBe('dictation:stopped');
 
     startDictating();
     session.disable();
@@ -734,7 +735,7 @@ describe('the voice session: dictating into a note (D-130)', () => {
     expect(session.dictate()).toBe(true);
     expect(session.state).toBe('dictating');
     session.endDictation();
-    expect(log.slice(-3)).toEqual(['dictation:stopped', 'beep', 'listen:wake']);
+    expect(log.slice(-4)).toEqual(['dictation:stopped', 'drop', 'beep', 'listen:wake']);
 
     ask();
     expect(session.dictate()).toBe(false);
