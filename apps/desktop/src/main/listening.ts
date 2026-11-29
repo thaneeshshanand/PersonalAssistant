@@ -128,6 +128,13 @@ export function createListening(options: ListeningOptions): Listening {
   let chatAsk = 0;
   /** A stop has been sent to the page for the chat and its "off" has not come back. */
   let stopSent = false;
+  /**
+   * The session took listening over while the microphone button was still
+   * listening or stopping. Until the page says "off", what it hands back is
+   * the tail of what the button heard: it is dropped, since in wake mode it
+   * would otherwise count as having followed the wake phrase.
+   */
+  let chatTail = false;
   /** Starts waiting for that "off". While one waits the chat is not told of it, since listening goes straight on. */
   let afterOff: Array<() => void> = [];
   const isOff = (): boolean => current.state === 'off';
@@ -157,7 +164,7 @@ export function createListening(options: ListeningOptions): Listening {
   // Each message from the page is one string of message size, nothing else.
   const isText = (text: unknown): text is string => typeof text === 'string' && text.length <= MESSAGE_LIMIT;
   const onHeard = (event: IpcMainEvent, text: unknown): void => {
-    if (!isListeningPage(event) || !accepting || !isText(text)) return;
+    if (!isListeningPage(event) || !accepting || chatTail || !isText(text)) return;
     if (interrupting !== null) {
       // The page has matched already; what counts is decided here.
       if (matchInterrupt(text, interrupting)) stopHeard();
@@ -234,6 +241,11 @@ export function createListening(options: ListeningOptions): Listening {
     // Exactly the known fields, nothing extra.
     const parsed = ListenState.strict().safeParse(state);
     if (!parsed.success) return;
+    if (parsed.data.state === 'off' && chatTail) {
+      // The button's listening has ended on the page; what comes now is the session's.
+      chatTail = false;
+      stopSent = false;
+    }
     // For the session, only its own start and stop decide whether text is
     // taken: the "off" that ends one mode can arrive after the next has begun.
     if (parsed.data.state === 'off' && owner !== 'session') {
@@ -352,6 +364,7 @@ export function createListening(options: ListeningOptions): Listening {
     loaded = null;
     accepting = false;
     stopSent = false;
+    chatTail = false;
     releaseWaiting();
     unwatch();
     stopStandInPoll();
@@ -410,7 +423,11 @@ export function createListening(options: ListeningOptions): Listening {
   }
 
   async function startForSession(mode: SessionListen): Promise<void> {
-    if (owner === 'chat' && current.state !== 'off') stop();
+    if (owner === 'chat' && current.state !== 'off') {
+      stop();
+      // With a real page the stop is answered later, after it has read what it had heard.
+      chatTail = !isOff();
+    }
     owner = 'session';
     const ask = (sessionAsk += 1);
     const interrupt = mode.interrupt ?? null;
