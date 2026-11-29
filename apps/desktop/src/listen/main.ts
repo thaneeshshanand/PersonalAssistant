@@ -47,6 +47,13 @@ const MESSAGE_LIMIT = 8000;
  */
 const INTERRUPT_CUT: Partial<CutOptions> = { quietMs: 400, minSpeechMs: 150, maxStretchMs: 3000 };
 
+/**
+ * Cutting while a fixed word said alone is waited for, such as "yes" or
+ * "save" (D-133): a short word is kept. The wait for quiet stays long, since
+ * dictation is sentences too.
+ */
+const SHORT_WORDS_CUT: Partial<CutOptions> = { minSpeechMs: 150 };
+
 let model: Promise<AutomaticSpeechRecognitionPipeline> | null = null;
 let wakeModel: Promise<AutomaticSpeechRecognitionPipeline> | null = null;
 let capture: Capture | null = null;
@@ -142,7 +149,7 @@ class Capture {
     return this.cutter.speaking;
   }
 
-  static async open(read: Reader, interrupting: boolean): Promise<Capture> {
+  static async open(read: Reader, interrupting: boolean, shortWords: boolean): Promise<Capture> {
     // Raw sound, as the model was measured with (D-103): nothing is being
     // played while it listens, so there is no echo to cancel. In interrupt
     // mode a reply is being read, and echo cancelling takes the app's own
@@ -156,7 +163,7 @@ class Capture {
     // A script processor rather than an audio worklet: a worklet would need a
     // second script file and a wider content policy, for no gain at this size.
     const node = context.createScriptProcessor(FRAME, 1, 1);
-    const capture = new Capture(stream, context, node, read, interrupting ? INTERRUPT_CUT : {}, interrupting);
+    const capture = new Capture(stream, context, node, read, interrupting ? INTERRUPT_CUT : shortWords ? SHORT_WORDS_CUT : {}, interrupting);
     node.onaudioprocess = (event) => capture.take(new Float32Array(event.inputBuffer.getChannelData(0)));
     source.connect(node);
     node.connect(context.destination);
@@ -219,6 +226,7 @@ async function start(
   wake: { phrase: string } | null,
   interrupt: InterruptOptions | null,
   words: string[],
+  shortWords: boolean,
 ): Promise<void> {
   if (capture) return;
   window.listening.state({ state: 'loading', problem: null });
@@ -239,7 +247,7 @@ async function start(
   if (mine !== asked) return;
   let opened: Capture;
   try {
-    opened = await Capture.open(read, interrupt !== null);
+    opened = await Capture.open(read, interrupt !== null, shortWords);
   } catch {
     if (mine === asked) window.listening.state({ state: 'off', problem: 'microphone' });
     return;
@@ -292,7 +300,7 @@ async function stop(): Promise<void> {
 window.listening.onCommand((command) => {
   if (command.kind === 'start') {
     const mine = (asked += 1);
-    void (stopping ?? Promise.resolve()).then(() => start(mine, command.language, command.wake, interruptOf(command.interrupt), wordsOf(command.words)));
+    void (stopping ?? Promise.resolve()).then(() => start(mine, command.language, command.wake, interruptOf(command.interrupt), wordsOf(command.words), command.shortWords === true));
   } else {
     void stop();
   }

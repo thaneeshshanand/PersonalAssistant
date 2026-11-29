@@ -74,7 +74,12 @@ export function isNeverMind(text: string): boolean {
 
 export interface VoiceSessionActions {
   /** Listen in wake mode (only what follows the phrase), for stop words only, or to every stretch. */
-  listen(mode: 'wake' | 'speech' | 'interrupt'): void;
+  /**
+   * `shortWords` is set while a fixed word said alone is what is waited for
+   * (an answer to a confirmation, a word that ends dictation), so that a
+   * short one is not dropped as too brief to be speech (D-133).
+   */
+  listen(mode: 'wake' | 'speech' | 'interrupt', shortWords: boolean): void;
   /** The microphone off; the listening window and its models stay. */
   mute(): void;
   /** Close the listening window, letting the speech model's memory go. */
@@ -149,6 +154,8 @@ export class VoiceSession {
    */
   #staleEnds = 0;
   #mic: 'off' | 'wake' | 'speech' | 'interrupt' = 'off';
+  /** Whether the microphone was last asked to keep short words (D-133). */
+  #shortWords = false;
   /** The speech model has been used since the listening window was last opened. */
   #usedSpeech = false;
   #timer: unknown = null;
@@ -185,6 +192,7 @@ export class VoiceSession {
     this.#state = 'off';
     this.#approvalId = null;
     this.#mic = 'off';
+    this.#shortWords = false;
     this.#actions.mute();
     this.#actions.release();
     this.#usedSpeech = false;
@@ -548,6 +556,7 @@ export class VoiceSession {
         if (!this.#active() || this.#state !== 'waiting') return;
         this.#usedSpeech = false;
         this.#mic = 'off';
+        this.#shortWords = false;
         this.#actions.release();
         this.#applyMic();
       }, RELEASE_AFTER_MS);
@@ -579,10 +588,12 @@ export class VoiceSession {
       else if (this.#state === 'request' || this.#state === 'follow-up' || this.#state === 'dictating') wanted = 'speech';
       else if (this.#state === 'confirming' && !this.#readingBack) wanted = 'speech';
     }
-    if (wanted === this.#mic) return;
+    const shortWords = wanted === 'speech' && (this.#state === 'dictating' || this.#state === 'confirming');
+    if (wanted === this.#mic && shortWords === this.#shortWords) return;
     this.#mic = wanted;
+    this.#shortWords = shortWords;
     if (wanted === 'off') this.#actions.mute();
-    else this.#actions.listen(wanted);
+    else this.#actions.listen(wanted, shortWords);
   }
 
   #publish(): void {

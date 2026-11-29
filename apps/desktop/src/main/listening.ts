@@ -53,6 +53,8 @@ export interface SessionListen {
   wake: { phrase: string } | null;
   /** Set while a reply is read: only a stop word or the wake phrase is heard. */
   interrupt?: InterruptOptions | null;
+  /** A fixed word said alone is waited for, so a short one is kept (D-133). Changes only how sound is cut. */
+  shortWords?: boolean;
 }
 
 /** What the page hands back: text, and whether it followed the wake phrase. */
@@ -524,6 +526,7 @@ export function createListening(options: ListeningOptions): Listening {
       wake: interrupt ? null : mode.wake,
       interrupt,
       words,
+      shortWords: interrupt === null && mode.wake === null && mode.shortWords === true,
     });
   }
 

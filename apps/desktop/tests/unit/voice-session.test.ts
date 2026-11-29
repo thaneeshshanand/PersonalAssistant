@@ -1,6 +1,13 @@
 import type { VoiceState } from '@assistant/protocol';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { dictateEnd, DICTATE_DISCARD_WORDS, DICTATE_SAVE_WORDS, DICTATE_START_WORDS, isDictateStart } from '../../src/listen/dictate';
+import {
+  dictateEnd,
+  DICTATE_DISCARD_WORDS,
+  DICTATE_SAVE_MISHEARD,
+  DICTATE_SAVE_WORDS,
+  DICTATE_START_WORDS,
+  isDictateStart,
+} from '../../src/listen/dictate';
 import { isResume, RESUME_WORDS } from '../../src/listen/resume';
 import {
   ANSWER_WINDOW_MS,
@@ -47,6 +54,8 @@ let log: string[];
 let states: VoiceState[];
 /** For each request sent, whether it followed the wake phrase. */
 let afterWakes: boolean[];
+/** For each time the microphone was asked for: whether short words were to be kept. */
+let shortWords: boolean[];
 let session: VoiceSession;
 
 beforeEach(() => {
@@ -54,9 +63,13 @@ beforeEach(() => {
   log = [];
   states = [];
   afterWakes = [];
+  shortWords = [];
   session = new VoiceSession(
     {
-      listen: (mode) => log.push(`listen:${mode}`),
+      listen: (mode, short) => {
+        log.push(`listen:${mode}`);
+        shortWords.push(short);
+      },
       mute: () => log.push('mute'),
       release: () => log.push('release'),
       beep: () => log.push('beep'),
@@ -705,6 +718,27 @@ describe('the voice session: dictating into a note (D-130)', () => {
     expect(session.state).toBe('waiting');
   });
 
+  it('saves on a save word the speech model wrote as "safe", when it is all that was said', () => {
+    startDictating();
+    log.length = 0;
+    session.heard({ text: 'a safe place for the keys', woke: false });
+    expect(log).toEqual(['dictate:a safe place for the keys']);
+    session.heard({ text: 'Safe.', woke: false });
+    expect(log.slice(1)).toEqual(['dictation:save', 'drop', 'beep', 'listen:wake']);
+  });
+
+  it('keeps short words while a fixed word said alone is waited for, and at no other time', () => {
+    // The phrase alone, then words: a request, where a cough must not become one.
+    session.heard({ text: '', woke: true });
+    expect(shortWords).toEqual([false, false]);
+    session.heard({ text: 'Dictate.', woke: false });
+    expect(log.at(-1)).toBe('listen:speech');
+    expect(shortWords.at(-1)).toBe(true);
+    session.heard({ text: 'save', woke: false });
+    expect(log.at(-1)).toBe('listen:wake');
+    expect(shortWords.at(-1)).toBe(false);
+  });
+
   it('ends on a discard word, telling the note to drop its draft', () => {
     startDictating();
     log.length = 0;
@@ -802,13 +836,15 @@ describe('the fixed words of dictation', () => {
     expect(isDictateStart('Dictate.')).toBe(true);
     expect(isDictateStart('dictate this')).toBe(false);
     for (const word of DICTATE_SAVE_WORDS) expect(dictateEnd(word), word).toBe('save');
+    for (const word of DICTATE_SAVE_MISHEARD) expect(dictateEnd(word), word).toBe('save');
     for (const word of DICTATE_DISCARD_WORDS) expect(dictateEnd(word), word).toBe('discard');
+    expect(dictateEnd('keep it safe')).toBeNull();
     expect(dictateEnd('Save.')).toBe('save');
     expect(dictateEnd('save some for later')).toBeNull();
   });
 
   it('shares no word with those that approve a request', () => {
-    for (const word of [...DICTATE_START_WORDS, ...DICTATE_SAVE_WORDS]) expect(answerOf(word), word).not.toBe('approve');
+    for (const word of [...DICTATE_START_WORDS, ...DICTATE_SAVE_WORDS, ...DICTATE_SAVE_MISHEARD]) expect(answerOf(word), word).toBeNull();
   });
 });
 

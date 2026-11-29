@@ -14,10 +14,17 @@ export const DICTATE_START_WORDS: readonly string[] = ['dictate', 'start dictati
 /** Left out on purpose: "yes", "okay" and "confirm", which answer a confirmation. */
 export const DICTATE_SAVE_WORDS: readonly string[] = ['save', 'save it', 'save note', 'save the note', 'done', 'done dictating'];
 
+/**
+ * What the speech model has written for a save word said alone (D-133). A
+ * short word with nothing around it is the hardest thing for it to read. Each
+ * still has to be all that was said, so "a safe place for the keys" is the note's.
+ */
+export const DICTATE_SAVE_MISHEARD: readonly string[] = ['safe', 'safe it', 'saved', 'save in', 'safe note', 'safe the note'];
+
 export const DICTATE_DISCARD_WORDS: readonly string[] = ['cancel', 'never mind', 'nevermind', 'discard', 'discard it'];
 
 const START = new Set(DICTATE_START_WORDS);
-const SAVE = new Set(DICTATE_SAVE_WORDS);
+const SAVE = new Set([...DICTATE_SAVE_WORDS, ...DICTATE_SAVE_MISHEARD]);
 const DISCARD = new Set(DICTATE_DISCARD_WORDS);
 
 /** Lower case, letters and single spaces only: "Save it." is "save it". */
