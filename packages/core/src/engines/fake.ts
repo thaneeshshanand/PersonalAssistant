@@ -93,6 +93,9 @@ export class FakeEngine implements AgentEngine {
  *
  *   add todo <title>      list todos      remove todo <id>
  *   add <n> todos         birthday <name> <day>/<month>
+ *   add note <title>: <text>     list notes     read note <id>
+ *   append <text> to note <id>   replace note <id> <text>     remove note <id>
+ *   add todo <title> from note <id>
  *   write file <path> <text>     replace file <path> <text>     read file <path>
  *   remind <seconds>s <message>
  *   remember <text>       recall       forget <text>
@@ -111,6 +114,27 @@ export const demoScript: FakeScript = async (turn) => {
       if (result.ok) added += 1;
     }
     turn.say(`Added ${added} of ${count} todos.`);
+  } else if ((match = message.match(/^add todo (.+) from note (\S+)$/i))) {
+    const result = await turn.callTool('todo_add', { title: match[1], noteId: match[2] });
+    turn.say(result.ok ? `Added "${match[1]}", linked to the note.` : `I could not add that. ${result.content}`);
+  } else if ((match = message.match(/^add note ([^:]+)(?::\s*(.+))?$/i))) {
+    const result = await turn.callTool('note_add', { title: match[1], ...(match[2] ? { body: match[2] } : {}) });
+    turn.say(result.ok ? `Saved the note "${match[1]?.trim()}".` : `I could not save that. ${result.content}`);
+  } else if (/^list notes$/i.test(message)) {
+    const result = await turn.callTool('note_list', {});
+    turn.say(result.ok ? `Your notes: ${result.content}` : `I could not read your notes. ${result.content}`);
+  } else if ((match = message.match(/^read note (\S+)$/i))) {
+    const result = await turn.callTool('note_read', { id: match[1] });
+    turn.say(result.ok ? `It says: ${result.content}` : `I could not read that. ${result.content}`);
+  } else if ((match = message.match(/^append (.+) to note (\S+)$/i))) {
+    const result = await turn.callTool('note_append', { id: match[2], text: match[1] });
+    turn.say(result.ok ? 'Added to the note.' : `I could not add that. ${result.content}`);
+  } else if ((match = message.match(/^replace note (\S+) (.+)$/i))) {
+    const result = await turn.callTool('note_update', { id: match[1], body: match[2] });
+    turn.say(result.ok ? 'Replaced the text.' : `I could not change that. ${result.content}`);
+  } else if ((match = message.match(/^remove note (\S+)$/i))) {
+    const result = await turn.callTool('note_delete', { id: match[1] });
+    turn.say(result.ok ? 'Removed.' : `I could not remove that. ${result.content}`);
   } else if ((match = message.match(/^add todo (.+)$/i))) {
     const result = await turn.callTool('todo_add', { title: match[1] });
     turn.say(result.ok ? `Added "${match[1]}" to your list.` : `I could not add that. ${result.content}`);

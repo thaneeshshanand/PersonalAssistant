@@ -55,12 +55,14 @@ import { BirthdayStore } from './stores/birthdays';
 import { FolderRefused, FolderStore } from './stores/folders';
 import { MemoryStore } from './stores/memory';
 import { ReminderStore } from './stores/reminders';
+import { NoteStore } from './stores/notes';
 import { TodoStore } from './stores/todos';
 import { createBirthdayTools } from './tools/birthdays';
 import { createCalendarTools } from './tools/calendar';
 import { createFileTools } from './tools/files';
 import { createMemoryTools } from './tools/memory';
 import { createReminderTools } from './tools/reminders';
+import { createNoteTools } from './tools/notes';
 import { createTodoTools } from './tools/todos';
 import { CORE_VERSION } from './version';
 
@@ -194,6 +196,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     },
   });
 
+  const notes = new NoteStore(db, clock, changed('notes'));
   const todos = new TodoStore(db, clock, changed('todos'));
   // Set once the scheduler exists: a reminder set, moved or cancelled moves its timer (D-123).
   let rearmScheduler = (): void => {};
@@ -309,7 +312,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const inbox = new InboxStore(db, clock, changed('inbox'));
   const gateway = new ToolGateway({
     tools: [
-      ...createTodoTools(todos),
+      ...createTodoTools(todos, notes),
+      ...createNoteTools(notes),
       ...createReminderTools(reminders),
       ...createBirthdayTools(birthdays),
       ...createFileTools({ files, folders, picker, home, onFoldersChanged: changed('folders') }),
@@ -514,6 +518,24 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       const todo = direct(() => todos.remove(id));
       audit.append({ kind: 'user.todo', actor: 'user', data: { id, action: 'removed', title: todo.title } });
       return todo;
+    },
+    // The log names the note and what was done, never its text (D-116, D-127).
+    'notes.list': () => ({ notes: notes.list() }),
+    'notes.get': ({ id }) => direct(() => notes.get(id)),
+    'notes.add': (input) => {
+      const note = direct(() => notes.add(input));
+      audit.append({ kind: 'user.note', actor: 'user', data: { id: note.id, action: 'added', title: note.title } });
+      return note;
+    },
+    'notes.update': ({ id, ...patch }) => {
+      const note = direct(() => notes.update(id, patch));
+      audit.append({ kind: 'user.note', actor: 'user', data: { id, action: 'changed', title: note.title } });
+      return note;
+    },
+    'notes.remove': ({ id }) => {
+      const { body: _body, ...note } = direct(() => notes.remove(id));
+      audit.append({ kind: 'user.note', actor: 'user', data: { id, action: 'removed', title: note.title } });
+      return note;
     },
     'reminders.list': () => ({ reminders: reminders.list('all') }),
     'reminders.add': (input) => {

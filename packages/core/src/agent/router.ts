@@ -116,7 +116,7 @@ const REASONS: Record<Tier, string> = {
   deep: 'Open-ended and needs careful reasoning.',
 };
 
-const CLASSIFIER_PROMPT = `You grade how demanding a request to a personal assistant is. The assistant manages todos, reminders, birthdays, a calendar and text files.
+const CLASSIFIER_PROMPT = `You grade how demanding a request to a personal assistant is. The assistant manages todos, reminders, birthdays, notes, a calendar and text files.
 
 Answer with exactly one word:
 quick - one simple action or lookup, such as adding a todo or asking what is due today

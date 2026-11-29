@@ -76,6 +76,25 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
     privateContent: false,
   },
   {
+    id: 'notes.read',
+    group: 'Notes',
+    label: 'Notes: read',
+    description: 'See your notes. The text of a note is handled as outside content.',
+    risk: 'low',
+    defaultState: 'auto',
+    // A note is written and kept inside this app, like a todo (D-127).
+    privateContent: false,
+  },
+  {
+    id: 'notes.write',
+    group: 'Notes',
+    label: 'Notes: add and change',
+    description: 'Add notes, add lines to them, rename and remove them. Replacing the text of a note always asks.',
+    risk: 'low',
+    defaultState: 'auto',
+    privateContent: false,
+  },
+  {
     id: 'files.read',
     group: 'Files',
     label: 'Files: read',

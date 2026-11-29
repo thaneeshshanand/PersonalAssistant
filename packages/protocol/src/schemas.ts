@@ -67,6 +67,8 @@ export const CapabilityId = z.enum([
   'reminders.write',
   'birthdays.read',
   'birthdays.write',
+  'notes.read',
+  'notes.write',
   'files.read',
   'files.write',
   'files.delete',

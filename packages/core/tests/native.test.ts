@@ -10,6 +10,7 @@ import { createCalendarTools } from '../src/tools/calendar';
 import { createFileTools } from '../src/tools/files';
 import { createMemoryTools } from '../src/tools/memory';
 import { createReminderTools } from '../src/tools/reminders';
+import { createNoteTools } from '../src/tools/notes';
 import { createTodoTools } from '../src/tools/todos';
 import { KEYS, MODELS, startFakeProviders, type FakeProviders } from './fake-providers';
 
@@ -401,7 +402,8 @@ describe('native engine: the real tools', () => {
   // Only the names, descriptions and input shapes are used here, so the tools are built over nothing.
   const nothing = {} as never;
   const tools: EngineTool[] = [
-    ...createTodoTools(nothing),
+    ...createTodoTools(nothing, nothing),
+    ...createNoteTools(nothing),
     ...createReminderTools(nothing),
     ...createBirthdayTools(nothing),
     ...createFileTools({ files: nothing, folders: nothing, picker: nothing, home: '/', onFoldersChanged: () => {} }),

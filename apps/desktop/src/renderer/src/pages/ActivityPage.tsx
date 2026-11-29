@@ -182,6 +182,8 @@ function standaloneRow(entry: ActivityEntry): Row {
       return { ...base, title: `Memory: ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'low' }, detail: null };
     case 'user.reminder':
       return { ...base, title: `Reminder "${text(entry.data['message'])}" ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'low' }, detail: null };
+    case 'user.note':
+      return { ...base, title: `Note "${text(entry.data['title'])}" ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'low' }, detail: null };
     case 'user.birthday':
       return { ...base, title: `Birthday for "${text(entry.data['name'])}" ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'low' }, detail: null };
     case 'background.changed':

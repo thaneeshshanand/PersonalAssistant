@@ -28,6 +28,10 @@ import {
   GoogleStatus,
   MemoryCategory,
   MemoryItem,
+  Note,
+  NoteBody,
+  NoteSummary,
+  NoteTitle,
   PendingAction,
   Priority,
   ProviderId,
@@ -174,11 +178,13 @@ export const api = {
         dueAt: DateOrDateTime.optional(),
         priority: Priority.optional(),
         tags: TodoTags.optional(),
+        /** Links the todo to a note (D-127). Only the link is kept. */
+        noteId: Id.optional(),
       })
       .strict(),
     result: Todo,
   },
-  /** Null for notes or dueAt clears it. Ticking a todo off is `todos.setDone`. */
+  /** Null for notes, dueAt or noteId clears it. Ticking a todo off is `todos.setDone`. */
   'todos.update': {
     params: z
       .object({
@@ -188,11 +194,22 @@ export const api = {
         dueAt: DateOrDateTime.nullable().optional(),
         priority: Priority.optional(),
         tags: TodoTags.optional(),
+        noteId: Id.nullable().optional(),
       })
       .strict(),
     result: Todo,
   },
   'todos.remove': { params: z.object({ id: Id }).strict(), result: Todo },
+
+  // Your own notes, on the Notes screen (D-127). The list leaves the text out.
+  'notes.list': { params: NoParams, result: z.object({ notes: z.array(NoteSummary) }) },
+  'notes.get': { params: z.object({ id: Id }).strict(), result: Note },
+  'notes.add': { params: z.object({ title: NoteTitle, body: NoteBody.optional() }).strict(), result: Note },
+  'notes.update': {
+    params: z.object({ id: Id, title: NoteTitle.optional(), body: NoteBody.optional() }).strict(),
+    result: Note,
+  },
+  'notes.remove': { params: z.object({ id: Id }).strict(), result: NoteSummary },
   'reminders.list': { params: NoParams, result: z.object({ reminders: z.array(Reminder) }) },
   'reminders.add': {
     params: z.object({ message: ReminderMessage, fireAt: DateTime, recurrence: RepeatRule.optional() }).strict(),
@@ -635,6 +652,7 @@ export const events = {
       'todos',
       'reminders',
       'birthdays',
+      'notes',
       'permissions',
       'activity',
       'folders',

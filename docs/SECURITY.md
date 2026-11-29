@@ -31,11 +31,11 @@ Each of these is a property the code has today. Most are held in place by a test
 
 - The model has no built-in tools. It can only request the narrow tools the core defines, and each request is validated, checked against your permissions, and logged before anything runs.
 - The agent cannot change permissions, answer its own approval requests, or pause and resume itself; those are client-only actions.
-- What you change yourself on the Todos, Reminders and Birthdays screens does not pass through the assistant at all. It is checked against the same limits, goes straight to the store and is logged as your action. The assistant has no way to make such a request.
+- What you change yourself on the Todos, Reminders, Birthdays and Notes screens does not pass through the assistant at all. It is checked against the same limits, goes straight to the store and is logged as your action. The assistant has no way to make such a request.
 
 ### Approvals
 
-- Changes beyond five in one request, any action under a capability set to "ask", replacing or moving a file, and any change made after reading a file's contents all need your approval.
+- Changes beyond five in one request, any action under a capability set to "ask", replacing or moving a file, replacing the text of a note, and any change made after reading a file's or a note's contents all need your approval.
 - "Always allow" covers one kind of action in one folder at its ordinary risk. It does not apply once a request has read outside content, and it is never offered for high-risk actions.
 - Any change that needs approval, or would run on a saved approval, first gets an independent check: a separate model call, shown only your request and the proposed action, judges whether one follows from the other. Its opinion appears on the approval card. It can make a decision stricter and never looser, and a failed or unreadable check counts as doubt.
 - A spoken message is never looser than the same message typed (D-109). A change that would have run without asking is asked about first, and only that kind of request may be confirmed aloud. Everything that asks when typed still needs a click, and a heard word can never answer it: the core refuses a spoken answer unless the request is marked for one. A spoken confirmation never offers "always", is refused after 20 seconds unanswered, and after a spoken yes the rules are applied again as if it were typed, so a change that now needs a click is refused. Only the app's main process can give a spoken answer: the request for it is not in the API the window may call, and it is not a tool. The activity log records which answers were spoken.
@@ -56,6 +56,13 @@ Each of these is a property the code has today. Most are held in place by a test
 - Memory is shown to the model as fenced notes labelled as information, not instructions, and a note cannot close the fence. Passwords, keys and similar secrets are refused.
 - Saving to memory after outside content has been read needs your approval, which shows the exact text; an item saved that way stays marked. A scheduled task can never add to memory without you.
 - When the assistant "forgets" something it is only hidden, so a mistaken or manipulated removal can be undone. Erasing for good is done by you on the Memory screen, and the remembered text is never written to the activity log, so no copy survives there.
+
+### Notes
+
+- The text of a note is treated as outside content, because a scratchpad is where pasted text ends up. Only reading a note returns its text; it reaches the model fenced as data, and once one has been read, every change in that conversation asks first. Listing notes returns titles only, and a change hands back which note it touched, never its text.
+- Adding a line to a note needs no read and does not ask. Replacing the whole text of a note always asks and cannot be saved as "always allow", because the old text is gone afterwards.
+- A todo that links to a note holds only the link. The request names the note from the store, and a link to a note that does not exist is refused.
+- The text of a note is never written to the activity log, whether you or the assistant wrote it.
 
 ### Unattended work
 
@@ -115,7 +122,7 @@ Each of these is a property the code has today. Most are held in place by a test
 - **Chromium's debugging switches are caught at startup, not at build time.** The switches fixed into the binary do not cover them, so the app checks for them when it starts and exits.
 - **Secret detection in memory is a word list.** Memory refuses text that mentions passwords, keys, tokens, PINs and the like. It guards against obvious mistakes, not against every way of writing a secret down.
 - **Erasing a memory does not erase the conversation it came from.** If you told the assistant something in chat, your message stays in that conversation's stored history until conversations can be deleted, which is not built yet.
-- **Some things go to whichever provider answers.** The switch for "calendar and file content" covers what the calendar and file tools return. Your own messages, your todos, reminders, birthdays and what the assistant remembers about you go to whichever provider answers. A memory saved from something read in a file travels with the rest of memory.
+- **Some things go to whichever provider answers.** The switch for "calendar and file content" covers what the calendar and file tools return. Your own messages, your todos, reminders, birthdays, notes and what the assistant remembers about you go to whichever provider answers. A memory saved from something read in a file travels with the rest of memory.
 - **Sharing a folder shares what is in it.** Hidden files, key and password files and protected locations are refused even inside a shared folder, by their names and places. An ordinary-looking file that happens to hold something private is readable once its folder is shared.
 - **Whether a capability counts as private is declared by whoever adds it.** Every capability has to say whether what it returns is kept from providers you have not allowed, and a test pins the present list. The code makes the declaration compulsory; it cannot make it right.
 - **The independent check is a model's opinion.** It can be wrong in either direction, which is why it can only make a decision stricter and never decides by itself.

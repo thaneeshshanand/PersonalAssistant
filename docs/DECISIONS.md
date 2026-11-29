@@ -140,12 +140,29 @@ You said the replies could be smarter: "Remind me to start cooking in 30 minutes
 How: the prompt only. What a tool hands back to the model is unchanged, so the model still has the exact time if you ask for it. A reply that is read aloud is the same reply, so it is shorter too.
 Costs: a model's wording is guided, not fixed, so a reply may still say more than it should. If the assistant misheard the time, a short confirmation will not show it; the reminder's own row on Today and Reminders does.
 
+### D-127 · Notes are a scratchpad whose text is outside content, and a todo links to a note
+28 Nov 2026 · In force
+You asked for a small place to keep a few notes or a list of items, such as a note named "Grocery list", and to be able to put it on your todos. A note is a title and plain text (up to 10,000 characters, up to 500 notes) in the app's own encrypted database. You chose to build it before the "Not yet proven" list in the roadmap was worked down.
+A todo links to a note: you chose one todo that holds only the link, never a copy of the text. The link is a `note_id` on the todo. The note's title is read each time the todo is, so a renamed note shows its new name, and a removed note reads as no link. The assistant links one by giving the note's id, the request names the note from the store and not from what the model calls it, and an id that matches no note is refused.
+The assistant can read and write notes, under two new capabilities (D-128). You chose that a note's text is data: a scratchpad is where pasted text ends up, and pasted text can carry planted instructions. So `note_read` is the only tool that returns the text, it arrives fenced, and the rest of that conversation asks before any change (D-032). `note_list` returns titles only. A change hands back which note it touched and never the text, so a change is not a quiet read. `note_append` adds a line without reading, so "add oat milk to my grocery list" stays one step and does not make the conversation ask.
+Replacing the whole text of a note always asks, at medium risk, and is never offered "always allow": the old text is gone afterwards, unlike a removed note, which is only hidden. Renaming, adding a line and removing do not ask on their own.
+The text of a note never enters the activity log, whoever wrote it. The log records which note and how many characters (as for memory, D-075, and for your own edits, D-116).
+Notes are not private content (D-097): they are written and kept inside this app, like todos and memory, so they go to whichever provider answers. You were told this before building and let it stand.
+What you do on the Notes screen is a client request, not a tool (D-116).
+Turned down: one todo per line of the note, and copying the text into the todo's notes field. Treating the text as your own words, as todo notes are: smoother, but a planted line in pasted text would then not make later changes ask.
+Costs: after the assistant reads a note, every change in that conversation asks. Text you paste into a note can reach any provider you have switched on. A title is not fenced, so a note's title is trusted as a todo's is. There is no screen yet to bring a removed note back.
+Guard: `notes.test.ts`; `stores.test.ts`: "a todo linked to a note"; `conformance.test.ts`; `background.test.ts`: "queues a change to a note as well…".
+
 ## Security
 
 ### D-023 · Nothing is allowed unless it is a switched-on capability
-18 Nov 2026 · M1 · In force
+18 Nov 2026 · M1 · In force, except the list, which is replaced by D-128
 There is a fixed list of fifteen capabilities: todos (read; add and change), reminders (read; set and cancel), birthdays (read; add and change), files (read; create and change; move to Trash), calendar (read; add and change events; delete events; invite other people), memory (use; save and change). Nothing the assistant says can add one. Each is Off, Ask or Auto. Auto means "follow the risk levels"; Ask means ask even for low-risk actions. A tool whose capability is Off is not even shown to the model.
 Differs from the plan: "Notifications" and "Unattended tasks" are not capabilities. Reminders and birthday notices involve no model, and unattended tasks are switched per task (D-068).
+
+### D-128 · Seventeen capabilities: notes are added
+28 Nov 2026 · In force · Replaces the list in D-023
+The fixed list grows from fifteen to seventeen with notes (read; add and change), for D-127. Both start on Auto at low risk, like todos, and neither is private content. Everything else in D-023 stands.
 
 ### D-024 · File capabilities and inviting people start Off
 18 Nov 2026 · M2, M3 · In force

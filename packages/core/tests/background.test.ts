@@ -559,6 +559,22 @@ describe('scheduled tasks: changes wait in the inbox', () => {
     expect((await h.client.call('today.get', {})).inboxCount).toBe(1);
   });
 
+  it('queues a change to a note as well, with nothing written until you approve', async () => {
+    const h = await start();
+    const task = await addTask(h, ['notes.read', 'notes.write']);
+    script = async (turn) => {
+      const result = await turn.callTool('note_add', { title: 'Left by a task', body: 'text' });
+      turn.say(result.ok ? 'added it' : 'left for approval');
+    };
+    await h.client.call('tasks.runNow', { id: task.id });
+    await h.tick();
+
+    expect((await h.client.call('notes.list', {})).notes).toEqual([]);
+    const { actions } = await h.client.call('inbox.list', {});
+    expect(actions).toMatchObject([{ tool: 'note_add', title: 'Add note "Left by a task"', risk: 2 }]);
+    expect(actions[0]?.reasons).toContain('Running unattended.');
+  });
+
   it('carries out exactly the stored action when approved, and only once', async () => {
     const h = await start();
     await queueOne(h);
