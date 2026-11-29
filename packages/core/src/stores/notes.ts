@@ -57,8 +57,15 @@ export class NoteStore {
     return toNote(row);
   }
 
-  update(id: string, patch: NotePatch): Note {
+  /**
+   * `seenAt` is when the note last changed as the caller saw it. When given
+   * and the note has changed since, nothing is written.
+   */
+  update(id: string, patch: NotePatch, seenAt?: string): Note {
     const existing = this.#require(id);
+    if (seenAt !== undefined && seenAt !== existing.updatedAt) {
+      throw new ToolError('This note has changed since it was opened. Load the new text first.');
+    }
     const next: Row = {
       ...existing,
       title: patch.title ?? existing.title,

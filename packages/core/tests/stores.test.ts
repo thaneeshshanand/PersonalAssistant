@@ -90,6 +90,18 @@ describe('notes', () => {
     expect(changes).toBe(2);
   });
 
+  it('refuses a save over a note that changed since it was opened', () => {
+    const notes = new NoteStore(testDb.db, clock, changed);
+    const opened = notes.add({ title: 'Grocery list', body: 'milk' });
+    clock.advance(1000);
+    notes.append(opened.id, 'eggs');
+
+    expect(() => notes.update(opened.id, { body: 'bread' }, opened.updatedAt)).toThrow(/changed since/);
+    expect(notes.get(opened.id).body).toBe('milk\neggs');
+    const now = notes.get(opened.id);
+    expect(notes.update(opened.id, { body: 'bread' }, now.updatedAt).body).toBe('bread');
+  });
+
   it('adds a line to the end and leaves the rest as it was', () => {
     const notes = new NoteStore(testDb.db, clock, changed);
     const created = notes.add({ title: 'Grocery list' });

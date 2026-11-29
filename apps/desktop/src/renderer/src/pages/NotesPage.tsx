@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Note, NoteSummary, Todo } from '@assistant/protocol';
 import { core } from '../lib/core';
 import { errorMessage, formatWhen } from '../lib/format';
@@ -9,6 +9,8 @@ import { PageFrame } from './PageFrame';
 interface NoteChange {
   title?: string;
   body?: string;
+  /** When the note last changed, as the editor saw it. */
+  ifUpdatedAt: string;
 }
 
 /**
@@ -32,7 +34,7 @@ export function NotesPage({ open }: { open: string | null }) {
   };
 
   const onSave = (note: NoteSummary, change: NoteChange): void => {
-    if (Object.keys(change).length === 0) return setEditing(null);
+    if (change.title === undefined && change.body === undefined) return setEditing(null);
     void act(core.call('notes.update', { id: note.id, ...change })).then((saved) => saved && setEditing(null));
   };
 
@@ -125,34 +127,58 @@ function AddForm({ onAdd }: { onAdd: (title: string) => Promise<boolean> }) {
   );
 }
 
-/** One note, open for reading and writing. The list holds no text, so it is fetched here. */
+/**
+ * One note, open for reading and writing. The list holds no text, so it is
+ * fetched here, and fetched again when the note changes elsewhere, as when the
+ * assistant adds a line while it is open.
+ */
 function Editor({ note, onSave, onCancel }: { note: NoteSummary; onSave: (change: NoteChange) => void; onCancel: () => void }) {
   const [loaded, setLoaded] = useState<Note | null>(null);
+  // The note as it is now, when it changed elsewhere while this draft had changes of its own.
+  const [newer, setNewer] = useState<Note | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [title, setTitle] = useState(note.title);
   const [body, setBody] = useState('');
+  const draft = useRef({ loaded, title, body });
+  draft.current = { loaded, title, body };
+
+  const show = (full: Note): void => {
+    setLoaded(full);
+    setNewer(null);
+    setTitle(full.title);
+    setBody(full.body);
+  };
 
   useEffect(() => {
     let current = true;
     core.call('notes.get', { id: note.id }).then(
       (full) => {
         if (!current) return;
-        setLoaded(full);
-        setBody(full.body);
+        const was = draft.current;
+        const untouched = !was.loaded || (was.title.trim() === was.loaded.title && was.body === was.loaded.body);
+        // Your own unsaved words are never replaced without your say.
+        if (untouched) show(full);
+        else if (full.updatedAt !== was.loaded?.updatedAt) setNewer(full);
       },
       (cause: unknown) => current && setFailed(errorMessage(cause)),
     );
     return () => {
       current = false;
     };
-  }, [note.id]);
+  }, [note.id, note.updatedAt]);
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     const text = title.trim();
     if (!text || !loaded) return;
+    // Saving after being told the note changed keeps this text over the other.
+    const base = newer ?? loaded;
     // Only what changed is sent.
-    onSave({ ...(text !== loaded.title ? { title: text } : {}), ...(body !== loaded.body ? { body } : {}) });
+    onSave({
+      ...(text !== base.title ? { title: text } : {}),
+      ...(body !== base.body ? { body } : {}),
+      ifUpdatedAt: base.updatedAt,
+    });
   };
 
   return (
@@ -180,6 +206,14 @@ function Editor({ note, onSave, onCancel }: { note: NoteSummary; onSave: (change
           aria-label="Note text"
           className="field selectable"
         />
+      )}
+      {newer && (
+        <p className="meta flex flex-wrap items-center gap-x-3" role="status">
+          <span>This note changed elsewhere. Saving keeps the text shown here instead.</span>
+          <button type="button" onClick={() => show(newer)} className="btn btn-sm">
+            Load the new text
+          </button>
+        </p>
       )}
       <div className="flex gap-2.5">
         <button type="submit" disabled={title.trim() === '' || !loaded} className="btn btn-primary">

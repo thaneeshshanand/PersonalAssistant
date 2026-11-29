@@ -205,8 +205,15 @@ export const api = {
   'notes.list': { params: NoParams, result: z.object({ notes: z.array(NoteSummary) }) },
   'notes.get': { params: z.object({ id: Id }).strict(), result: Note },
   'notes.add': { params: z.object({ title: NoteTitle, body: NoteBody.optional() }).strict(), result: Note },
+  /**
+   * `ifUpdatedAt` is when the note last changed as the screen saw it. A save
+   * over a note that has changed since is refused, so an open editor cannot
+   * silently undo a line the assistant added meanwhile.
+   */
   'notes.update': {
-    params: z.object({ id: Id, title: NoteTitle.optional(), body: NoteBody.optional() }).strict(),
+    params: z
+      .object({ id: Id, title: NoteTitle.optional(), body: NoteBody.optional(), ifUpdatedAt: z.string().max(40).optional() })
+      .strict(),
     result: Note,
   },
   'notes.remove': { params: z.object({ id: Id }).strict(), result: NoteSummary },

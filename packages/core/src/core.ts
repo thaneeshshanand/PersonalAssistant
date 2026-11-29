@@ -527,8 +527,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       audit.append({ kind: 'user.note', actor: 'user', data: { id: note.id, action: 'added', title: note.title } });
       return note;
     },
-    'notes.update': ({ id, ...patch }) => {
-      const note = direct(() => notes.update(id, patch));
+    'notes.update': ({ id, ifUpdatedAt, ...patch }) => {
+      const note = direct(() => notes.update(id, patch, ifUpdatedAt));
       audit.append({ kind: 'user.note', actor: 'user', data: { id, action: 'changed', title: note.title } });
       return note;
     },
