@@ -530,7 +530,13 @@ export function createListening(options: ListeningOptions): Listening {
     if (!chat.isVisible() || !chat.isFocused() || !window || window.isDestroyed()) {
       throw new RpcError('refused', 'Listening starts only while the assistant window is in front.');
     }
-    // Stopped, or asked again another way, while this one waited.
+    // Always listening was switched on while this one waited: the microphone
+    // is the session's now, and a plain start here would be heard as if every
+    // stretch had followed the wake phrase.
+    if (owner !== 'chat') {
+      throw new RpcError('refused', 'Always listening is on; the assistant is already listening.');
+    }
+    // Stopped while this one waited.
     if (ask !== chatAsk) return current;
     accepting = true;
     watch(chat);
