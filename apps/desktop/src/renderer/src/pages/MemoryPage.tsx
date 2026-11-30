@@ -3,6 +3,7 @@ import { MEMORY_ITEM_LIMIT, MemoryCategory, type MemoryItem } from '@assistant/p
 import { core } from '../lib/core';
 import { errorMessage } from '../lib/format';
 import { useList } from '../lib/useList';
+import { useAction } from '../lib/useAction';
 
 const CATEGORY_LABELS: Record<MemoryCategory, string> = {
   preference: 'Preference',
@@ -21,15 +22,11 @@ export function MemoryPage() {
   const memory = useList<{ items: MemoryItem[]; removed: MemoryItem[] }>('memory', async () => [
     await core.call('memory.list', {}),
   ]);
-  const [error, setError] = useState<string | null>(null);
+  const { error, setError, act } = useAction();
   const [confirmingClear, setConfirmingClear] = useState(false);
   const state = memory.items[0] ?? { items: [], removed: [] };
   const total = state.items.length + state.removed.length;
 
-  const act = (action: Promise<unknown>): void => {
-    setError(null);
-    action.catch((cause: unknown) => setError(errorMessage(cause)));
-  };
 
   return (
     <div className="page">
@@ -43,7 +40,7 @@ export function MemoryPage() {
                 type="button"
                 onClick={() => {
                   setConfirmingClear(false);
-                  act(core.call('memory.clear', {}));
+                  void act(core.call('memory.clear', {}));
                 }}
                 className="btn btn-danger"
               >
@@ -89,7 +86,7 @@ export function MemoryPage() {
         ) : (
           <ul className="sheet mt-2" data-testid="memory-list">
             {state.items.map((item) => (
-              <MemoryRow key={item.id} item={item} onAct={act} />
+              <MemoryRow key={item.id} item={item} onAct={(action) => void act(action)} />
             ))}
           </ul>
         )}
@@ -105,8 +102,8 @@ export function MemoryPage() {
             {state.removed.map((item) => (
               <li key={item.id} className="row flex items-center gap-3">
                 <p className="selectable min-w-0 flex-1 text-muted line-through">{item.content}</p>
-                <SmallButton onClick={() => act(core.call('memory.restore', { id: item.id }))}>Restore</SmallButton>
-                <SmallButton onClick={() => act(core.call('memory.delete', { id: item.id }))}>Erase</SmallButton>
+                <SmallButton onClick={() => void act(core.call('memory.restore', { id: item.id }))}>Restore</SmallButton>
+                <SmallButton onClick={() => void act(core.call('memory.delete', { id: item.id }))}>Erase</SmallButton>
               </li>
             ))}
           </ul>

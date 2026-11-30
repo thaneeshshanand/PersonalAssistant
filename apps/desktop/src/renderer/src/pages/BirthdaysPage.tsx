@@ -4,6 +4,7 @@ import { core } from '../lib/core';
 import { errorMessage, formatDay } from '../lib/format';
 import { useGoogle } from '../lib/useGoogle';
 import { useList } from '../lib/useList';
+import { useAction } from '../lib/useAction';
 import { PageFrame } from './PageFrame';
 
 const MONTHS = [
@@ -33,20 +34,8 @@ export function BirthdaysPage() {
   const list = useList<Birthday>('birthdays', async () => (await core.call('birthdays.list', {})).birthdays);
   const google = useGoogle();
   const [note, setNote] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { error, act } = useAction();
   const [editing, setEditing] = useState<string | null>(null);
-
-  // Adding, changing and removing are your own actions, sent straight to the core.
-  const act = (action: Promise<unknown>): Promise<boolean> => {
-    setError(null);
-    return action.then(
-      () => true,
-      (cause: unknown) => {
-        setError(errorMessage(cause));
-        return false;
-      },
-    );
-  };
 
   // Copies the birthdays Google keeps from your contacts. It only reads from Google.
   const importFromGoogle = (): void => {

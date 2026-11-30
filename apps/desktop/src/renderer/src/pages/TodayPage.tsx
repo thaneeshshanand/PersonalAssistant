@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import type { Reminder, Todo, TodaySummary } from '@assistant/protocol';
 import { Markdown } from '../components/Markdown';
 import { Icon, Sun } from '../components/Sketch';
 import { core } from '../lib/core';
-import { errorMessage, formatClock, formatDay, formatDue } from '../lib/format';
+import { formatClock, formatDay, formatDue } from '../lib/format';
 import { useList } from '../lib/useList';
+import { useAction } from '../lib/useAction';
 import type { SectionId } from '../sections';
 import { EventRow } from './CalendarPage';
 
@@ -13,14 +14,8 @@ export function TodayPage({ onOpen }: { onOpen: (section: SectionId) => void }) 
   const today = useList<TodaySummary>(['todos', 'reminders', 'birthdays', 'tasks', 'inbox', 'calendar', 'google'], async () => [
     await core.call('today.get', {}),
   ]);
-  const [error, setError] = useState<string | null>(null);
+  const { error, act } = useAction();
   const summary = today.items[0];
-
-  // These are your own actions, sent straight to the core rather than through the assistant.
-  const act = (action: Promise<unknown>): void => {
-    setError(null);
-    action.catch((cause: unknown) => setError(errorMessage(cause)));
-  };
 
   return (
     <div className="page">
@@ -80,7 +75,7 @@ export function TodayPage({ onOpen }: { onOpen: (section: SectionId) => void }) 
                         key={todo.id}
                         todo={todo}
                         today={summary.date}
-                        onDone={() => act(core.call('todos.setDone', { id: todo.id, done: true }))}
+                        onDone={() => void act(core.call('todos.setDone', { id: todo.id, done: true }))}
                       />
                     ))}
                   </ul>
@@ -116,8 +111,8 @@ export function TodayPage({ onOpen }: { onOpen: (section: SectionId) => void }) 
                       <ReminderRow
                         key={reminder.id}
                         reminder={reminder}
-                        onSnooze={(minutes) => act(core.call('reminders.snooze', { id: reminder.id, minutes }))}
-                        onCancel={() => act(core.call('reminders.cancel', { id: reminder.id }))}
+                        onSnooze={(minutes) => void act(core.call('reminders.snooze', { id: reminder.id, minutes }))}
+                        onCancel={() => void act(core.call('reminders.cancel', { id: reminder.id }))}
                       />
                     ))}
                   </ul>

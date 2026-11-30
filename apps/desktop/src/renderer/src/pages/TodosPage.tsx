@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Priority, TODO_NOTES_LIMIT, TODO_TITLE_LIMIT, type Todo } from '@assistant/protocol';
 import { core } from '../lib/core';
-import { errorMessage, formatDue, fromLocalInput, toDateInput, toLocalInput } from '../lib/format';
+import { formatDue, fromLocalInput, toDateInput, toLocalInput } from '../lib/format';
 import { useList } from '../lib/useList';
+import { useAction } from '../lib/useAction';
 import { PageFrame } from './PageFrame';
 
 const PRIORITY_LABELS: Record<Priority, string> = { low: 'Low priority', normal: 'Normal priority', high: 'High priority' };
@@ -10,22 +11,10 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 export function TodosPage({ onOpenNote }: { onOpenNote: (id: string) => void }) {
   const list = useList<Todo>('todos', async () => (await core.call('todos.list', { status: 'all' })).todos);
-  const [error, setError] = useState<string | null>(null);
+  const { error, act } = useAction();
   const [editing, setEditing] = useState<string | null>(null);
   const open = list.items.filter((todo) => todo.status === 'open');
   const done = list.items.filter((todo) => todo.status === 'done');
-
-  // Everything here is your own action; it goes straight to the core, not through the assistant.
-  const act = (action: Promise<unknown>): Promise<boolean> => {
-    setError(null);
-    return action.then(
-      () => true,
-      (cause: unknown) => {
-        setError(errorMessage(cause));
-        return false;
-      },
-    );
-  };
 
   const rows = {
     editing,

@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { REMINDER_MESSAGE_LIMIT, type Reminder } from '@assistant/protocol';
 import { core } from '../lib/core';
-import { errorMessage, formatWhen, fromLocalInput, REPEATS, repeatText, toLocalInput } from '../lib/format';
+import { formatWhen, fromLocalInput, REPEATS, repeatText, toLocalInput } from '../lib/format';
 import { useList } from '../lib/useList';
+import { useAction } from '../lib/useAction';
 import { PageFrame } from './PageFrame';
 
 /** How many finished reminders are worth showing. */
@@ -17,25 +18,13 @@ interface ReminderValues {
 /** Every reminder, not only today's: what is coming, and what has been and gone. */
 export function RemindersPage() {
   const list = useList<Reminder>('reminders', async () => (await core.call('reminders.list', {})).reminders);
-  const [error, setError] = useState<string | null>(null);
+  const { error, act } = useAction();
   const [editing, setEditing] = useState<string | null>(null);
   const upcoming = list.items.filter((reminder) => reminder.status === 'scheduled');
   const earlier = list.items
     .filter((reminder) => reminder.status !== 'scheduled')
     .sort((a, b) => (b.lastFiredAt ?? b.fireAt).localeCompare(a.lastFiredAt ?? a.fireAt))
     .slice(0, EARLIER_SHOWN);
-
-  // These are your own actions, sent straight to the core rather than through the assistant.
-  const act = (action: Promise<unknown>): Promise<boolean> => {
-    setError(null);
-    return action.then(
-      () => true,
-      (cause: unknown) => {
-        setError(errorMessage(cause));
-        return false;
-      },
-    );
-  };
 
   const save = (reminder: Reminder, values: ReminderValues): void => {
     // Only what changed is sent, so that new wording alone never trips over a time that has just passed.
