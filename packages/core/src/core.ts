@@ -7,7 +7,6 @@ import {
   createDispatcher,
   isMethodOf,
   voiceApi,
-  RpcError,
   type EventPayload,
   type EventTopic,
   type RpcHandler,
@@ -21,6 +20,7 @@ import { noteHandlers } from './api/notes';
 import { permissionHandlers } from './api/permissions';
 import { providerHandlers } from './api/providers';
 import { reminderHandlers } from './api/reminders';
+import { CLAUDE_TOKEN_NAME, systemHandlers } from './api/system';
 import { todoHandlers } from './api/todos';
 import { ChatService } from './agent/chat';
 import { providerKeyName, ProviderRegistry, type ProviderSpec } from './agent/providers';
@@ -76,8 +76,9 @@ import { CORE_VERSION } from './version';
 
 const DATABASE_FILE = 'assistant.db';
 const DATABASE_KEY_NAME = 'db.key';
-const CLAUDE_TOKEN_NAME = 'claude.oauth-token';
 const AUDIT_HEAD_NAME = 'audit.head';
+/** How often the core looks for due reminders and tasks unless the host says otherwise. */
+const DEFAULT_SCHEDULER_INTERVAL_MS = 30_000;
 
 export type CoreEventSink = <T extends EventTopic>(topic: T, payload: EventPayload<T>) => void;
 
@@ -391,33 +392,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     await scheduler.tick();
     await tasks.idle();
   };
-  const claudeAuthState = async (): Promise<{ mode: 'login' | 'token' }> => ({
-    mode: (await options.secrets.get(CLAUDE_TOKEN_NAME)) ? 'token' : 'login',
-  });
 
-  // Everything below is reachable by clients only. None of it is exposed to
+  // The public API, answered by the handlers in ./api, one file per area.
+  // Everything here is reachable by clients only. None of it is exposed to
   // the agent as a tool, which is what keeps the agent from approving its own
   // actions or widening its own permissions.
   const handleClientRequest = createDispatcher(api, {
-    'system.status': () => status(),
-
-    'chat.send': (params) => {
-      if (params.provider !== undefined && !providers.list().some((provider) => provider.id === params.provider)) {
-        throw new RpcError('not_found', 'That model provider does not exist.');
-      }
-      return chat.send(params);
-    },
-    'chat.cancel': ({ turnId }) => {
-      chat.cancel(turnId);
-      return null;
-    },
-    'chat.settle': ({ turnId }) => {
-      chat.settle(turnId);
-      return null;
-    },
-    'chat.history': ({ conversationId }) => ({ messages: chat.history(conversationId) }),
-    'chat.conversations': () => ({ conversations: chat.conversations() }),
-
+    ...systemHandlers({ status, chat, providers, scheduler, audit, secrets: options.secrets }),
     ...permissionHandlers({
       acl,
       approvals,
@@ -455,25 +436,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     ...backgroundHandlers({ tasks, inbox, scheduler, gateway, audit }),
 
     ...providerHandlers({ providers, chat, audit, routingChanged: changed('routing') }),
-
-    'system.wake': () => {
-      void scheduler.tick();
-      return null;
-    },
-    'activity.list': ({ limit, beforeSeq }) => ({ entries: audit.list(limit ?? 100, beforeSeq) }),
-    'activity.verify': () => audit.verify(),
-
-    'claude.auth.get': async () => claudeAuthState(),
-    'claude.auth.setToken': async ({ token }) => {
-      await options.secrets.set(CLAUDE_TOKEN_NAME, token);
-      audit.append({ kind: 'claude.auth', actor: 'user', data: { mode: 'token' } });
-      return claudeAuthState();
-    },
-    'claude.auth.clearToken': async () => {
-      await options.secrets.delete(CLAUDE_TOKEN_NAME);
-      audit.append({ kind: 'claude.auth', actor: 'user', data: { mode: 'login' } });
-      return claudeAuthState();
-    },
   });
 
   // Requests only the app's main process makes (D-109). The main process
@@ -492,7 +454,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const handleRequest: RpcHandler = (method, params) =>
     isMethodOf(voiceApi, method) ? handleVoiceRequest(method, params) : handleClientRequest(method, params);
 
-  const interval = options.schedulerIntervalMs === undefined ? 30_000 : options.schedulerIntervalMs;
+  const interval =
+    options.schedulerIntervalMs === undefined ? DEFAULT_SCHEDULER_INTERVAL_MS : options.schedulerIntervalMs;
   if (interval !== null) scheduler.start(interval);
 
   return {
