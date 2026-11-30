@@ -170,6 +170,7 @@ export function calendarHandlers(deps: {
  */
 function birthdayName(title: string): string | null {
   const name = title
+    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f<>]/g, ' ')
     .replace(/['’]s birthday$/i, '')
     .replace(/\s+/g, ' ')

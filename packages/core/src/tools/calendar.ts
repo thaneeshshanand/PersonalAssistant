@@ -19,6 +19,7 @@ const CalendarId = z
   .trim()
   .min(1)
   .max(200)
+  // eslint-disable-next-line no-control-regex
   .regex(/^[^\s\u0000-\u001f]+$/)
   .describe("A calendarId from calendar_list_events. Leave out for the user's own calendar.");
 const EventId = z
