@@ -69,9 +69,10 @@ const NEVER_MIND = new Set(['cancel', 'never mind', 'nevermind']);
  * What you say to end a conversation (D-134). When one is all that was said
  * where a request was waited for, the wait ends and nothing is sent: without
  * them "nothing, thank you" was a request, its reply opened the wait again,
- * and so on. Not "no" or "okay" alone, which can answer a question the
- * assistant asked. "Thank you" and "bye" are also what the speech model
- * tends to write for a noise, which now ends the wait instead of starting a turn.
+ * and so on. Not "no" alone, which can answer a question the assistant
+ * asked; a bare "okay" after a reply is a filler, below. "Thank you" and
+ * "bye" are also what the speech model tends to write for a noise, which now
+ * ends the wait instead of starting a turn.
  */
 export const CLOSING_WORDS: readonly string[] = [
   'nothing',
