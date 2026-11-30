@@ -14,8 +14,9 @@ import {
   type RpcHandler,
   type SystemStatus,
 } from '@assistant/protocol';
+import { direct, directAsync, providing, sharing } from './api/refusing';
 import { ChatService } from './agent/chat';
-import { providerKeyName, ProviderRefused, ProviderRegistry, type ProviderSpec } from './agent/providers';
+import { providerKeyName, ProviderRegistry, type ProviderSpec } from './agent/providers';
 import { ModelRouter } from './agent/router';
 import { TaskService } from './agent/tasks';
 import { DATABASE_CIPHER, openDatabase } from './db/client';
@@ -25,7 +26,7 @@ import { migrations } from './db/migrations.generated';
 import { ClaudeSubscriptionEngine, type ClaudeAuth } from './engines/claude-subscription';
 import type { AgentEngine } from './engines/engine';
 import { NativeEngine } from './engines/native';
-import { ProviderProblem, VENDORS, type ApiVendor } from './engines/vendors';
+import { VENDORS, type ApiVendor } from './engines/vendors';
 import { FileService } from './files/file-service';
 import { ToolGateway } from './gateway/gateway';
 import { ToolError } from './gateway/tool';
@@ -52,7 +53,7 @@ import { RiskJudge } from './security/judge';
 import type { PathEnvironment } from './security/paths';
 import { RuleStore } from './security/rules';
 import { BirthdayStore } from './stores/birthdays';
-import { FolderRefused, FolderStore } from './stores/folders';
+import { FolderStore } from './stores/folders';
 import { MemoryStore } from './stores/memory';
 import { ReminderStore } from './stores/reminders';
 import { Dictation } from './notes/dictation';
@@ -391,35 +392,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   /** Inbox items being carried out, so a double click cannot run one twice. */
   const resolving = new Set<string>();
 
-  /** Runs something the user did directly, turning a plain failure into an error the client can show. */
-  const direct = <T>(action: () => T): T => {
-    try {
-      return action();
-    } catch (error) {
-      if (error instanceof ToolError) throw new RpcError('refused', error.message);
-      throw error;
-    }
-  };
-
-  /** The same for something that has to ask Google first. */
-  const directAsync = async <T>(action: () => Promise<T>): Promise<T> => {
-    try {
-      return await action();
-    } catch (error) {
-      if (error instanceof ToolError || error instanceof GoogleAuthError) throw new RpcError('refused', error.message);
-      throw error;
-    }
-  };
-
-  /** Runs a change to the model providers, turning a refusal into an error the client can show. */
-  const providing = async <T>(action: () => T | Promise<T>): Promise<T> => {
-    try {
-      return await action();
-    } catch (error) {
-      if (error instanceof ProviderRefused || error instanceof ProviderProblem) throw new RpcError('refused', error.message);
-      throw error;
-    }
-  };
   const startOfToday = (): Date => {
     const now = clock.now();
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -428,16 +400,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const claudeAuthState = async (): Promise<{ mode: 'login' | 'token' }> => ({
     mode: (await options.secrets.get(CLAUDE_TOKEN_NAME)) ? 'token' : 'login',
   });
-
-  /** Runs a folder action, turning a refusal into an error the client can show. */
-  const sharing = <T>(action: () => T): T => {
-    try {
-      return action();
-    } catch (error) {
-      if (error instanceof FolderRefused) throw new RpcError('refused', error.message);
-      throw error;
-    }
-  };
 
   // Everything below is reachable by clients only. None of it is exposed to
   // the agent as a tool, which is what keeps the agent from approving its own
