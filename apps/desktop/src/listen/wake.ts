@@ -28,10 +28,12 @@ const TOLERANCE = 0.25;
 /** Most words heard that may be run together to make one word of the phrase. */
 const MOST_PIECES = 3;
 /**
- * A word of the phrase is taken by its sound only if that sound holds this
- * many consonants: "Alfred" has four. With fewer, too much sounds the same:
- * "hey" is not "hi", "Al" is not "I'll", and "Eddie" is not "idea".
+ * A word of the phrase is taken by its sound only if it has this many letters
+ * and its sound holds this many besides the folded vowel: "Alfred" has six,
+ * and four. With fewer, too much sounds the same: "hey" is not "hi", "Al" is
+ * not "I'll", and "Eddie" is not "idea".
  */
+const SOUND_LETTERS = 5;
 const SOUND_CONSONANTS = 4;
 
 /**
@@ -118,7 +120,7 @@ export function matchWake(text: string, phrase: string): WakeMatch | null {
 function phraseEnd(heard: ReadonlyArray<{ word: string }>, at: number, target: readonly string[], index: number, alone: boolean): number | null {
   if (index === target.length) return alone && at !== heard.length ? null : at;
   const wanted = target[index]!;
-  const sound = alone ? soundOf(wanted) : '';
+  const sound = alone && wanted.length >= SOUND_LETTERS ? soundOf(wanted) : '';
   const bySound = sound.replace(/a/g, '').length >= SOUND_CONSONANTS ? sound : null;
   let joined = '';
   for (let taken = 1; taken <= MOST_PIECES && at + taken <= heard.length; taken += 1) {

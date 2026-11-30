@@ -65,7 +65,7 @@ describe('a save word said alone while dictating (D-135)', () => {
 
   it('never reads again a noise, a longer line, or a word that begins another way', async () => {
     // A sound the model marks in brackets is a noise too, whatever letter it begins with.
-    for (const written of ['you', 'Okay.', 'Thank you.', 'Bye.', 'Cave.', 'Buy milk.', 'See you soon.', 'Some eggs and bread.', '[Silence]', '(sighs)', '*sniff*', '[static]', '']) {
+    for (const written of ['you', 'Okay.', 'Thank you.', 'Bye.', 'Cave.', 'Buy milk.', 'See you soon.', 'Some eggs and bread.', '[Silence]', '(sighs)', '*sniff*', '[static]', '♪ Shh ♪', '']) {
       const { asr, reads } = model(written, 'Save.');
       await readDictation(asr, SHORT, 'en', []);
       expect(reads, written).toEqual(['plain']);

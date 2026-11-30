@@ -112,7 +112,9 @@ describe('the wake phrase', () => {
     // Five letters are not enough when most are vowels or the same letter twice.
     for (const heard of ['Hey, idea.', 'Hey, auto.', 'Hey, at a.']) expect(matchWake(heard, 'Hey Eddie'), heard).toBeNull();
     for (const heard of ['Hey, Betty.', 'Hey, but I.']) expect(matchWake(heard, 'Hey Buddy'), heard).toBeNull();
-    expect(matchWake('Oh, hey.', 'Hey Yahoo')).toBeNull();
+    for (const heard of ['Hey, aha.', 'Hey, a hay.']) expect(matchWake(heard, 'Hey Yahoo'), heard).toBeNull();
+    // Nor a word of four letters, whatever they are.
+    for (const heard of ['Hey, Br sd.', 'Hey, B rs d.']) expect(matchWake(heard, 'Hey Brst'), heard).toBeNull();
     for (const heard of ['Hey, ribbon.', 'Hey, Reuben.']) expect(matchWake(heard, 'Hey Robin'), heard).toBeNull();
     for (const heard of ['Hey, a stunt.', 'Hey, sustained.', 'Hey, a student.', 'Hey, a system.']) expect(matchWake(heard, PHRASE), heard).toBeNull();
   });

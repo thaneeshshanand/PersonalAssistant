@@ -31,7 +31,7 @@ export const SAVE_HINT: readonly string[] = ['save', 'save note'];
 export const SAVE_AGAIN_MAX_MS = 1200;
 
 /** How the speech model marks a sound that is not speech; shown the save words, it may write them for one. */
-const SOUND_TAG = /[[\]()*]/;
+const SOUND_TAG = /[[\]()*♪♫]/;
 /** The longest first reading, in letters, that may still be a lone "save": "see you" is six. */
 const LONE_SAVE_LETTERS = 8;
 
@@ -56,7 +56,7 @@ function plain(text: string): string {
  * "save" begins with, and not already a word that ends dictation. Every way
  * the owner's "save" was written is such ("See you", "same", "S.A.P."). A
  * noise the model wrote as "Okay" or "Thank you" is never read again, nor one
- * it wrote as a sound in brackets ("[Silence]", "(sighs)"), nor a longer line
+ * it wrote as a sound in brackets or music notes ("[Silence]", "(sighs)"), nor a longer line
  * of the note. A short line that begins with "s", such as "Sugar.", is read
  * again and keeps its first reading unless the second is a save word (D-135).
  */
