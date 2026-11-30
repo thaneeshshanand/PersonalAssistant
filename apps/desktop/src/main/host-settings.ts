@@ -66,6 +66,8 @@ export function createHostHandler(options: {
   onSpeechChanged: (settings: HostSettings) => void;
   /** The chat window says when it starts and stops reading aloud. */
   onPageSpeaking: (speaking: boolean) => void;
+  /** The chat says it has read a request out to its end (D-137). */
+  onReadOut: (id: string) => void;
   /**
    * Dictation into the open note while always listening is on (D-130): the
    * voice session takes it. `start` returns whether it began.
@@ -144,6 +146,10 @@ export function createHostHandler(options: {
     },
     'host.voice.speaking': ({ speaking }) => {
       options.onPageSpeaking(speaking);
+      return null;
+    },
+    'host.voice.readOut': ({ id }) => {
+      options.onReadOut(id);
       return null;
     },
     'host.listen.start': () => {

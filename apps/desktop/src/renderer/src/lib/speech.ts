@@ -150,6 +150,8 @@ class Speaker {
   private done = 0;
   /** Sentences among them that are not a reply's: a confirmation read out. They are never read on. */
   private asides = new Set<string>();
+  /** Asides the natural voice is still to finish: how many sentences given end with each, and whom to tell (D-137). */
+  private marks: Array<{ at: number; read: () => void }> = [];
   /** Bumped on cancel, so replies to what was cancelled are ignored. */
   private run = 0;
   private trouble: 'model' | null = null;
@@ -170,21 +172,25 @@ class Speaker {
     this.notify();
   }
 
-  /** Says what the app itself asks, not a reply: it is read once and never read on after a stop. */
-  sayAside(sentences: string[]): void {
+  /**
+   * Says what the app itself asks, not a reply: it is read once and never read
+   * on after a stop. `onRead` is told only when its last sentence has been
+   * read to the end; never when it was stopped, cut or could not be read.
+   */
+  sayAside(sentences: string[], onRead?: () => void): void {
     for (const sentence of batches(sentences).flat()) this.asides.add(sentence);
-    this.say(sentences);
+    this.say(sentences, settings, onRead);
   }
 
-  say(sentences: string[], choice: Choice = settings): void {
+  say(sentences: string[], choice: Choice = settings, onRead?: () => void): void {
     if (sentences.length === 0) return;
     const wasSpeaking = this.speaking;
     if (!wasSpeaking) {
       this.using =
         choice.speaker === 'model' && this.trouble === null && readableByModel(sentences) ? 'model' : 'mac';
     }
-    if (this.using === 'model') this.sayWithModel(sentences, choice);
-    else this.sayWithMac(sentences, choice);
+    if (this.using === 'model') this.sayWithModel(sentences, choice, onRead);
+    else this.sayWithMac(sentences, choice, onRead);
     if (!wasSpeaking) this.notify();
   }
 
@@ -211,6 +217,7 @@ class Speaker {
     this.given = [];
     this.done = 0;
     this.asides.clear();
+    this.marks = [];
     if (wasSpeaking) this.notify();
   }
 
@@ -219,9 +226,9 @@ class Speaker {
     return () => this.listeners.delete(listener);
   };
 
-  private sayWithMac(sentences: string[], choice: Choice): void {
+  private sayWithMac(sentences: string[], choice: Choice, onRead?: () => void): void {
     const voice = findVoice(choice.voice);
-    for (const sentence of sentences) {
+    for (const [at, sentence] of sentences.entries()) {
       const utterance = new SpeechSynthesisUtterance(sentence);
       if (voice) {
         utterance.voice = voice;
@@ -231,20 +238,25 @@ class Speaker {
       const done = (): void => {
         if (this.pending.delete(utterance) && !this.speaking) this.notify();
       };
-      utterance.onend = done;
+      utterance.onend = () => {
+        // Still waiting to be said means it was not cancelled: the last one ending is the whole read.
+        if (at === sentences.length - 1 && this.pending.has(utterance)) onRead?.();
+        done();
+      };
       utterance.onerror = done;
       this.pending.add(utterance);
       speechSynthesis.speak(utterance);
     }
   }
 
-  private sayWithModel(sentences: string[], choice: Choice): void {
+  private sayWithModel(sentences: string[], choice: Choice, onRead?: () => void): void {
     this.watch();
     const run = this.run;
     this.modelSpeaking = true;
     const groups = batches(sentences);
     // Kept in the sizes the host takes, so its count of sentences is a count of these.
     this.given.push(...groups.flat());
+    if (onRead) this.marks.push({ at: this.given.length, read: onRead });
     for (const group of groups) {
       this.inFlight += 1;
       host.call('host.speak.say', { sentences: group, rate: choice.speechRate }).then(
@@ -266,7 +278,13 @@ class Speaker {
     if (this.watching) return;
     this.watching = true;
     onCoreEvent('host.speak.state', (state) => {
-      if (this.modelSpeaking && state.speaking) this.done = state.done;
+      if (this.modelSpeaking && state.speaking) {
+        this.done = state.done;
+        // The host counts each sentence as it ends, the last one too, before it says it has stopped.
+        const read = this.marks.filter((mark) => mark.at <= this.done);
+        this.marks = this.marks.filter((mark) => mark.at > this.done);
+        for (const mark of read) mark.read();
+      }
       if (!this.modelSpeaking || this.inFlight > 0) return;
       if (state.problem === 'model') this.fallBack(true);
       else if (!state.speaking) this.finishModel();
@@ -279,6 +297,7 @@ class Speaker {
     this.given = [];
     this.done = 0;
     this.asides.clear();
+    this.marks = [];
     if (!this.speaking) this.notify();
   }
 
@@ -288,6 +307,8 @@ class Speaker {
     const unread = this.given.slice(Math.min(this.done, this.given.length));
     this.given = [];
     this.done = 0;
+    // A request the natural voice did not finish is not told as read: it waits for a click.
+    this.marks = [];
     // Whatever the speaking window still has is dropped, so the two voices never overlap.
     if (this.modelSpeaking) void host.call('host.speak.stop', {}).catch(() => undefined);
     this.modelSpeaking = false;

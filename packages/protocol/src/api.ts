@@ -879,6 +879,14 @@ export const hostApi = {
    * this wrong can only open the microphone early or late; it approves nothing.
    */
   'host.voice.speaking': { params: z.object({ speaking: z.boolean() }).strict(), result: z.null() },
+  /**
+   * The chat says that it has read a request out to its last word (D-137).
+   * A request read out in full is listened to for its yes only after this,
+   * and in silence: the end of some other reading is not taken for it. It
+   * answers nothing. Getting it wrong can only open the microphone early for
+   * a request the core already marked for a spoken answer.
+   */
+  'host.voice.readOut': { params: z.object({ id: Id }).strict(), result: z.null() },
 } satisfies Contract;
 
 export type HostApi = typeof hostApi;

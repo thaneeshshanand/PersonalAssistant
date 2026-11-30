@@ -218,6 +218,8 @@ export class VoiceSession {
   #readingBack = false;
   /** The request being confirmed is one read out in full, whose yes stands in for reading the card (D-137). */
   #fullReadOut = false;
+  /** The chat has said it read that request out to its last word. */
+  #readOutHeard = false;
   /** Replying: the turn has ended and the session waits for the reading aloud to end. */
   #replyEnded = false;
   #pageSpeaking = false;
@@ -655,8 +657,25 @@ export class VoiceSession {
     this.#toReplying();
   }
 
+  /**
+   * The chat has read this request out to its last word (D-137). For a
+   * request read out in full this, and silence, is what opens the microphone
+   * for the answer. That some reading stopped is not enough: it may have been
+   * a reminder, the reply before it, or the read-out cut short.
+   */
+  readOut(id: string): void {
+    if (!this.#active() || this.#state !== 'confirming' || this.#approvalId !== id) return;
+    this.#readOutHeard = true;
+    if (this.#readingBack && !this.#speakingNow()) this.#readBackDone();
+  }
+
   #startReadBack(): void {
     this.#readingBack = true;
+    this.#readOutHeard = false;
+    this.#awaitReadOut();
+  }
+
+  #awaitReadOut(): void {
     this.#clear('timer');
     // A request read out in full can take longer than this; while it is
     // still being read its end is what is waited for (D-137).
@@ -692,7 +711,10 @@ export class VoiceSession {
       return;
     }
     if (this.#state === 'confirming' && this.#readingBack) {
-      this.#readBackDone();
+      // Something stopped, but the chat has not said it was this request's
+      // read-out: that is waited for a little longer, then left to a click.
+      if (this.#fullReadOut && !this.#readOutHeard) this.#awaitReadOut();
+      else this.#readBackDone();
       return;
     }
     if (this.#state === 'needs-click') {

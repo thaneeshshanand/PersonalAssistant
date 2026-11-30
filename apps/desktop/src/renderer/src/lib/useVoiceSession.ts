@@ -50,7 +50,12 @@ export function useVoiceSession(options: { approvals: ApprovalRequest[]; speakin
     // Only a request the core marked for a spoken answer is read out.
     if (!request || !(request.spokenAnswer || request.spokenApproval)) return;
     read.current = key;
-    speaker.sayAside(approvalLines(request, state.again));
+    // The session is told when this has been read to its last word; for a
+    // request read out in full it listens for the yes only after that (D-137).
+    const { id } = request;
+    speaker.sayAside(approvalLines(request, state.again), () => {
+      void host.call('host.voice.readOut', { id }).catch(() => undefined);
+    });
   }, [state, options.approvals]);
 
   return { state, active };

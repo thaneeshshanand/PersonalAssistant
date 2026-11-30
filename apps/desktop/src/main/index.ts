@@ -295,6 +295,7 @@ function start(): void {
       confirmApproveByVoice,
       onSpeechChanged: (settings) => followSettings(settings),
       onPageSpeaking: (on) => voice?.speaking('page', on),
+      onReadOut: (id) => voice?.readOut(id),
       dictation: {
         start: () => {
           const began = voice?.dictate() ?? false;

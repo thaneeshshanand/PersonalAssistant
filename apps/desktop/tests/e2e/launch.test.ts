@@ -2512,6 +2512,8 @@ describe('voice', () => {
         expect(asked).toMatchObject({ title: 'Add todo "clicked one"', spokenAnswer: false });
         await expect.poll(async () => (await heard()).said).toEqual(['This needs your approval in the app.']);
         await finishSpeaking();
+        // The page saying it was read out changes nothing: that word counts only for a request the core marked.
+        expect(await request('host.voice.readOut', { id: asked!.id })).toMatchObject({ ok: true });
         // The microphone stays off while it waits for a click, so a yes is not even heard.
         hearNext('Yes.', 'Hey Assistant yes');
         await page.waitForTimeout(1000);
