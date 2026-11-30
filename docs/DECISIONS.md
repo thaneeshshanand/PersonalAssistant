@@ -414,6 +414,11 @@ A task allowed to read the calendar or files runs only on a provider that may se
 
 Also recorded in M4: `system.status` reports as "engine" the provider that needs no key (the Claude subscription, or the scripted engine in tests). The packaged app's self-test uses it to confirm the scripted engine cannot be selected there.
 
+### D-140 · The Claude Agent SDK is fixed to an exact version too
+30 Nov 2026 · In force
+`@anthropic-ai/claude-agent-sdk` was written `^0.3.327` while the other provider libraries were exact (D-052). The lockfile held it at 0.3.327 for `npm ci`, but an `npm install` or `npm update` could have moved it. It is now `0.3.327`, the version already installed, so nothing that runs changes.
+Why: the Claude engine's safety rests on settings checked by review and `npm run core:live` (`tools: []`, `settingSources: []`, `strictMcpConfig`, `persistSession: false`). A new release could change what those mean, so a move to one should be a deliberate step followed by that check, not a side effect of installing something else.
+
 ## Google Calendar
 
 ### D-061 · Reading runs, changing asks, deleting always asks, inviting is separate
