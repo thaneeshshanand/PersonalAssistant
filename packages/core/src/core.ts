@@ -19,7 +19,7 @@ import { calendarHandlers, TodayEvents } from './api/calendar';
 import { memoryHandlers } from './api/memory';
 import { noteHandlers } from './api/notes';
 import { permissionHandlers } from './api/permissions';
-import { providing } from './api/refusing';
+import { providerHandlers } from './api/providers';
 import { reminderHandlers } from './api/reminders';
 import { todoHandlers } from './api/todos';
 import { ChatService } from './agent/chat';
@@ -454,67 +454,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     }),
     ...backgroundHandlers({ tasks, inbox, scheduler, gateway, audit }),
 
+    ...providerHandlers({ providers, chat, audit, routingChanged: changed('routing') }),
+
     'system.wake': () => {
       void scheduler.tick();
       return null;
     },
-    'providers.list': () => ({ providers: providers.list(), checkElsewhere: providers.checkElsewhere() }),
-    'providers.update': async ({ id, enabled, privateContent }) => {
-      const before = await providing(() => providers.info(id));
-      const after = await providing(() => providers.update(id, { enabled, privateContent }));
-      audit.append({
-        kind: 'provider.changed',
-        actor: 'user',
-        data: {
-          provider: after.label,
-          ...(enabled === undefined || before.enabled === enabled ? {} : { enabled }),
-          ...(privateContent === undefined || before.privateContent === privateContent ? {} : { privateContent }),
-        },
-      });
-      return after;
-    },
-    'providers.move': async ({ id, direction }) => {
-      const list = await providing(() => providers.move(id, direction));
-      audit.append({ kind: 'provider.order', actor: 'user', data: { order: list.map((provider) => provider.label) } });
-      return { providers: list };
-    },
-    // The log records that a key was saved or removed, never the key.
-    'providers.setKey': async ({ id, key }) => {
-      const info = await providing(() => providers.setKey(id, key));
-      audit.append({ kind: 'provider.key', actor: 'user', data: { provider: info.label, action: 'saved' } });
-      emit('data.changed', { kind: 'routing' });
-      return info;
-    },
-    'providers.clearKey': async ({ id }) => {
-      const info = await providing(() => providers.clearKey(id));
-      audit.append({ kind: 'provider.key', actor: 'user', data: { provider: info.label, action: 'removed' } });
-      return info;
-    },
-    'providers.models': async ({ id }) => ({ models: await providing(() => providers.models(id)) }),
-    'providers.setCheckElsewhere': ({ enabled }) => {
-      audit.append({ kind: 'provider.check', actor: 'user', data: { elsewhere: enabled } });
-      return { checkElsewhere: providers.setCheckElsewhere(enabled) };
-    },
-
-    'routing.get': async ({ provider }) => ({ provider, table: await providing(() => providers.entries(provider)) }),
-    'routing.set': async ({ provider, tier, model, effort }) => {
-      const table = await providing(() => providers.setRoute(provider, tier, model, effort));
-      audit.append({
-        kind: 'routing.changed',
-        actor: 'user',
-        data: { provider: providers.label(provider), tier, model, effort },
-      });
-      emit('data.changed', { kind: 'routing' });
-      return { table };
-    },
-    'routing.reset': async ({ provider }) => {
-      const table = await providing(() => providers.resetRoutes(provider));
-      audit.append({ kind: 'routing.reset', actor: 'user', data: { provider: providers.label(provider) } });
-      emit('data.changed', { kind: 'routing' });
-      return { table };
-    },
-    'usage.summary': ({ days }) => ({ days: days ?? 30, rows: chat.usage(days ?? 30) }),
-
     'activity.list': ({ limit, beforeSeq }) => ({ entries: audit.list(limit ?? 100, beforeSeq) }),
     'activity.verify': () => audit.verify(),
 
