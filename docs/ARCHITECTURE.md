@@ -61,7 +61,10 @@ A request can change hands part-way, to a more capable model or to another provi
 
 ```
 packages/protocol/src/
-  api.ts          the public API, the events, and the app's own settings list
+  api.ts          the public API, the events, and the app's own settings list, gathered from api/:
+                  core.ts (what a client may ask the core), speech.ts (shapes for listening, reading
+                  aloud, the reminder card and the voice session), events.ts, host.ts (the app's own
+                  settings), voice.ts (the two requests only the main process makes)
   ports.ts        what the core may ask its host for
   schemas.ts      shared shapes (capabilities, risk levels, todos, messages, ...), and the limits on what a todo, reminder, birthday or note may hold
   rpc.ts, contract.ts   the plumbing
@@ -140,8 +143,8 @@ Where the files are on disk is in the [README](../README.md#where-data-lives). T
 | A tool | A `defineTool` in `packages/core/src/tools/`, added to the list given to the gateway in `core.ts`. Follow the checklist in [CLAUDE.md](../CLAUDE.md). |
 | A capability | `CapabilityId` in `packages/protocol/src/schemas.ts` and its entry in `packages/core/src/security/capabilities.ts`. The entry has to say whether it brings private content (`privateContent`), which decides which providers may be offered its tools. The type check refuses an entry without it, and `capabilities.test.ts` pins which ones are private. |
 | An outside service | Its addresses fixed in one file, as in `packages/core/src/integrations/google/endpoints.ts`. Requests never follow a redirect, anything it issues goes through the secret store, and tests use a strict stand-in, never the real service. |
-| A request a screen can make | Its shape in `packages/protocol/src/api.ts` and its handler in the file for its area under `packages/core/src/api/`, joined in `core.ts`. Remember that this list is everything a client can do, and that the agent can reach none of it. |
-| An app setting | `hostApi` in `packages/protocol/src/api.ts` and its handler in `apps/desktop/src/main/host-settings.ts`. If it is saved, add it to `FIELDS` in `main/preferences.ts`. A setting the chat needs, such as the voice ones, reaches it through `lib/speech.ts`. |
+| A request a screen can make | Its shape in `packages/protocol/src/api/core.ts` and its handler in the file for its area under `packages/core/src/api/`, joined in `core.ts`. Remember that this list is everything a client can do, and that the agent can reach none of it. |
+| An app setting | `hostApi` in `packages/protocol/src/api/host.ts` and its handler in `apps/desktop/src/main/host-settings.ts`. If it is saved, add it to `FIELDS` in `main/preferences.ts`. A setting the chat needs, such as the voice ones, reaches it through `lib/speech.ts`. |
 | Something Mac-specific the core needs | A port: the interface in `packages/core/src/ports`, its request in `packages/protocol/src/ports.ts`, the Mac side in `core-process.ts`, the wiring in `core-host/entry.ts`. |
 | A model provider reached by key | `packages/core/src/engines/vendors.ts` and `native.ts`, where it is built in `core.ts`, and its name on screen in `apps/desktop/src/renderer/src/lib/format.ts`. Then the stand-in (`packages/core/tests/fake-providers.ts`) and the conformance suite. |
 | A screen | `sections.ts`, a page in `pages/`, and `App.tsx`. Style it with the classes in `styles.css`. |
