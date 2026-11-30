@@ -2,7 +2,7 @@
 
 Branch `refactor/maintainability-review`, cut from `main` at `bff0f48`. Reviewed 30 November 2026.
 
-Status: **Groups A and B of the plan are done (approved as "A and B first"): 19 commits of code and two of documents on this branch, none pushed. Groups C and D are not started and wait for your word. What was done is in [Round one](#round-one-what-was-done-groups-a-and-b); the findings and plan below are kept as they were written before any change.**
+Status: **Groups A and B of the plan are done (approved as "A and B first"): 19 commits of code and two of documents, merged into `main` by fast-forward on 30 November 2026 at your word. Groups C and D are not started and wait for your word. What was done is in [Round one](#round-one-what-was-done-groups-a-and-b); the findings and plan below are kept as they were written before any change.**
 
 ## In short
 
@@ -77,7 +77,7 @@ What that review did not do: it read and compared text, and ran nothing. The run
 
 ### Suggested next steps
 
-1. Decide whether this branch is pushed and how it reaches `main`. CLAUDE.md says work goes straight to `main`; this round was done on a branch at your request, and nothing has been pushed.
+1. Settled: the branch was pushed and then merged into `main` by fast-forward, both at your word. Later rounds can go straight to `main` as CLAUDE.md says, or on a branch again if you prefer to read them first.
 2. D1 and D2 (ESLint and coverage) before group C. C works on the part of the app with the thinnest tests, and both tools make that safer. Each is a dependency and needs a DECISIONS entry, so each is your call.
 3. Group C in the order given: C1 (one place for the "not when packaged" switches, with a unit test) first, since it is on the boundary and cheap.
 4. The open questions at the end (R1, `launch.test.ts`, the trial harnesses, fixing the agent SDK's version) are still open.
