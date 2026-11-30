@@ -591,6 +591,62 @@ describe('the voice session: spoken confirmation', () => {
     expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
   });
 
+  it('never listens for a yes to a request it has not known to be read out, however the speaking was lost track of', () => {
+    ask();
+    // A reply read for longer than the cap: the session stops waiting, the chat reads on.
+    session.speaking('page', true);
+    clock.advance(SPEAKING_CAP_MS);
+    session.approvalRequested({ id: 'request-4', spokenAnswer: false, spokenApproval: true });
+    expect(session.state).toBe('confirming');
+    clock.advance(READ_BACK_CAP_MS);
+    expect(last()).toEqual({ state: 'needs-click', approvalId: 'request-4', again: false });
+    expect(log.filter((entry) => entry.startsWith('listen')).at(-1)).toBe('listen:wake');
+    session.heard({ text: 'yes', woke: false });
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+  });
+
+  it('leaves a request read out in full to a click when the chat never reads it', () => {
+    ask();
+    session.approvalRequested({ id: 'request-4', spokenAnswer: false, spokenApproval: true });
+    clock.advance(READ_BACK_CAP_MS);
+    expect(last()).toEqual({ state: 'needs-click', approvalId: 'request-4', again: false });
+    session.heard({ text: 'yes', woke: false });
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+  });
+
+  it('takes no answer while anything is read after the request, and leaves it to a click if that never ends', () => {
+    ask();
+    session.speaking('page', true);
+    session.approvalRequested({ id: 'request-4', spokenAnswer: false, spokenApproval: true });
+    // The reply's reading ends just as the request arrives; the read-out starts after it.
+    session.speaking('page', false);
+    session.speaking('page', true);
+    expect(log.at(-1)).toBe('mute');
+    session.heard({ text: 'yes', woke: false });
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+    clock.advance(SPEAKING_CAP_MS);
+    expect(last()).toEqual({ state: 'needs-click', approvalId: 'request-4', again: false });
+    session.heard({ text: 'yes', woke: false });
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+  });
+
+  it('leaves a request being read out, or waiting for its yes, to a click once approve by voice is switched off', () => {
+    ask();
+    session.approvalRequested({ id: 'request-4', spokenAnswer: false, spokenApproval: true });
+    readOut();
+    expect(log.at(-1)).toBe('listen:speech');
+    session.clickOnly();
+    expect(last()).toEqual({ state: 'needs-click', approvalId: 'request-4', again: false });
+    session.heard({ text: 'yes', woke: false });
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+    // A small confirmation is not this switch's business.
+    session.approvalResolved('request-4');
+    replyRead();
+    confirm();
+    session.clickOnly();
+    expect(session.state).toBe('confirming');
+  });
+
   it('counts the time for an answer only while the microphone is on', () => {
     confirm();
     readOut();

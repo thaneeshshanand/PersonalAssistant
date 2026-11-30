@@ -595,6 +595,29 @@ describe('gateway: a spoken turn (D-109)', () => {
       expect(executed).toEqual([]);
     });
 
+    it('refuses the spoken yes once the switch is off, for a doubted change a saved approval covers too', async () => {
+      const gw = voiceGateway('suspicious');
+      rules.add('note_erase', 'old note', 'Always note_erase "old note"');
+      const pending = gw.execute('note_erase', { text: 'old note' }, spoken());
+      await expect.poll(() => spokenRequests.length).toBe(1);
+      expect(spokenRequests[0]).toMatchObject({ spokenAnswer: false, spokenApproval: true });
+      // Checked again, this change is a small confirmation, which must not stand in for the switch.
+      on = false;
+      expect(broker.resolveSpoken(spokenRequests[0]!.id, 'approve')).toBe(true);
+      expect((await pending).ok).toBe(false);
+      expect(executed).toEqual([]);
+    });
+
+    it('runs a doubted change a saved approval covers on a spoken yes while the switch is on', async () => {
+      const gw = voiceGateway('suspicious');
+      rules.add('note_erase', 'old note', 'Always note_erase "old note"');
+      const pending = gw.execute('note_erase', { text: 'old note' }, spoken());
+      await expect.poll(() => spokenRequests.length).toBe(1);
+      expect(broker.resolveSpoken(spokenRequests[0]!.id, 'approve')).toBe(true);
+      expect((await pending).ok).toBe(true);
+      expect(executed).toEqual(['note_erase:old note']);
+    });
+
     it('marks nothing for a typed turn or an unattended run, so neither can be answered aloud', async () => {
       const gw = voiceGateway();
       const typed = gw.execute('note_erase', { text: 'old note' }, turn());

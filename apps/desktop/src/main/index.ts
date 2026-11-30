@@ -453,6 +453,8 @@ function createVoiceSession(): VoiceSession {
  */
 function tellCoreApproval(on: boolean): void {
   approveByVoice = on;
+  // Switched off while a request is being read out or waits for its yes: it needs a click now.
+  if (!on) voice?.clickOnly();
   void askCore('voice.approval', { on }).catch(() => {});
 }
 

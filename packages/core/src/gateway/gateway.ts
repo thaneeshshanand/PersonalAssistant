@@ -397,7 +397,13 @@ export class ToolGateway {
         const asked = decision.risk;
         decision = this.#decide(tool, assessment, turn);
         if (decision.decision === 'deny') return refuse(decision.risk, decision.reasons.join(' '));
-        if (!(decision.spokenAnswer || decision.spokenApproval) || decision.risk > asked) {
+        // The switch is asked for by itself: a change a saved approval covers
+        // comes back here as a small confirmation, whatever the switch says.
+        if (
+          !this.#voiceApproval(turn) ||
+          !(decision.spokenAnswer || decision.spokenApproval) ||
+          decision.risk > asked
+        ) {
           return refuse(decision.risk, 'This now needs your approval in the app; a spoken yes is not enough.');
         }
       } else if (answer.spoken) {

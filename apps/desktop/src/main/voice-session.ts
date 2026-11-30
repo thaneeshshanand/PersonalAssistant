@@ -216,6 +216,8 @@ export class VoiceSession {
   #again = false;
   /** Confirming: the request is still being read out, so nothing is heard yet. */
   #readingBack = false;
+  /** The request being confirmed is one read out in full, whose yes stands in for reading the card (D-137). */
+  #fullReadOut = false;
   /** Replying: the turn has ended and the session waits for the reading aloud to end. */
   #replyEnded = false;
   #pageSpeaking = false;
@@ -460,7 +462,7 @@ export class VoiceSession {
         // A request still being read out when the cap ends was never heard to
         // its end, and the microphone would open on the app's own voice
         // reading it. It waits for a click instead (D-137).
-        if (this.#active() && this.#state === 'confirming' && this.#readingBack) {
+        if (this.#active() && this.#state === 'confirming') {
           this.#toReplying(this.#approvalId);
           return;
         }
@@ -469,9 +471,13 @@ export class VoiceSession {
     }
     if (now === before) return;
     if (now) {
-      // The answer is waited for only while the microphone is on: reading
-      // that starts over, or goes on, does not use up its time (D-137).
-      if (this.#state === 'confirming' && !this.#readingBack) this.#clear('timer');
+      // Whatever is read while a confirmation waits is listened through,
+      // never over: an answer counts only once it has ended, and the time for
+      // one is not used up meanwhile (D-137).
+      if (this.#state === 'confirming') {
+        this.#readingBack = true;
+        this.#clear('timer');
+      }
       this.#applyMic();
       return;
     }
@@ -509,6 +515,7 @@ export class VoiceSession {
     this.#approvalId = request.id;
     this.#awaitingClick = null;
     this.#again = false;
+    this.#fullReadOut = !request.spokenAnswer && request.spokenApproval === true;
     // The core alone says which requests a spoken yes may answer: a small change
     // (D-109), or one it marked to be read out in full (D-137).
     // Confirmation words exist in English only, so elsewhere a confirmation is a click.
@@ -525,6 +532,14 @@ export class VoiceSession {
     }
     this.#applyMic();
     this.#publish();
+  }
+
+  /**
+   * Approve by voice was switched off (D-137). A request being read out in
+   * full, or waiting for its yes, now needs a click, as the core will hold.
+   */
+  clickOnly(): void {
+    if (this.#active() && this.#state === 'confirming' && this.#fullReadOut) this.#toReplying(this.#approvalId);
   }
 
   /** The request was answered some other way: clicked, expired or cancelled. */
@@ -643,11 +658,16 @@ export class VoiceSession {
   #startReadBack(): void {
     this.#readingBack = true;
     this.#clear('timer');
-    // If the chat never says it read the request out, listen for the answer
-    // anyway. A request read out in full can take longer than this; while it
-    // is still being read its end is what is waited for (D-137).
+    // A request read out in full can take longer than this; while it is
+    // still being read its end is what is waited for (D-137).
     this.#setTimer(() => {
-      if (!this.#speakingNow()) this.#readBackDone();
+      if (this.#speakingNow()) return;
+      // Nothing is known to have been read. A small confirmation is listened
+      // for anyway (D-113). A request whose yes stands in for reading the card
+      // is not: unread, or read while this session had lost track of the
+      // speaking, it waits for a click (D-137).
+      if (this.#fullReadOut) this.#toReplying(this.#approvalId);
+      else this.#readBackDone();
     }, READ_BACK_CAP_MS);
   }
 
@@ -673,12 +693,6 @@ export class VoiceSession {
     }
     if (this.#state === 'confirming' && this.#readingBack) {
       this.#readBackDone();
-      return;
-    }
-    if (this.#state === 'confirming') {
-      // Something was read after the request had been: the time for the answer starts over with the microphone.
-      this.#awaitAnswer();
-      this.#applyMic();
       return;
     }
     if (this.#state === 'needs-click') {
