@@ -79,196 +79,186 @@ export function toRows(entries: ActivityEntry[]): Row[] {
   return rows.sort((a, b) => b.seq - a.seq);
 }
 
-function standaloneRow(entry: ActivityEntry): Row {
-  const base = { key: `seq-${entry.seq}`, seq: entry.seq, at: entry.at, meta: null };
-  switch (entry.kind) {
-    case 'tool.rejected':
-      return {
-        ...base,
-        title: `Tried to use "${text(entry.data['tool'])}"`,
-        badge: { text: 'Rejected', tone: 'high' },
-        detail: text(entry.data['reason']) || null,
-      };
-    case 'task.run':
-      return {
-        ...base,
-        title: `Scheduled task "${text(entry.data['task'])}" ran`,
-        badge: { text: 'Ran', tone: 'low' },
-        detail:
-          text(entry.data['status']) === 'complete'
-            ? entry.data['queued']
-              ? `${String(entry.data['queued'])} waiting for approval`
-              : null
-            : 'Did not finish',
-      };
-    case 'task.saved':
-      return { ...base, title: `Scheduled task "${text(entry.data['task'])}" saved`, badge: { text: 'You', tone: 'low' }, detail: entry.data['enabled'] === false ? 'switched off' : null };
-    case 'task.deleted':
-      return { ...base, title: `Scheduled task "${text(entry.data['task'])}" deleted`, badge: { text: 'You', tone: 'low' }, detail: null };
-    case 'inbox.denied':
-      return { ...base, title: 'Declined a queued action', badge: { text: 'You', tone: 'low' }, detail: `from "${text(entry.data['task'])}"` };
-    case 'user.memory':
-      return { ...base, title: `Memory: ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'low' }, detail: null };
-    case 'user.reminder':
-      return { ...base, title: `Reminder "${text(entry.data['message'])}" ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'low' }, detail: null };
-    case 'user.note':
+type Data = ActivityEntry['data'];
+/** What is said about one entry. The tag is "You" unless given: most entries record something the user did. */
+interface Said {
+  title: string;
+  detail?: string | null;
+  badge?: Row['badge'];
+}
+
+const YOU: Row['badge'] = { text: 'You', tone: 'low' };
+
+/**
+ * What each kind of entry says. A new kind of log entry gets a line here; one
+ * that has none is shown by its kind alone.
+ */
+const SAYS = new Map<string, (data: Data) => Said>([
+  [
+    'tool.rejected',
+    (data) => ({
+      title: `Tried to use "${text(data['tool'])}"`,
+      badge: { text: 'Rejected', tone: 'high' },
+      detail: text(data['reason']) || null,
+    }),
+  ],
+  [
+    'task.run',
+    (data) => ({
+      title: `Scheduled task "${text(data['task'])}" ran`,
+      badge: { text: 'Ran', tone: 'low' },
+      detail:
+        text(data['status']) === 'complete'
+          ? data['queued']
+            ? `${String(data['queued'])} waiting for approval`
+            : null
+          : 'Did not finish',
+    }),
+  ],
+  [
+    'task.saved',
+    (data) => ({
+      title: `Scheduled task "${text(data['task'])}" saved`,
+      detail: data['enabled'] === false ? 'switched off' : null,
+    }),
+  ],
+  ['task.deleted', (data) => ({ title: `Scheduled task "${text(data['task'])}" deleted` })],
+  ['inbox.denied', (data) => ({ title: 'Declined a queued action', detail: `from "${text(data['task'])}"` })],
+  ['user.memory', (data) => ({ title: `Memory: ${text(data['action'])}` })],
+  ['user.reminder', (data) => ({ title: `Reminder "${text(data['message'])}" ${text(data['action'])}` })],
+  [
+    'user.note',
+    (data) =>
       // Dictation is logged for each stretch of speech: that it happened, never what was said.
-      if (entry.data['action'] === 'dictated') {
-        return { ...base, title: `Dictated into note "${text(entry.data['title'])}"`, badge: { text: 'You', tone: 'low' }, detail: null };
-      }
-      return { ...base, title: `Note "${text(entry.data['title'])}" ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'low' }, detail: null };
-    case 'user.birthday':
-      return { ...base, title: `Birthday for "${text(entry.data['name'])}" ${text(entry.data['action'])}`, badge: { text: 'You', tone: 'low' }, detail: null };
-    case 'background.changed':
-      return { ...base, title: `Birthday notices switched ${entry.data['birthdayNotices'] === false ? 'off' : 'on'}`, badge: { text: 'You', tone: 'low' }, detail: null };
-    case 'route.escalated':
-      return {
-        ...base,
-        title: `Moved a request up from ${text(entry.data['from'])} to ${text(entry.data['to'])}`,
-        badge: { text: 'Allowed', tone: 'low' },
-        detail: text(entry.data['reason']) || null,
-      };
-    case 'route.handover':
-      return {
-        ...base,
-        title: `Passed a request from ${text(entry.data['from'])} to ${text(entry.data['to'])}`,
-        badge: { text: 'Allowed', tone: 'low' },
-        detail: text(entry.data['reason']) || null,
-      };
-    case 'route.failover':
-      return {
-        ...base,
-        title: `${text(entry.data['from'])} could not answer; ${text(entry.data['to'])} took over`,
-        badge: { text: 'Allowed', tone: 'medium' },
-        detail: text(entry.data['reason']) || null,
-      };
-    case 'routing.changed':
-      return {
-        ...base,
-        title: `Model for "${text(entry.data['tier'])}" requests changed`,
-        badge: { text: 'You', tone: 'low' },
-        detail: [text(entry.data['provider']), text(entry.data['model']), text(entry.data['effort'])].filter(Boolean).join(' · '),
-      };
-    case 'routing.reset':
-      return {
-        ...base,
-        title: 'Model routing reset to defaults',
-        badge: { text: 'You', tone: 'low' },
-        detail: text(entry.data['provider']) || null,
-      };
-    case 'provider.key':
-      return {
-        ...base,
-        title: `${text(entry.data['provider'])} key ${text(entry.data['action']) === 'removed' ? 'removed' : 'saved'}`,
-        badge: { text: 'You', tone: 'low' },
-        detail: null,
-      };
-    case 'provider.changed': {
+      data['action'] === 'dictated'
+        ? { title: `Dictated into note "${text(data['title'])}"` }
+        : { title: `Note "${text(data['title'])}" ${text(data['action'])}` },
+  ],
+  ['user.birthday', (data) => ({ title: `Birthday for "${text(data['name'])}" ${text(data['action'])}` })],
+  ['user.todo', (data) => ({ title: `Todo "${text(data['title'])}" ${text(data['action'])}` })],
+  [
+    'background.changed',
+    (data) => ({ title: `Birthday notices switched ${data['birthdayNotices'] === false ? 'off' : 'on'}` }),
+  ],
+  [
+    'route.escalated',
+    (data) => ({
+      title: `Moved a request up from ${text(data['from'])} to ${text(data['to'])}`,
+      badge: { text: 'Allowed', tone: 'low' },
+      detail: text(data['reason']) || null,
+    }),
+  ],
+  [
+    'route.handover',
+    (data) => ({
+      title: `Passed a request from ${text(data['from'])} to ${text(data['to'])}`,
+      badge: { text: 'Allowed', tone: 'low' },
+      detail: text(data['reason']) || null,
+    }),
+  ],
+  [
+    'route.failover',
+    (data) => ({
+      title: `${text(data['from'])} could not answer; ${text(data['to'])} took over`,
+      badge: { text: 'Allowed', tone: 'medium' },
+      detail: text(data['reason']) || null,
+    }),
+  ],
+  [
+    'routing.changed',
+    (data) => ({
+      title: `Model for "${text(data['tier'])}" requests changed`,
+      detail: [text(data['provider']), text(data['model']), text(data['effort'])].filter(Boolean).join(' · '),
+    }),
+  ],
+  ['routing.reset', (data) => ({ title: 'Model routing reset to defaults', detail: text(data['provider']) || null })],
+  [
+    'provider.key',
+    (data) => ({ title: `${text(data['provider'])} key ${text(data['action']) === 'removed' ? 'removed' : 'saved'}` }),
+  ],
+  [
+    'provider.changed',
+    (data) => {
       const changes = [
-        entry.data['enabled'] === undefined ? '' : entry.data['enabled'] ? 'switched on' : 'switched off',
-        entry.data['privateContent'] === undefined
+        data['enabled'] === undefined ? '' : data['enabled'] ? 'switched on' : 'switched off',
+        data['privateContent'] === undefined
           ? ''
-          : entry.data['privateContent']
+          : data['privateContent']
             ? 'may now see calendar and file content'
             : 'may no longer see calendar and file content',
       ].filter(Boolean);
-      return {
-        ...base,
-        title: `Model provider ${text(entry.data['provider'])} changed`,
-        badge: { text: 'You', tone: 'low' },
-        detail: changes.join(' · ') || null,
-      };
-    }
-    case 'provider.order':
-      return {
-        ...base,
-        title: 'Order of model providers changed',
-        badge: { text: 'You', tone: 'low' },
-        detail: list(entry.data['order']).join(', '),
-      };
-    case 'provider.check':
-      return {
-        ...base,
-        title: `Independent check: ${entry.data['elsewhere'] ? 'a different provider when possible' : 'the same provider'}`,
-        badge: { text: 'You', tone: 'low' },
-        detail: null,
-      };
-    case 'folder.workspace':
-      return { ...base, title: 'Workspace folder chosen', badge: { text: 'You', tone: 'low' }, detail: text(entry.data['path']) };
-    case 'folder.granted':
-      return {
-        ...base,
-        title: 'Folder shared',
-        badge: { text: 'You', tone: 'low' },
-        detail: `${text(entry.data['path'])} · ${text(entry.data['mode']) === 'read' ? 'read only' : 'read and change'}`,
-      };
-    case 'folder.revoked':
-      return { ...base, title: 'Folder sharing revoked', badge: { text: 'You', tone: 'low' }, detail: text(entry.data['path']) };
-    case 'rule.created':
-      return { ...base, title: 'Saved an approval', badge: { text: 'You', tone: 'low' }, detail: text(entry.data['label']) };
-    case 'rule.revoked':
-      return { ...base, title: 'Revoked a saved approval', badge: { text: 'You', tone: 'low' }, detail: text(entry.data['label']) };
-    case 'permission.changed':
-      return {
-        ...base,
-        title: `Permission "${text(entry.data['label']) || text(entry.data['capability'])}" changed`,
-        badge: { text: 'You', tone: 'low' },
-        detail: `${text(entry.data['from'])} → ${text(entry.data['to'])}`,
-      };
-    case 'audit.truncated':
-      return {
-        ...base,
-        title: 'Entries were missing from the end of this log',
-        badge: { text: 'Blocked', tone: 'high' },
-        detail: `It had reached entry ${String(entry.data['knownSeq'])} but ended at ${String(entry.data['foundSeq'])}`,
-      };
-    case 'google.connected':
-      return {
-        ...base,
-        title: 'Google Calendar connected',
-        badge: { text: 'You', tone: 'low' },
-        detail: `${text(entry.data['account'])}${text(entry.data['access']) === 'read' ? ' · reading only' : ' · reading and changing'}`,
-      };
-    case 'google.disconnected':
-      return {
-        ...base,
-        title: 'Google Calendar disconnected',
-        badge: { text: 'You', tone: 'low' },
-        detail: entry.data['withdrawn'] === false ? 'Google could not be told' : 'access withdrawn at Google',
-      };
-    case 'birthdays.imported':
-      return {
-        ...base,
-        title: 'Birthdays imported from Google Calendar',
-        badge: { text: 'You', tone: 'low' },
-        detail: `${String(entry.data['added'])} added`,
-      };
-    case 'claude.auth':
-      return {
-        ...base,
-        title: text(entry.data['mode']) === 'token' ? 'Claude token saved' : 'Claude token removed',
-        badge: { text: 'You', tone: 'low' },
-        detail: null,
-      };
-    case 'voice.approval':
-      return {
-        ...base,
-        title: entry.data['on'] === true ? 'Approve by voice switched on' : 'Approve by voice switched off',
-        badge: { text: 'You', tone: 'low' },
-        detail: null,
-      };
-    case 'agent.paused':
-      return { ...base, title: 'Assistant paused', badge: { text: 'You', tone: 'low' }, detail: null };
-    case 'agent.resumed':
-      return { ...base, title: 'Assistant resumed', badge: { text: 'You', tone: 'low' }, detail: null };
-    case 'user.todo':
-      return {
-        ...base,
-        title: `Todo "${text(entry.data['title'])}" ${text(entry.data['action'])}`,
-        badge: { text: 'You', tone: 'low' },
-        detail: null,
-      };
-    default:
-      return { ...base, title: entry.kind, badge: { text: 'You', tone: 'low' }, detail: null };
-  }
+      return { title: `Model provider ${text(data['provider'])} changed`, detail: changes.join(' · ') || null };
+    },
+  ],
+  ['provider.order', (data) => ({ title: 'Order of model providers changed', detail: list(data['order']).join(', ') })],
+  [
+    'provider.check',
+    (data) => ({
+      title: `Independent check: ${data['elsewhere'] ? 'a different provider when possible' : 'the same provider'}`,
+    }),
+  ],
+  ['folder.workspace', (data) => ({ title: 'Workspace folder chosen', detail: text(data['path']) })],
+  [
+    'folder.granted',
+    (data) => ({
+      title: 'Folder shared',
+      detail: `${text(data['path'])} · ${text(data['mode']) === 'read' ? 'read only' : 'read and change'}`,
+    }),
+  ],
+  ['folder.revoked', (data) => ({ title: 'Folder sharing revoked', detail: text(data['path']) })],
+  ['rule.created', (data) => ({ title: 'Saved an approval', detail: text(data['label']) })],
+  ['rule.revoked', (data) => ({ title: 'Revoked a saved approval', detail: text(data['label']) })],
+  [
+    'permission.changed',
+    (data) => ({
+      title: `Permission "${text(data['label']) || text(data['capability'])}" changed`,
+      detail: `${text(data['from'])} → ${text(data['to'])}`,
+    }),
+  ],
+  [
+    'audit.truncated',
+    (data) => ({
+      title: 'Entries were missing from the end of this log',
+      badge: { text: 'Blocked', tone: 'high' },
+      detail: `It had reached entry ${String(data['knownSeq'])} but ended at ${String(data['foundSeq'])}`,
+    }),
+  ],
+  [
+    'google.connected',
+    (data) => ({
+      title: 'Google Calendar connected',
+      detail: `${text(data['account'])}${text(data['access']) === 'read' ? ' · reading only' : ' · reading and changing'}`,
+    }),
+  ],
+  [
+    'google.disconnected',
+    (data) => ({
+      title: 'Google Calendar disconnected',
+      detail: data['withdrawn'] === false ? 'Google could not be told' : 'access withdrawn at Google',
+    }),
+  ],
+  [
+    'birthdays.imported',
+    (data) => ({ title: 'Birthdays imported from Google Calendar', detail: `${String(data['added'])} added` }),
+  ],
+  ['claude.auth', (data) => ({ title: text(data['mode']) === 'token' ? 'Claude token saved' : 'Claude token removed' })],
+  [
+    'voice.approval',
+    (data) => ({ title: data['on'] === true ? 'Approve by voice switched on' : 'Approve by voice switched off' }),
+  ],
+  ['agent.paused', () => ({ title: 'Assistant paused' })],
+  ['agent.resumed', () => ({ title: 'Assistant resumed' })],
+]);
+
+function standaloneRow(entry: ActivityEntry): Row {
+  const said: Said = SAYS.get(entry.kind)?.(entry.data) ?? { title: entry.kind };
+  return {
+    key: `seq-${entry.seq}`,
+    seq: entry.seq,
+    at: entry.at,
+    meta: null,
+    title: said.title,
+    badge: said.badge ?? YOU,
+    detail: said.detail ?? null,
+  };
 }
