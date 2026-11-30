@@ -2,7 +2,7 @@
 
 Branch `refactor/maintainability-review`, cut from `main` at `bff0f48`. Reviewed 30 November 2026.
 
-Status: **Phase 1 and Phase 2 are done. Nothing in the code has been changed. Phase 3 waits for approval of the plan at the end.**
+Status: **Groups A and B of the plan are done (approved as "A and B first"): 19 commits of code and two of documents on this branch, none pushed. Groups C and D are not started and wait for your word. What was done is in [Round one](#round-one-what-was-done-groups-a-and-b); the findings and plan below are kept as they were written before any change.**
 
 ## In short
 
@@ -16,6 +16,71 @@ What it does have is **size and repetition in a few places**:
 - No linter, formatter or coverage tool is set up, and most of the desktop app (the screens, `main/index.ts`) is covered by the app tests only.
 
 None of the findings is a bug I can demonstrate. Two are worth doing early because they are cheap and sit on the security boundary (D3, C1).
+
+## Round one: what was done (groups A and B)
+
+### Checks, before and after
+
+| Check | Before (`bff0f48`) | After (`cbf03bb`) |
+|---|---|---|
+| `npm run typecheck` | clean | clean |
+| `npm test` | 41 files, 805 tests pass | 41 files, 805 tests pass |
+| `npm run test:e2e` | 1 file, 128 tests pass | 1 file, 128 tests pass |
+| `npm audit --omit=dev` | 0 | 0 (no dependency was added or changed) |
+| Test files changed | | none |
+
+All three checks were run after every commit. One run failed on the way: during A3, two "voice > listening" app tests failed because the app's window lost the front while they ran, which CLAUDE.md warns of. The same commit passed 128 of 128 when run again with the Mac left alone; nothing was changed between the two runs.
+
+No public API, request shape, event, file format, log entry or sentence on screen was changed. No test was changed, skipped or removed.
+
+### The big functions
+
+| Function | Before | After |
+|---|---|---|
+| `createCore` (`core/src/core.ts`) | 784 lines, 79 handlers inside | 324 lines; the 77 public handlers are in ten files under `core/src/api/`, the largest 179 lines, and the two requests only the main process makes stay in `createCore` |
+| `core.ts` | 987 lines | 518 |
+| `ToolGateway.execute` | 316 lines | 239, with `reject`, `#subject`, `#afterDoubt`, `stopOrCancel` and `#recheck` beside it |
+| `ChatService.#run` | 285 lines | 87, with `#attempt` (193) and `#finish` (40) |
+| `TaskService.#execute` | 140 lines | 60, with `#attempt` (69) and `#record` (37) |
+| `protocol/src/api.ts` | 928 lines | an 11-line list of five files, the largest 513 |
+
+### Step by step
+
+| # | Commit | What was done | Where it differs from the plan |
+|---|---|---|---|
+| A1 | `f5f23c0` | `SAVED_APPROVAL_REASON` is exported from `policy.ts` and used by the gateway. | The constant, not a `coveredByRule` flag: a new field on the decision would have broken tests that compare whole decisions, and tests are not to be changed. |
+| A2 | `118ad19` | One `MS_PER_DAY` (`core/src/time.ts`), one `#newConversation`, one `engineTools`. | |
+| A3 | `16db5c7` | `ToolError` is in `core/src/errors.ts`; the stores no longer import from the gateway. | The second half, moving the desktop app's shared code to `apps/desktop/src/shared/`, was left: it changes test imports, two tsconfig files, the Vite configs and the documents, which is more than a small safe step. Deferred to group C. |
+| A4 | `e81035e` | Eleven named limits in the protocol, used by the shapes, the memory store and tool, and the screens. | `maxLength` of 2500, 2 and 4 in the screens were left as they are: they are widths of boxes on screen, not limits the protocol sets. |
+| A5 | `c6ccebc` | `refusing(...)` builds `direct`, `directAsync`, `providing` and `sharing` (`core/src/api/refusing.ts`). | `chat.ts` and `tasks.ts` still throw `RpcError` themselves: their codes (`paused`, `not_found`, `busy`) are part of the API, and a domain error for each would add three classes to remove no real problem. |
+| A6 | `c315081` | The one unused local the compiler finds is gone. | The three `eslint-disable` comments stay: they are right if ESLint is adopted (D1) and harmless if not. The needless `export`s stay until a linter can keep them from coming back. |
+| B1 | `3e6194b` to `ce663ec` (6) | The handlers moved out of `createCore`, one area per commit, typed with `Area<'name'>` so a file cannot leave a request out; `userLog`; `TodayEvents`; named defaults. | |
+| B2 | `155b544` | `api.ts` split into `api/core.ts`, `speech.ts`, `events.ts`, `host.ts`, `voice.ts` and `shapes.ts`. | Five files and a small shared one, not four. Checked line for line against the old file. |
+| B3 | `8ef4fe8` to `3171058` (4) | `execute`: one `reject` for the six early refusals, `#subject`, `#afterDoubt`, `stopOrCancel`, `#recheck`. | Stopped at 239 lines. What is left reads top to bottom as the steps of one check; see "Left as it is" below. |
+| B4 | `0651dbd`, `cbf03bb` | Chat and tasks: the loop, one attempt, and the storing each a method; `Reply` and `Run` hold what is gathered across attempts. | The two loops were not merged, as planned. |
+
+### Security review of the boundary commits
+
+CLAUDE.md asks for a security review of any commit near the boundary before it is pushed. A1, B1's permissions file, B3 and B4 are such commits. After the last code commit (`cbf03bb`) the whole branch was reviewed two ways:
+
+- **By me, against the old code.** The gateway and policy diff was read branch by branch: the order of the checks in `execute`, the condition under which the second check runs, the three branches of the re-check after an approval (including that the rewritten "is the spoken yes enough" condition is the exact opposite of the old "is it not enough" one), the scheduled task's own limit still being applied in `#decide`, and the fields and their order in each log entry.
+- **By an independent reviewer** (`/security-review`, run as a separate read-only pass over `main..HEAD` that had not seen the work). Result: **no vulnerabilities found, and no difference in behaviour in any security-relevant path.** It compared the old and new `execute`, `#recheck`, `#afterDoubt`, `#subject` and `stopOrCancel`; read each of the 77 moved handlers against its old body (same wrapper, same log entries, same events); confirmed the two voice requests are still in their own dispatcher and in no handler file; confirmed `refusing` turns the same error classes into refusals and lets nothing else across; compared every shape in the split protocol files with the old `api.ts`; and compared the chat and task loops field by field. It noted three harmless visible changes: the new named limits are exported from the protocol, `Id` and `NoParams` are exported from `api/shapes.ts` but not from the package, and `MAX_MEMORY_LENGTH` is replaced by `MEMORY_ITEM_LIMIT` (both 500).
+
+What that review did not do: it read and compared text, and ran nothing. The running proof is the test suite above. The main process, the preload and the bridge were not reviewed because this round did not change them.
+
+### Left as it is, and why
+
+- **The chat's `#attempt` is still 193 lines.** The two hand-over decisions (`tryEscalate`, `tryHandover`) and the tool runner all close over the same attempt: who is answering, what is pending, the signal that stops it. Lifting them out would mean passing that state to each, which is more to read, not less.
+- **`execute` is still 239 lines.** Two more steps could be named (leaving a change in the inbox for an unattended run, and the wording for an approval that was declined, expired or cancelled). Each is used once and sits where it is read; I stopped rather than cut for the line count.
+- **Shared desktop code** (A3, second half), **needless exports and stale comments** (A6): see the table.
+- **Group C** (the desktop main process and the screens) and **group D** (tooling) were not approved in this round and are untouched. Findings S4 to S6, S8, S9, R1 to R3, C1, T1 to T5 and X1 to X4 stand as written below.
+
+### Suggested next steps
+
+1. Decide whether this branch is pushed and how it reaches `main`. CLAUDE.md says work goes straight to `main`; this round was done on a branch at your request, and nothing has been pushed.
+2. D1 and D2 (ESLint and coverage) before group C. C works on the part of the app with the thinnest tests, and both tools make that safer. Each is a dependency and needs a DECISIONS entry, so each is your call.
+3. Group C in the order given: C1 (one place for the "not when packaged" switches, with a unit test) first, since it is on the boundary and cheap.
+4. The open questions at the end (R1, `launch.test.ts`, the trial harnesses, fixing the agent SDK's version) are still open.
 
 ## Phase 1: baseline
 

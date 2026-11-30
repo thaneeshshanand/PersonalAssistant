@@ -79,3 +79,12 @@ Chain with `&&`, never `;`, so a failure stops the commit. Leave the Mac alone w
 - Plain language in documents, comments and on screen. Comments say why, not what.
 - Tests are named as sentences that state what holds: "refuses a link to a file outside".
 - On screen: the typeface has one weight and no arrow or tick characters, so no bold and no such characters in text. Drawings are in `components/Sketch.tsx`.
+
+Settled in the maintainability review ([REVIEW.md](REVIEW.md)):
+
+- A request's handler lives in `packages/core/src/api/`, in the file for its area, typed `Area<'name'>` so the file cannot leave one of its requests out. `createCore` builds the services and joins those files; it holds no handler of its own except the two requests only the main process makes.
+- A handler that can refuse is wrapped with one of the wrappers in `api/refusing.ts`. A "the user did this" log entry goes through `userLog` in `api/handlers.ts`.
+- A request's shape goes in the file under `packages/protocol/src/api/` for who may ask (`core.ts`, `host.ts`, `voice.ts`); `api.ts` only gathers them.
+- A length the protocol limits a field to has a name there, and the stores and screens use the name. The same goes for any number or sentence two places must agree on: it is one exported constant, never typed twice and never matched by its wording.
+- Errors the stores and services raise are in `packages/core/src/errors.ts`. Nothing under `stores/`, `files/` or `integrations/` imports from `gateway/`.
+- A long function is cut by naming a step that already exists in it, one step per commit, with its order, words and log entries left as they were. A refactoring commit says "No change in behaviour" and changes no test.
