@@ -4,6 +4,7 @@ import { core } from '../lib/core';
 import { errorMessage } from '../lib/format';
 import { useList } from '../lib/useList';
 import { useAction } from '../lib/useAction';
+import { ErrorNote } from '../components/ErrorNote';
 
 const CATEGORY_LABELS: Record<MemoryCategory, string> = {
   preference: 'Preference',
@@ -69,11 +70,7 @@ export function MemoryPage() {
         every conversation. Correct or erase anything here; to stop it remembering at all, switch Memory off under
         Permissions.
       </p>
-      {(error ?? memory.error) && (
-        <p className="mt-3 text-bad" role="alert">
-          {error ?? memory.error}
-        </p>
-      )}
+      <ErrorNote error={error ?? memory.error} className="mt-3" />
 
       <AddForm onError={(cause) => setError(errorMessage(cause))} />
 

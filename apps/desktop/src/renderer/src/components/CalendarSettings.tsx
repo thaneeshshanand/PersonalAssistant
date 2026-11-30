@@ -3,6 +3,7 @@ import type { CalendarAccess, GoogleStatus } from '@assistant/protocol';
 import { core } from '../lib/core';
 import { errorMessage } from '../lib/format';
 import { useGoogle } from '../lib/useGoogle';
+import { ErrorNote } from './ErrorNote';
 
 const button = 'btn btn-sm';
 
@@ -35,11 +36,7 @@ export function CalendarSettings() {
       <h2 id="calendar-heading" className="section-title">
         Google Calendar
       </h2>
-      {(error ?? google.error) && (
-        <p className="mt-2 text-bad" role="alert">
-          {error ?? google.error}
-        </p>
-      )}
+      <ErrorNote error={error ?? google.error} className="mt-2" />
       {status?.problem && (
         <p className="mt-2 text-warn" role="status" data-testid="google-problem">
           {status.problem}

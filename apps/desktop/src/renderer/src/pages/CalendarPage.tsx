@@ -4,6 +4,7 @@ import { formatClock, formatDay } from '../lib/format';
 import { useGoogle } from '../lib/useGoogle';
 import { useList } from '../lib/useList';
 import type { SectionId } from '../sections';
+import { ErrorNote } from '../components/ErrorNote';
 
 const button = 'btn btn-sm';
 
@@ -19,11 +20,7 @@ export function CalendarPage({ onOpen }: { onOpen: (section: SectionId) => void 
   return (
     <div className="page">
       <h1 className="page-title">Calendar</h1>
-      {google.error && (
-        <p className="mt-3 text-bad" role="alert">
-          {google.error}
-        </p>
-      )}
+      <ErrorNote error={google.error} className="mt-3" />
       {status?.problem && (
         <p className="mt-3 text-warn" role="status">
           {status.problem}
@@ -62,11 +59,7 @@ function Agenda() {
           Refresh
         </button>
       </div>
-      {agenda.error && (
-        <p className="mt-2 text-bad" role="alert">
-          {agenda.error}
-        </p>
-      )}
+      <ErrorNote error={agenda.error} className="mt-2" />
       {agenda.loading ? (
         <p className="mt-2 text-muted">Loading…</p>
       ) : days.length === 0 ? (

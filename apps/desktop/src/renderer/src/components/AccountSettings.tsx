@@ -14,6 +14,7 @@ import {
 import { core, host } from '../lib/core';
 import { errorMessage } from '../lib/format';
 import { speaker, takeHostSettings, useSpeakingProblem, useVoices } from '../lib/speech';
+import { ErrorNote } from './ErrorNote';
 
 /**
  * How the assistant signs in to Claude. A token can be saved or removed here
@@ -88,11 +89,7 @@ export function ClaudeAccountSettings() {
             </button>
           )}
         </form>
-        {error && (
-          <p className="mt-2 text-bad" role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorNote error={error} className="mt-2" />
       </div>
     </section>
   );

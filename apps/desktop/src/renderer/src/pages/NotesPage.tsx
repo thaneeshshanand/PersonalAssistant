@@ -7,6 +7,7 @@ import { noteEditor } from '../lib/noteEditor';
 import { useSpeechSettings } from '../lib/speech';
 import { useList } from '../lib/useList';
 import { PageFrame } from './PageFrame';
+import { ErrorNote } from '../components/ErrorNote';
 
 /** The parts of a note that were changed. */
 interface NoteChange {
@@ -43,11 +44,7 @@ export function NotesPage({ open }: { open: string | null }) {
 
   return (
     <PageFrame title="Notes" loading={list.loading} error={list.error} empty={null}>
-      {error && (
-        <p className="mb-3 text-bad" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorNote error={error} className="mb-3" />
       <AddForm
         onAdd={async (title) => {
           const note = await act(core.call('notes.add', { title }));

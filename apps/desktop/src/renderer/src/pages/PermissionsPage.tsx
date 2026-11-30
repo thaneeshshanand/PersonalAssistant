@@ -13,6 +13,7 @@ import { errorMessage } from '../lib/format';
 import { useGoogle } from '../lib/useGoogle';
 import { useList } from '../lib/useList';
 import { useProviders } from '../lib/useProviders';
+import { ErrorNote } from '../components/ErrorNote';
 
 const STATES: Array<{ value: CapabilityState; label: string; hint: string }> = [
   { value: 'off', label: 'Off', hint: 'Never allowed. The assistant is not even told this exists.' },
@@ -65,11 +66,7 @@ export function PermissionsPage({ paused }: { paused: boolean }) {
           The assistant is paused. Nothing below takes effect until you resume it.
         </p>
       )}
-      {(error ?? capabilities.error) && (
-        <p className="mt-3 text-bad" role="alert">
-          {error ?? capabilities.error}
-        </p>
-      )}
+      <ErrorNote error={error ?? capabilities.error} className="mt-3" />
 
       {[...groups].map(([group, items]) => (
         <section key={group} className="mt-7" aria-label={group}>
@@ -124,11 +121,7 @@ function ModelProvidersSection(props: { onError: (cause: unknown) => void; clear
   return (
     <section className="mt-7" aria-label="Model providers">
       <h2 className="section-title">Model providers</h2>
-      {error && (
-        <p className="mt-2 text-bad" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorNote error={error} className="mt-2" />
       <ul className="sheet mt-2" data-testid="provider-list">
         {providers.map((provider, index) => {
           const usable = provider.kind !== 'api-key' || provider.hasKey;

@@ -5,6 +5,7 @@ import { formatDue, fromLocalInput, toDateInput, toLocalInput } from '../lib/for
 import { useList } from '../lib/useList';
 import { useAction } from '../lib/useAction';
 import { PageFrame } from './PageFrame';
+import { ErrorNote } from '../components/ErrorNote';
 
 const PRIORITY_LABELS: Record<Priority, string> = { low: 'Low priority', normal: 'Normal priority', high: 'High priority' };
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -30,11 +31,7 @@ export function TodosPage({ onOpenNote }: { onOpenNote: (id: string) => void }) 
 
   return (
     <PageFrame title="Todos" loading={list.loading} error={list.error} empty={null}>
-      {error && (
-        <p className="mb-3 text-bad" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorNote error={error} className="mb-3" />
       <AddForm onAdd={(todo) => act(core.call('todos.add', todo))} />
       {list.items.length === 0 && <p className="mt-6 text-muted">Nothing here yet. Add something above, or ask the assistant.</p>}
       <TodoGroup heading={`Open (${open.length})`} todos={open} {...rows} />

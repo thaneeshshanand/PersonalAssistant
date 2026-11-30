@@ -13,6 +13,7 @@ import { speaker, useSpeaking, useSpeechSettings } from '../lib/speech';
 import { useListening } from '../lib/useListening';
 import { useProviders } from '../lib/useProviders';
 import { useVoiceSession, voiceStatus } from '../lib/useVoiceSession';
+import { ErrorNote } from '../components/ErrorNote';
 
 /** A reply that is still being produced. */
 interface LiveTurn {
@@ -424,11 +425,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
         <div ref={bottom} />
       </div>
 
-      {error && (
-        <p className="shrink-0 px-11 pb-2 text-bad" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorNote error={error} className="shrink-0 px-11 pb-2" />
 
       {voice.active && (
         <p className="meta shrink-0 px-11 pb-1.5" role="status" data-testid="voice-status" data-state={voice.state.state}>

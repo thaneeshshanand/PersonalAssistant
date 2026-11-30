@@ -8,6 +8,7 @@ import { useList } from '../lib/useList';
 import { useAction } from '../lib/useAction';
 import type { SectionId } from '../sections';
 import { EventRow } from './CalendarPage';
+import { ErrorNote } from '../components/ErrorNote';
 
 /** What needs your attention today: due todos, reminders, birthdays and the briefing. */
 export function TodayPage({ onOpen }: { onOpen: (section: SectionId) => void }) {
@@ -24,11 +25,7 @@ export function TodayPage({ onOpen }: { onOpen: (section: SectionId) => void }) 
         <h1 className="page-title">Today</h1>
         {summary && <p className="ml-1 text-lg text-soft">{formatDay(summary.date)}</p>}
       </div>
-      {(error ?? today.error) && (
-        <p className="mt-3 text-bad" role="alert">
-          {error ?? today.error}
-        </p>
-      )}
+      <ErrorNote error={error ?? today.error} className="mt-3" />
       {!summary && !today.error && <p className="mt-6 text-muted">Loading…</p>}
 
       {summary && (

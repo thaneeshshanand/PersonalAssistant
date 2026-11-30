@@ -5,6 +5,7 @@ import { formatWhen, fromLocalInput, REPEATS, repeatText, toLocalInput } from '.
 import { useList } from '../lib/useList';
 import { useAction } from '../lib/useAction';
 import { PageFrame } from './PageFrame';
+import { ErrorNote } from '../components/ErrorNote';
 
 /** How many finished reminders are worth showing. */
 const EARLIER_SHOWN = 30;
@@ -39,11 +40,7 @@ export function RemindersPage() {
 
   return (
     <PageFrame title="Reminders" loading={list.loading} error={list.error} empty={null}>
-      {error && (
-        <p className="mb-3 text-bad" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorNote error={error} className="mb-3" />
       <ReminderForm
         label="New reminder"
         submit="Add"

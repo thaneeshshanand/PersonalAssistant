@@ -3,6 +3,7 @@ import type { ProviderInfo } from '@assistant/protocol';
 import { core } from '../lib/core';
 import { errorMessage } from '../lib/format';
 import { useProviders } from '../lib/useProviders';
+import { ErrorNote } from './ErrorNote';
 
 const WHERE: Record<string, string> = {
   anthropic: 'Create one in the Anthropic Console, under API keys.',
@@ -30,11 +31,7 @@ export function ProviderSettings() {
         from your calendar or files until you allow it under Permissions, where you also set the order they are
         tried in.
       </p>
-      {error && (
-        <p className="mt-2 text-bad" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorNote error={error} className="mt-2" />
       <ul className="sheet mt-2" data-testid="provider-keys">
         {keyed.map((provider) => (
           <ProviderKeyRow key={provider.id} provider={provider} />
@@ -109,11 +106,7 @@ function ProviderKeyRow({ provider }: { provider: ProviderInfo }) {
         )}
       </form>
       {!provider.hasKey && <p className="meta mt-1.5">{WHERE[provider.id]}</p>}
-      {error && (
-        <p className="mt-2 text-bad" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorNote error={error} className="mt-2" />
     </li>
   );
 }

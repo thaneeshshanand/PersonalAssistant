@@ -4,6 +4,7 @@ import { core } from '../lib/core';
 import { engineLabel, errorMessage } from '../lib/format';
 import { useList } from '../lib/useList';
 import { useProviders } from '../lib/useProviders';
+import { ErrorNote } from './ErrorNote';
 
 export const TIERS: Array<{ id: Tier; label: string; example: string; effort: Effort }> = [
   { id: 'quick', label: 'Quick', example: 'Add a todo, check what is due', effort: 'low' },
@@ -112,11 +113,7 @@ export function RoutingSettings() {
           are graded by the Quick model. You can also pick a level yourself in the chat box.
           {selected && usable.length <= 1 && ` These are the models for ${selected.label}.`}
         </p>
-        {error && (
-          <p className="mt-2 text-bad" role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorNote error={error} className="mt-2" />
         {current && (
           <ul className="sheet mt-2" data-testid="routing-table" data-provider={current.provider}>
             {TIERS.map((tier) => (

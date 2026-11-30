@@ -17,6 +17,7 @@ import { TIERS } from '../components/RoutingSettings';
 import { core } from '../lib/core';
 import { errorMessage, formatWhen, riskLabel, riskLevel, scheduleText } from '../lib/format';
 import { useList } from '../lib/useList';
+import { ErrorNote } from '../components/ErrorNote';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -52,11 +53,7 @@ export function AutomationsPage({ paused }: { paused: boolean }) {
           The assistant is paused. Scheduled tasks do not run until you resume it. Reminders still notify you.
         </p>
       )}
-      {error && (
-        <p className="mt-3 text-bad" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorNote error={error} className="mt-3" />
 
       <section className="mt-7" aria-label="Waiting for your approval">
         <h2 className="section-title">Waiting for your approval ({inbox.items.length})</h2>

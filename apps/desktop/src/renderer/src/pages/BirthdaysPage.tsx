@@ -6,6 +6,7 @@ import { useGoogle } from '../lib/useGoogle';
 import { useList } from '../lib/useList';
 import { useAction } from '../lib/useAction';
 import { PageFrame } from './PageFrame';
+import { ErrorNote } from '../components/ErrorNote';
 
 const MONTHS = [
   'January',
@@ -68,11 +69,7 @@ export function BirthdaysPage() {
         ) : undefined
       }
     >
-      {error && (
-        <p className="mb-3 text-bad" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorNote error={error} className="mb-3" />
       {note && (
         <p className="mb-3 text-muted" role="status" data-testid="birthday-import-note">
           {note}
