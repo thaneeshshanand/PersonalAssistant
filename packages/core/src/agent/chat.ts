@@ -33,6 +33,34 @@ const ESCALATE_TOOL = 'escalate';
 
 type MessageRow = typeof schema.messages.$inferSelect;
 
+/** One message from the user on its way to an answer. */
+interface Turn {
+  conversationId: string;
+  turnId: string;
+  params: SendParams;
+  history: HistoryMessage[];
+  carriedTaint: boolean;
+  carriedPrivate: boolean;
+}
+
+/** What a turn has gathered so far. It outlives each attempt, so nothing done is forgotten when the request changes hands. */
+interface Reply {
+  text: string;
+  status: ChatMessage['status'];
+  note: string | null;
+  /** The model the provider says answered, when it names one. */
+  answeredBy: string | null;
+  toolCalls: ToolCallRecord[];
+  state: TurnContext['state'];
+}
+
+/** Who tries next, and why the request is changing hands. */
+interface Handoff {
+  route: Route;
+  index: number;
+  kind: 'escalated' | 'handover' | 'failover';
+}
+
 export interface ChatDeps {
   db: Db;
   clock: Clock;
@@ -253,29 +281,24 @@ export class ChatService {
       .slice(-HISTORY_LIMIT);
   }
 
-  async #run(turn: {
-    conversationId: string;
-    turnId: string;
-    params: SendParams;
-    history: HistoryMessage[];
-    carriedTaint: boolean;
-    carriedPrivate: boolean;
-  }): Promise<void> {
-    const { db, clock, providers, gateway, router, emit } = this.#deps;
+  async #run(turn: Turn): Promise<void> {
+    const { providers, router } = this.#deps;
     const { conversationId, turnId, params } = turn;
     const controller = new AbortController();
     this.#running.set(turnId, controller);
     const settled = new AbortController();
     this.#settled.set(turnId, settled);
 
-    const toolCalls: ToolCallRecord[] = [];
-    let text = '';
-    let status: ChatMessage['status'] = 'complete';
-    let note: string | null = null;
+    const reply: Reply = {
+      text: '',
+      status: 'complete',
+      note: null,
+      answeredBy: null,
+      toolCalls: [],
+      // Shared across attempts so that writes and outside content are remembered.
+      state: { tainted: turn.carriedTaint, writes: 0, private: turn.carriedPrivate },
+    };
     let route: Route | null = null;
-    let answeredBy: string | null = null;
-    // Shared across attempts so that writes and outside content are remembered.
-    const state = { tainted: turn.carriedTaint, writes: 0, private: turn.carriedPrivate };
 
     try {
       // Who could answer, in the order they are tried. A conversation that
@@ -285,8 +308,8 @@ export class ChatService {
       const candidates: Candidate[] = providers.candidates(filter).slice(0, params.model ? 1 : undefined);
       const first = candidates[0];
       if (first === undefined) {
-        status = 'error';
-        note = providers.whyNone(filter);
+        reply.status = 'error';
+        reply.note = providers.whyNone(filter);
       } else {
         const info = await router.grade(
           { text: params.text, tier: params.tier, model: params.model, effort: params.effort, signal: controller.signal },
@@ -300,181 +323,19 @@ export class ChatService {
         for (let attempts = 0; ; attempts++) {
           const current: Route = route;
           const candidate: Candidate = candidates[index]!;
-          emit({
-            type: 'route_changed',
-            conversationId,
-            turnId,
-            engine: current.provider,
-            model: current.model,
-            effort: current.effort,
-            route: current.info,
+          const next = await this.#attempt({
+            turn,
+            candidates,
+            index,
+            route: current,
             restarted: attempts > 0,
+            mayEscalate: !chosenByHand && escalations < MAX_ESCALATIONS,
+            controller,
+            settled,
+            reply,
           });
-          if (attempts > 0) text = '';
-          status = 'complete';
-          note = null;
-          answeredBy = null;
-
-          // Stopping one attempt (to change hands) must not look like the user cancelling.
-          const attempt = new AbortController();
-          const signal = AbortSignal.any([controller.signal, attempt.signal]);
-          const pending: { next: { route: Route; index: number; kind: 'escalated' | 'handover' | 'failover' } | null } = {
-            next: null,
-          };
-          const mayEscalate = !chosenByHand && escalations < MAX_ESCALATIONS;
-          const callsBefore = toolCalls.length;
-          const writesBefore = state.writes;
-          /** The next provider in line that may see calendar and file content. */
-          const allowedAfter = (): number =>
-            candidates.findIndex((other, position) => position > index && other.privateContent);
-
-          const context: TurnContext = {
-            conversationId,
-            turnId,
-            userRequest: params.text,
-            mode: 'interactive',
-            spoken: params.spoken === true,
-            engine: current.provider,
-            engineLabel: candidate.label,
-            model: current.model,
-            effort: current.effort,
-            privateContent: candidate.privateContent,
-            signal,
-            wordsOnly: settled.signal,
-            state,
-            onToolStarted: (event) => emit({ type: 'tool_started', conversationId, turnId, ...event }),
-            onToolFinished: (call) => {
-              toolCalls.push(call);
-              emit({ type: 'tool_finished', conversationId, turnId, call });
-            },
-          };
-
-          /**
-           * Changing hands re-runs the request from the start, so it is only
-           * allowed while nothing has been changed yet; otherwise changes would repeat.
-           */
-          const tryEscalate = (reason: string): boolean => {
-            // Told to finish in words, the answer is not started again by another model.
-            if (settled.signal.aborted) return false;
-            if (!mayEscalate || state.writes > 0 || pending.next !== null) return false;
-            const next = router.escalate(candidate, current.info.tier, reason);
-            if (!next) return false;
-            pending.next = { route: next, index, kind: 'escalated' };
-            return true;
-          };
-          const tryHandover = (): boolean => {
-            if (settled.signal.aborted || state.writes > 0 || pending.next !== null) return false;
-            const position = allowedAfter();
-            const other = candidates[position];
-            if (other === undefined) return false;
-            const reason = `${candidate.label} may not see calendar or file content, so ${other.label} took over.`;
-            pending.next = {
-              route: router.resolve(other, { tier: current.info.tier, source: 'handover', reason }),
-              index: position,
-              kind: 'handover',
-            };
-            return true;
-          };
-
-          // The model is only told about tools whose capability is switched on.
-          // Calendar and file tools are offered to a provider that may not see
-          // their results only when asking for one can hand the request to a
-          // provider that may. The gateway still checks every call, so this is
-          // about clarity, not safety.
-          const canHandOver = allowedAfter() !== -1;
-          const tools: EngineTool[] = engineTools(
-            gateway.available(undefined, { withoutPrivate: !candidate.privateContent && !canHandOver }),
-          );
-          if (mayEscalate && router.escalate(candidate, current.info.tier, '') !== null) tools.push(ESCALATE);
-
-          const notes = promptContext(this.#deps);
-          if (!candidate.privateContent && !canHandOver) {
-            notes.notes.push(
-              `Calendar and file tools are not available: ${candidate.label} is not allowed to see calendar or file content. If asked for something that needs them, say this can be changed under Permissions, Model providers.`,
-            );
-          }
-
-          let limitReached = false;
-          let failure: string | null = null;
-          const events = current.engine.runTurn({
-            systemPrompt: buildSystemPrompt(notes),
-            history: turn.history,
-            userMessage: params.text,
-            model: current.model,
-            effort: current.effort,
-            tools,
-            executeTool: async (name, input) => {
-              if (name === ESCALATE_TOOL) {
-                if (!tryEscalate('The first model asked for a more capable one.')) {
-                  return { ok: false, content: 'Switching is not possible now. Continue as well as you can.' };
-                }
-                attempt.abort();
-                return { ok: true, content: 'Handing over to a more capable model.' };
-              }
-              if (!candidate.privateContent && gateway.touchesPrivateContent(name) && tryHandover()) {
-                attempt.abort();
-                return { ok: true, content: 'Handing over to a model that may read this.' };
-              }
-              return gateway.execute(name, input, context);
-            },
-            signal,
-          });
-
-          for await (const event of events) {
-            if (event.type === 'text_delta') {
-              if (pending.next !== null) continue;
-              text += event.text;
-              emit({ type: 'text_delta', conversationId, turnId, text: event.text });
-            } else if (event.type === 'model_resolved') {
-              answeredBy = event.model;
-              if (event.model !== current.model) {
-                emit({
-                  type: 'route_changed',
-                  conversationId,
-                  turnId,
-                  engine: current.provider,
-                  model: event.model,
-                  effort: current.effort,
-                  route: current.info,
-                  restarted: false,
-                });
-              }
-            } else if (event.reason === 'cancelled') {
-              if (pending.next === null) status = 'cancelled';
-            } else if (event.reason === 'error') {
-              failure = event.error ?? 'Something went wrong while answering.';
-            } else if (event.reason === 'turn_limit') {
-              limitReached = true;
-            }
-          }
-
-          if (failure !== null && pending.next === null && !controller.signal.aborted) {
-            // A provider that fails before saying or doing anything can be
-            // replaced by the next in line without the user losing anything.
-            const untouched =
-              !settled.signal.aborted && text === '' && toolCalls.length === callsBefore && state.writes === writesBefore;
-            const position = untouched
-              ? candidates.findIndex((other, at) => at > index && (!state.private || other.privateContent))
-              : -1;
-            const other = candidates[position];
-            if (other !== undefined) {
-              const reason = `${candidate.label} could not answer, so ${other.label} did. ${failure}`;
-              pending.next = {
-                route: router.resolve(other, { tier: current.info.tier, source: 'failover', reason }),
-                index: position,
-                kind: 'failover',
-              };
-            } else {
-              status = 'error';
-              note = failure;
-            }
-          }
-          if (limitReached && !tryEscalate('The first attempt ran out of steps.')) {
-            note = 'I stopped because this was taking too many steps.';
-          }
-          const next = pending.next;
           if (next === null || controller.signal.aborted) {
-            if (controller.signal.aborted) status = 'cancelled';
+            if (controller.signal.aborted) reply.status = 'cancelled';
             break;
           }
           this.#deps.audit.append({
@@ -495,11 +356,216 @@ export class ChatService {
       }
     } catch (error) {
       this.#deps.onInternalError(error, 'Chat turn failed');
-      status = controller.signal.aborted ? 'cancelled' : 'error';
-      if (status === 'error') note = 'Something went wrong while answering.';
+      reply.status = controller.signal.aborted ? 'cancelled' : 'error';
+      if (reply.status === 'error') reply.note = 'Something went wrong while answering.';
     }
 
-    if (note !== null) text = text.length > 0 ? `${text}\n\n${note}` : note;
+    this.#finish(turn, reply, route);
+  }
+
+  /**
+   * One try at answering, by one provider with one model. It gives back who
+   * should try next when the request changes hands, or null when this try is
+   * the turn's last. Each try starts the reply again.
+   */
+  async #attempt(args: {
+    turn: Turn;
+    candidates: Candidate[];
+    index: number;
+    route: Route;
+    restarted: boolean;
+    mayEscalate: boolean;
+    controller: AbortController;
+    settled: AbortController;
+    reply: Reply;
+  }): Promise<Handoff | null> {
+    const { gateway, router, emit } = this.#deps;
+    const { turn, candidates, index, route: current, mayEscalate, controller, settled, reply } = args;
+    const { conversationId, turnId, params } = turn;
+    const { state, toolCalls } = reply;
+    const candidate: Candidate = candidates[index]!;
+
+    emit({
+      type: 'route_changed',
+      conversationId,
+      turnId,
+      engine: current.provider,
+      model: current.model,
+      effort: current.effort,
+      route: current.info,
+      restarted: args.restarted,
+    });
+    if (args.restarted) reply.text = '';
+    reply.status = 'complete';
+    reply.note = null;
+    reply.answeredBy = null;
+
+    // Stopping one attempt (to change hands) must not look like the user cancelling.
+    const attempt = new AbortController();
+    const signal = AbortSignal.any([controller.signal, attempt.signal]);
+    const pending: { next: Handoff | null } = { next: null };
+    const callsBefore = toolCalls.length;
+    const writesBefore = state.writes;
+    /** The next provider in line that may see calendar and file content. */
+    const allowedAfter = (): number =>
+      candidates.findIndex((other, position) => position > index && other.privateContent);
+
+    const context: TurnContext = {
+      conversationId,
+      turnId,
+      userRequest: params.text,
+      mode: 'interactive',
+      spoken: params.spoken === true,
+      engine: current.provider,
+      engineLabel: candidate.label,
+      model: current.model,
+      effort: current.effort,
+      privateContent: candidate.privateContent,
+      signal,
+      wordsOnly: settled.signal,
+      state,
+      onToolStarted: (event) => emit({ type: 'tool_started', conversationId, turnId, ...event }),
+      onToolFinished: (call) => {
+        toolCalls.push(call);
+        emit({ type: 'tool_finished', conversationId, turnId, call });
+      },
+    };
+
+    /**
+     * Changing hands re-runs the request from the start, so it is only
+     * allowed while nothing has been changed yet; otherwise changes would repeat.
+     */
+    const tryEscalate = (reason: string): boolean => {
+      // Told to finish in words, the answer is not started again by another model.
+      if (settled.signal.aborted) return false;
+      if (!mayEscalate || state.writes > 0 || pending.next !== null) return false;
+      const next = router.escalate(candidate, current.info.tier, reason);
+      if (!next) return false;
+      pending.next = { route: next, index, kind: 'escalated' };
+      return true;
+    };
+    const tryHandover = (): boolean => {
+      if (settled.signal.aborted || state.writes > 0 || pending.next !== null) return false;
+      const position = allowedAfter();
+      const other = candidates[position];
+      if (other === undefined) return false;
+      const reason = `${candidate.label} may not see calendar or file content, so ${other.label} took over.`;
+      pending.next = {
+        route: router.resolve(other, { tier: current.info.tier, source: 'handover', reason }),
+        index: position,
+        kind: 'handover',
+      };
+      return true;
+    };
+
+    // The model is only told about tools whose capability is switched on.
+    // Calendar and file tools are offered to a provider that may not see
+    // their results only when asking for one can hand the request to a
+    // provider that may. The gateway still checks every call, so this is
+    // about clarity, not safety.
+    const canHandOver = allowedAfter() !== -1;
+    const tools: EngineTool[] = engineTools(
+      gateway.available(undefined, { withoutPrivate: !candidate.privateContent && !canHandOver }),
+    );
+    if (mayEscalate && router.escalate(candidate, current.info.tier, '') !== null) tools.push(ESCALATE);
+
+    const notes = promptContext(this.#deps);
+    if (!candidate.privateContent && !canHandOver) {
+      notes.notes.push(
+        `Calendar and file tools are not available: ${candidate.label} is not allowed to see calendar or file content. If asked for something that needs them, say this can be changed under Permissions, Model providers.`,
+      );
+    }
+
+    let limitReached = false;
+    let failure: string | null = null;
+    const events = current.engine.runTurn({
+      systemPrompt: buildSystemPrompt(notes),
+      history: turn.history,
+      userMessage: params.text,
+      model: current.model,
+      effort: current.effort,
+      tools,
+      executeTool: async (name, input) => {
+        if (name === ESCALATE_TOOL) {
+          if (!tryEscalate('The first model asked for a more capable one.')) {
+            return { ok: false, content: 'Switching is not possible now. Continue as well as you can.' };
+          }
+          attempt.abort();
+          return { ok: true, content: 'Handing over to a more capable model.' };
+        }
+        if (!candidate.privateContent && gateway.touchesPrivateContent(name) && tryHandover()) {
+          attempt.abort();
+          return { ok: true, content: 'Handing over to a model that may read this.' };
+        }
+        return gateway.execute(name, input, context);
+      },
+      signal,
+    });
+
+    for await (const event of events) {
+      if (event.type === 'text_delta') {
+        if (pending.next !== null) continue;
+        reply.text += event.text;
+        emit({ type: 'text_delta', conversationId, turnId, text: event.text });
+      } else if (event.type === 'model_resolved') {
+        reply.answeredBy = event.model;
+        if (event.model !== current.model) {
+          emit({
+            type: 'route_changed',
+            conversationId,
+            turnId,
+            engine: current.provider,
+            model: event.model,
+            effort: current.effort,
+            route: current.info,
+            restarted: false,
+          });
+        }
+      } else if (event.reason === 'cancelled') {
+        if (pending.next === null) reply.status = 'cancelled';
+      } else if (event.reason === 'error') {
+        failure = event.error ?? 'Something went wrong while answering.';
+      } else if (event.reason === 'turn_limit') {
+        limitReached = true;
+      }
+    }
+
+    if (failure !== null && pending.next === null && !controller.signal.aborted) {
+      // A provider that fails before saying or doing anything can be
+      // replaced by the next in line without the user losing anything.
+      const untouched =
+        !settled.signal.aborted &&
+        reply.text === '' &&
+        toolCalls.length === callsBefore &&
+        state.writes === writesBefore;
+      const position = untouched
+        ? candidates.findIndex((other, at) => at > index && (!state.private || other.privateContent))
+        : -1;
+      const other = candidates[position];
+      if (other !== undefined) {
+        const reason = `${candidate.label} could not answer, so ${other.label} did. ${failure}`;
+        pending.next = {
+          route: router.resolve(other, { tier: current.info.tier, source: 'failover', reason }),
+          index: position,
+          kind: 'failover',
+        };
+      } else {
+        reply.status = 'error';
+        reply.note = failure;
+      }
+    }
+    if (limitReached && !tryEscalate('The first attempt ran out of steps.')) {
+      reply.note = 'I stopped because this was taking too many steps.';
+    }
+    return pending.next;
+  }
+
+  /** Stores the reply as it ended, frees the conversation for the next message, and tells clients. */
+  #finish(turn: Turn, reply: Reply, route: Route | null): void {
+    const { db, clock, emit } = this.#deps;
+    const { conversationId, turnId } = turn;
+    const text =
+      reply.note === null ? reply.text : reply.text.length > 0 ? `${reply.text}\n\n${reply.note}` : reply.note;
 
     const now = clock.now().toISOString();
     const row: MessageRow = {
@@ -507,15 +573,15 @@ export class ChatService {
       conversationId,
       role: 'assistant',
       text,
-      toolCalls: JSON.stringify(toolCalls),
+      toolCalls: JSON.stringify(reply.toolCalls),
       engine: route?.provider ?? null,
-      model: answeredBy ?? route?.model ?? null,
+      model: reply.answeredBy ?? route?.model ?? null,
       effort: route?.effort ?? null,
       tier: route?.info.tier ?? null,
       routeSource: route?.info.source ?? null,
       routeReason: route?.info.reason ?? null,
-      tainted: state.tainted,
-      status,
+      tainted: reply.state.tainted,
+      status: reply.status,
       createdAt: now,
     };
     try {
