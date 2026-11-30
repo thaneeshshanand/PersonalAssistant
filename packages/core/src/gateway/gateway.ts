@@ -11,6 +11,8 @@ import type { RuleStore } from '../security/rules';
 import { ToolError, type AnyTool, type ToolAssessment, type ToolDescription } from './tool';
 
 const MAX_LOGGED_INPUT_CHARS = 4000;
+/** A tool name that matched nothing is the model's own text, so only this much of it is logged. */
+const MAX_LOGGED_NAME_CHARS = 100;
 
 const STOPPED_REASON = 'The user said stop.';
 const STOPPED_REPLY =
@@ -125,28 +127,22 @@ export class ToolGateway {
     const callId = randomUUID();
     const ref = { callId, conversationId: turn.conversationId, turnId: turn.turnId };
     const context = { engine: turn.engine, model: turn.model, effort: turn.effort };
+    /** Refuses a call before it has been described: it is logged as rejected and the model is given `reply`. */
+    const reject = (loggedAs: string, reason: string, reply: string, more: Record<string, unknown> = {}): ToolResult => {
+      audit.append({
+        kind: 'tool.rejected',
+        actor: 'agent',
+        ...ref,
+        data: { tool: loggedAs, reason, ...more, ...context },
+      });
+      return { ok: false, content: reply };
+    };
 
     // The user said stop: nothing more is done for this turn, whatever is asked (D-125).
-    if (turn.wordsOnly?.aborted) {
-      audit.append({
-        kind: 'tool.rejected',
-        actor: 'agent',
-        ...ref,
-        data: { tool: clip(name, 100), reason: STOPPED_REASON, ...context },
-      });
-      return { ok: false, content: STOPPED_REPLY };
-    }
+    if (turn.wordsOnly?.aborted) return reject(clip(name, MAX_LOGGED_NAME_CHARS), STOPPED_REASON, STOPPED_REPLY);
 
     const tool = this.#tools.get(name);
-    if (!tool) {
-      audit.append({
-        kind: 'tool.rejected',
-        actor: 'agent',
-        ...ref,
-        data: { tool: clip(name, 100), reason: 'Unknown tool', ...context },
-      });
-      return { ok: false, content: 'That tool does not exist.' };
-    }
+    if (!tool) return reject(clip(name, MAX_LOGGED_NAME_CHARS), 'Unknown tool', 'That tool does not exist.');
 
     const parsed = tool.input.safeParse(rawInput);
     if (!parsed.success) {
@@ -155,13 +151,7 @@ export class ToolGateway {
         .slice(0, 5)
         .map((issue) => `${issue.path.map(String).join('.') || 'input'}: ${issue.message}`)
         .join('; ');
-      audit.append({
-        kind: 'tool.rejected',
-        actor: 'agent',
-        ...ref,
-        data: { tool: name, reason: 'Invalid input', problems, ...context },
-      });
-      return { ok: false, content: `Invalid input for ${name}: ${problems}` };
+      return reject(name, 'Invalid input', `Invalid input for ${name}: ${problems}`, { problems });
     }
     const input: unknown = parsed.data;
 
@@ -170,41 +160,25 @@ export class ToolGateway {
     // private is fetched on behalf of a provider that may not have it.
     if (holdsPrivateContent(tool.capability)) {
       if (!turn.privateContent) {
-        audit.append({
-          kind: 'tool.rejected',
-          actor: 'agent',
-          ...ref,
-          data: { tool: name, reason: 'This provider may not see calendar or file content', ...context },
-        });
-        return {
-          ok: false,
-          content:
-            `Not available. ${turn.engineLabel} is not allowed to see calendar or file content. ` +
+        return reject(
+          name,
+          'This provider may not see calendar or file content',
+          `Not available. ${turn.engineLabel} is not allowed to see calendar or file content. ` +
             'The user can change this under Permissions, Model providers. Do not look for another way; tell the user.',
-        };
+        );
       }
       turn.state.private = true;
     }
 
     const blocked = await this.#prepare(tool, input, turn.task?.capabilities);
-    if (blocked !== null) {
-      audit.append({
-        kind: 'tool.rejected',
-        actor: 'agent',
-        ...ref,
-        data: { tool: name, reason: blocked, ...context },
-      });
-      return { ok: false, content: blocked };
-    }
+    if (blocked !== null) return reject(name, blocked, blocked);
     const description = this.#describe(tool, input);
     if (description === null) {
-      audit.append({
-        kind: 'tool.rejected',
-        actor: 'agent',
-        ...ref,
-        data: { tool: name, reason: 'Could not be described', ...context },
-      });
-      return { ok: false, content: 'That request could not be shown to the user for checking, so it was refused.' };
+      return reject(
+        name,
+        'Could not be described',
+        'That request could not be shown to the user for checking, so it was refused.',
+      );
     }
 
     let assessment = this.#assess(tool, input);
