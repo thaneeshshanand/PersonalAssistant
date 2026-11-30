@@ -248,6 +248,8 @@ function start(): void {
     toSession: (heard) => voice?.heard(heard),
     toSessionState: (state) => {
       if (state.problem !== null) console.error(`[main] Always listening stopped: ${state.problem}`);
+      // Only whether speech is under way, so the wait for a request is not ended mid-sentence (D-134).
+      voice?.hearing(state.state === 'hearing');
     },
     words: async (language) => expectedWords(readSettings(preferencesFile).listenWords, await birthdayNames(), language),
     pageRoot: join(__dirname, '../listen'),

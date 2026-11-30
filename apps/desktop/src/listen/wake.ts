@@ -9,12 +9,19 @@
  * first ("oh, hey assistant"). Whisper writes the owner's "hey" as "he is" or
  * "here" about one time in ten, so those count too when the phrase starts
  * with "hey". Nothing else is loosened.
+ *
+ * A word of the phrase may also arrive in pieces ("Al Fred" for "Alfred"):
+ * up to three words heard, run together, count when they spell it exactly.
+ * No letter may differ then: with the allowance as well, "Hey, assist a
+ * friend" would wake "Hey Assistant" (D-136).
  */
 
 const FILLERS = new Set(['oh', 'um', 'uh', 'so', 'okay', 'ok', 'and']);
 /** How Whisper writes a spoken "hey" (step 1). */
 const HEY_AS = ['hey', 'hay', 'he', 'he is', 'here', 'here is', 'here you'];
 const TOLERANCE = 0.25;
+/** Most words heard that may be run together to make one word of the phrase. */
+const MOST_PIECES = 3;
 
 /** Lower case, letters only, apostrophes dropped: "Assistant's," is "assistants". */
 function wordsOf(token: string): string[] {
@@ -67,11 +74,27 @@ export function matchWake(text: string, phrase: string): WakeMatch | null {
   for (const target of spellingsOf(phrase)) {
     if (target.length === 0) continue;
     const from = heard.length > 0 && FILLERS.has(heard[0]!.word) && !FILLERS.has(target[0]!) ? 1 : 0;
-    if (heard.length < from + target.length) continue;
-    const matches = target.every((word, index) => nearly(heard[from + index]!.word, word));
-    if (!matches) continue;
-    const last = heard[from + target.length - 1]!.piece;
+    const end = phraseEnd(heard, from, target, 0);
+    if (end === null) continue;
+    const last = heard[end - 1]!.piece;
     return { rest: restAfter(pieces, last + 1), pieces: last + 1 };
+  }
+  return null;
+}
+
+/**
+ * Where the phrase ends among the words heard, or null. Each word of the
+ * phrase is first looked for as one word heard, then as two or three run together.
+ */
+function phraseEnd(heard: ReadonlyArray<{ word: string }>, at: number, target: readonly string[], index: number): number | null {
+  if (index === target.length) return at;
+  let joined = '';
+  for (let taken = 1; taken <= MOST_PIECES && at + taken <= heard.length; taken += 1) {
+    joined += heard[at + taken - 1]!.word;
+    // One word heard may differ a little; pieces run together must spell the word.
+    if (taken === 1 ? !nearly(joined, target[index]!) : joined !== target[index]) continue;
+    const end = phraseEnd(heard, at + taken, target, index + 1);
+    if (end !== null) return end;
   }
   return null;
 }

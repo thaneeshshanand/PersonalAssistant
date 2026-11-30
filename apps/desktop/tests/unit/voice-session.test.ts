@@ -12,8 +12,12 @@ import { isResume, RESUME_WORDS } from '../../src/listen/resume';
 import {
   ANSWER_WINDOW_MS,
   answerOf,
+  CLOSING_WORDS,
   DICTATION_QUIET_MS,
+  HOLD_CAP_MS,
+  isClosing,
   READ_BACK_CAP_MS,
+  READ_GRACE_MS,
   REPLY_CAP_MS,
   RELEASE_AFTER_MS,
   REPLY_START_GRACE_MS,
@@ -198,6 +202,146 @@ describe('the voice session: replies and follow-ups', () => {
     session.speaking('page', true);
     clock.advance(SPEAKING_CAP_MS);
     expect(log.at(-1)).toBe('listen:wake');
+  });
+});
+
+describe('the voice session: ending a conversation (D-134)', () => {
+  const sends = (): string[] => log.filter((entry) => entry.startsWith('send'));
+
+  it('ends the follow-up on a closing word and sends nothing', () => {
+    for (const heard of ['Nothing, thank you.', 'No, thank you.', 'Leaving it.', "That's all.", 'Thanks!', 'Bye.']) {
+      ask();
+      replyRead();
+      expect(session.state).toBe('follow-up');
+      log.length = 0;
+      session.heard({ text: heard, woke: false });
+      expect(session.state, heard).toBe('waiting');
+      expect(log, heard).toEqual(['drop', 'listen:wake']);
+    }
+    expect(sends()).toEqual([]);
+  });
+
+  it('ends the wait after the phrase alone on a closing word, and drops one said in the same breath as the phrase', () => {
+    session.heard({ text: '', woke: true });
+    session.heard({ text: 'Nothing, thanks.', woke: false });
+    expect(session.state).toBe('waiting');
+    ask('Thank you.');
+    expect(session.state).toBe('waiting');
+    expect(sends()).toEqual([]);
+  });
+
+  it('takes a closing word only when it is all that was said', () => {
+    ask();
+    replyRead();
+    session.heard({ text: 'Thank you, and add eggs too', woke: false });
+    expect(log.at(-2)).toBe('send:Thank you, and add eggs too');
+    for (const heard of ['no', 'okay', 'nothing on Friday', 'leave it on the list', 'thanks for nothing']) expect(isClosing(heard), heard).toBe(false);
+    for (const word of CLOSING_WORDS) expect(isClosing(word), word).toBe(true);
+  });
+
+  it('shares no closing word with those that answer a request, start or end dictation, or read a reply on', () => {
+    for (const word of CLOSING_WORDS) {
+      expect(answerOf(word), word).toBeNull();
+      expect(dictateEnd(word), word).toBeNull();
+      expect(isDictateStart(word), word).toBe(false);
+      expect(isResume(word), word).toBe(false);
+    }
+  });
+
+  it('never ends a spoken confirmation or dictation on a closing word', () => {
+    ask();
+    session.approvalRequested({ id: 'a1', spokenAnswer: true });
+    session.speaking('page', true);
+    session.speaking('page', false);
+    session.heard({ text: 'No, thank you.', woke: false });
+    // Not on the list of answers: asked once more, as for any other sentence.
+    expect(session.state).toBe('confirming');
+    expect(last().again).toBe(true);
+  });
+});
+
+describe('the voice session: the end of the wait for a request (D-134)', () => {
+  const sends = (): string[] => log.filter((entry) => entry.startsWith('send'));
+
+  it('drops what is still being read when the wait ends, so it is never taken as following the phrase', () => {
+    ask();
+    replyRead();
+    log.length = 0;
+    clock.advance(REQUEST_WINDOW_MS);
+    // Dropped before the microphone turns to the wake phrase, as at the end of dictation.
+    expect(log).toEqual(['drop', 'listen:wake']);
+    session.heard({ text: '', woke: true });
+    log.length = 0;
+    clock.advance(REQUEST_WINDOW_MS);
+    expect(log).toEqual(['drop', 'listen:wake']);
+  });
+
+  it('waits for a sentence under way when the eight seconds end, and takes it as a follow-up', () => {
+    ask();
+    replyRead();
+    clock.advance(REQUEST_WINDOW_MS - 500);
+    session.hearing(true);
+    clock.advance(4000);
+    expect(session.state).toBe('follow-up');
+    session.hearing(false);
+    clock.advance(1500);
+    session.heard({ text: 'and add eggs to the list as well', woke: false });
+    expect(sends()).toEqual(['send:add buy milk', 'send:and add eggs to the list as well']);
+    expect(afterWakes).toEqual([true, false]);
+  });
+
+  it('waits for words that are still being read when the eight seconds end', () => {
+    session.heard({ text: '', woke: true });
+    session.hearing(true);
+    clock.advance(REQUEST_WINDOW_MS - 1000);
+    session.hearing(false);
+    clock.advance(1000);
+    expect(session.state).toBe('request');
+    clock.advance(READ_GRACE_MS - 1001);
+    session.heard({ text: 'what is on today', woke: false });
+    expect(sends()).toEqual(['send:what is on today']);
+  });
+
+  it('goes back to the phrase when the sentence waited for brings no words', () => {
+    ask();
+    replyRead();
+    clock.advance(REQUEST_WINDOW_MS - 500);
+    session.hearing(true);
+    clock.advance(1000);
+    session.hearing(false);
+    clock.advance(READ_GRACE_MS - 1);
+    expect(session.state).toBe('follow-up');
+    log.length = 0;
+    clock.advance(1);
+    expect(log).toEqual(['drop', 'listen:wake']);
+  });
+
+  it('waits once only: sound that goes on, or starts again, does not hold the wait open', () => {
+    ask();
+    replyRead();
+    session.hearing(true);
+    clock.advance(REQUEST_WINDOW_MS + HOLD_CAP_MS - 1);
+    expect(session.state).toBe('follow-up');
+    clock.advance(1);
+    expect(session.state).toBe('waiting');
+
+    ask();
+    replyRead();
+    session.hearing(true);
+    clock.advance(REQUEST_WINDOW_MS);
+    session.hearing(false);
+    // A second stretch begins before the first has been read: it is not waited for.
+    session.hearing(true);
+    clock.advance(READ_GRACE_MS);
+    expect(session.state).toBe('waiting');
+  });
+
+  it('does not let speech heard at other times move anything', () => {
+    session.hearing(true);
+    session.hearing(false);
+    clock.advance(READ_GRACE_MS + HOLD_CAP_MS);
+    expect(log).toEqual(['listen:wake']);
+    expect(session.state).toBe('waiting');
   });
 });
 

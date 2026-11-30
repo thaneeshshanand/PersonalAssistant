@@ -23,6 +23,11 @@ import { isResume } from '../listen/resume';
  * While it lasts, what is heard goes to the open note's draft and nowhere
  * else: it is no request and no answer. Fixed words end it.
  *
+ * The wait for a request, after the phrase alone or after a reply, ends on
+ * the clock or on a closing word said alone. When it ends, what the page is
+ * still reading is dropped, so nothing heard without the phrase is taken as
+ * having followed it; a sentence under way just then is waited for once (D-134).
+ *
  * Everything outside it (the listening window, the chat, the menu bar, the
  * core) is reached through the actions it is given, and time through the
  * timers it is given, so all of it can be tested without Electron.
@@ -43,6 +48,14 @@ export const REPLY_CAP_MS = 6 * 60_000;
 /** Without a request for this long, the speech model is let go by reopening the listening window (D-113). */
 export const RELEASE_AFTER_MS = 10 * 60_000;
 
+/**
+ * After a stretch of speech ends, how long its words may take to arrive: the
+ * speech model reads it, and may first have to load (D-134).
+ */
+export const READ_GRACE_MS = 5_000;
+/** A sentence under way when the wait for a request ends is waited for at most this long (D-134). */
+export const HOLD_CAP_MS = 30_000;
+
 /** Dictation ends by itself when nothing has been heard for this long; the draft stays unsaved. */
 export const DICTATION_QUIET_MS = 60_000;
 
@@ -51,10 +64,44 @@ const DENY = new Set(['no', 'cancel', 'stop']);
 /** A request that is only one of these is dropped and never reaches the chat. */
 const NEVER_MIND = new Set(['cancel', 'never mind', 'nevermind']);
 
-/** Lower case, letters and single spaces only: "Yes, please." is "yes please". */
+/**
+ * What you say to end a conversation (D-134). When one is all that was said
+ * where a request was waited for, the wait ends and nothing is sent: without
+ * them "nothing, thank you" was a request, its reply opened the wait again,
+ * and so on. Not "no" or "okay" alone, which can answer a question the
+ * assistant asked. "Thank you" and "bye" are also what the speech model
+ * tends to write for a noise, which now ends the wait instead of starting a turn.
+ */
+export const CLOSING_WORDS: readonly string[] = [
+  'nothing',
+  'nothing else',
+  'nothing thank you',
+  'nothing thanks',
+  'no thank you',
+  'no thanks',
+  'leave it',
+  'leaving it',
+  'thats all',
+  'that is all',
+  'thats it',
+  'that is it',
+  'thats all thank you',
+  'thats all thanks',
+  'thank you',
+  'thanks',
+  'im good',
+  'i am good',
+  'bye',
+  'goodbye',
+  'good bye',
+];
+const CLOSING = new Set(CLOSING_WORDS);
+
+/** Lower case, letters and single spaces only, apostrophes dropped: "Yes, please." is "yes please", "That's all." is "thats all". */
 function plain(text: string): string {
   return text
     .toLowerCase()
+    .replace(/['\u2019]/g, '')
     .replace(/[^\p{L}\p{N} ]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -70,6 +117,11 @@ export function answerOf(text: string): 'approve' | 'deny' | null {
 
 export function isNeverMind(text: string): boolean {
   return NEVER_MIND.has(plain(text));
+}
+
+/** The whole of what was said must be one of the closing words (D-134). */
+export function isClosing(text: string): boolean {
+  return CLOSING.has(plain(text));
 }
 
 export interface VoiceSessionActions {
@@ -158,9 +210,15 @@ export class VoiceSession {
   #shortWords = false;
   /** The speech model has been used since the listening window was last opened. */
   #usedSpeech = false;
+  /** A stretch of speech is open on the listening page. */
+  #hearing = false;
+  /** The wait for a request has run out and is held open for a sentence under way (D-134). */
+  #held = false;
   #timer: unknown = null;
   #speakingCap: unknown = null;
   #releaseTimer: unknown = null;
+  /** Runs while the words of a stretch that has just ended may still arrive. */
+  #readTimer: unknown = null;
 
   constructor(actions: VoiceSessionActions, timers: Timers = realTimers) {
     this.#actions = actions;
@@ -242,7 +300,7 @@ export class VoiceSession {
           return;
         }
         this.#usedSpeech = true;
-        if (isNeverMind(text)) return;
+        if (isNeverMind(text) || isClosing(text)) return;
         if (this.#startsDictation(text)) return this.#dictate();
         this.#actions.toChat();
         if (this.#resumes(text)) this.#resume();
@@ -252,7 +310,8 @@ export class VoiceSession {
       case 'request':
       case 'follow-up': {
         if (text === '') return;
-        if (isNeverMind(text)) {
+        // Said alone, these end the wait and reach no one (D-134).
+        if (isNeverMind(text) || isClosing(text)) {
           this.#go('waiting');
           return;
         }
@@ -292,6 +351,25 @@ export class VoiceSession {
       default:
         return;
     }
+  }
+
+  /**
+   * The listening page says a stretch of speech has started or ended. It only
+   * moves the end of the wait for a request, so that a sentence under way is
+   * not cut in half (D-134). It is no request and no answer.
+   */
+  hearing(on: boolean): void {
+    if (on === this.#hearing) return;
+    this.#hearing = on;
+    if (on || !this.#active() || (this.#state !== 'request' && this.#state !== 'follow-up')) return;
+    // The stretch has ended; its words are being read and may still arrive.
+    const state = this.#state;
+    this.#clear('readTimer');
+    this.#readTimer = this.#timers.set(() => {
+      this.#readTimer = null;
+      // Held for this one sentence only: a stretch that began after it is not waited for.
+      if (this.#held && this.#state === state) this.#go('waiting');
+    }, READ_GRACE_MS);
   }
 
   /**
@@ -419,6 +497,8 @@ export class VoiceSession {
     this.#again = false;
     this.#readingBack = false;
     this.#replyEnded = false;
+    this.#held = false;
+    this.#clear('readTimer');
     this.#clear('releaseTimer');
     this.#dictationQuiet();
     this.#actions.beep();
@@ -472,6 +552,8 @@ export class VoiceSession {
     this.#again = false;
     this.#readingBack = false;
     this.#replyEnded = false;
+    this.#held = false;
+    this.#clear('readTimer');
     this.#state = 'replying';
     this.#clear('timer');
     this.#setTimer(() => {
@@ -539,17 +621,21 @@ export class VoiceSession {
   }
 
   #go(state: 'waiting' | 'request' | 'follow-up'): void {
+    const from = this.#state;
     this.#state = state;
     this.#approvalId = null;
     this.#again = false;
     this.#readingBack = false;
     this.#replyEnded = false;
+    this.#held = false;
     this.#clear('timer');
+    this.#clear('readTimer');
+    // The wait for a request is over. What the page is still reading was heard
+    // without the wake phrase, and must never arrive as if it had followed it (D-134).
+    if (state === 'waiting' && (from === 'request' || from === 'follow-up')) this.#actions.dropHeard();
     if (state !== 'waiting') {
       this.#clear('releaseTimer');
-      this.#setTimer(() => {
-        if (this.#state === state) this.#go('waiting');
-      }, REQUEST_WINDOW_MS);
+      this.#setTimer(() => this.#windowOver(state), REQUEST_WINDOW_MS);
     } else if (this.#usedSpeech && this.#releaseTimer === null) {
       this.#releaseTimer = this.#timers.set(() => {
         this.#releaseTimer = null;
@@ -563,6 +649,23 @@ export class VoiceSession {
     }
     this.#applyMic();
     this.#publish();
+  }
+
+  /**
+   * The wait for a request has run out. If you are in the middle of a
+   * sentence, or one has just ended and is still being read, it is waited
+   * for: once, and not for long (D-134).
+   */
+  #windowOver(state: 'request' | 'follow-up'): void {
+    if (this.#state !== state) return;
+    if (!this.#hearing && this.#readTimer === null) {
+      this.#go('waiting');
+      return;
+    }
+    this.#held = true;
+    this.#setTimer(() => {
+      if (this.#state === state) this.#go('waiting');
+    }, HOLD_CAP_MS);
   }
 
   #active(): boolean {
@@ -590,6 +693,8 @@ export class VoiceSession {
     }
     const shortWords = wanted === 'speech' && (this.#state === 'dictating' || this.#state === 'confirming');
     if (wanted === this.#mic && shortWords === this.#shortWords) return;
+    // The microphone starts over, and with it what the page says of speech.
+    this.#hearing = false;
     this.#mic = wanted;
     this.#shortWords = shortWords;
     if (wanted === 'off') this.#actions.mute();
@@ -608,18 +713,22 @@ export class VoiceSession {
     }, ms);
   }
 
-  #clear(which: 'timer' | 'speakingCap' | 'releaseTimer'): void {
-    const handle = which === 'timer' ? this.#timer : which === 'speakingCap' ? this.#speakingCap : this.#releaseTimer;
+  #clear(which: 'timer' | 'speakingCap' | 'releaseTimer' | 'readTimer'): void {
+    const handle =
+      which === 'timer' ? this.#timer : which === 'speakingCap' ? this.#speakingCap : which === 'releaseTimer' ? this.#releaseTimer : this.#readTimer;
     if (handle !== null) this.#timers.clear(handle);
     if (which === 'timer') this.#timer = null;
     else if (which === 'speakingCap') this.#speakingCap = null;
-    else this.#releaseTimer = null;
+    else if (which === 'releaseTimer') this.#releaseTimer = null;
+    else this.#readTimer = null;
   }
 
   #clearAll(): void {
     this.#clear('timer');
     this.#clear('speakingCap');
     this.#clear('releaseTimer');
+    this.#clear('readTimer');
+    this.#held = false;
     this.#readingBack = false;
     this.#replyEnded = false;
   }

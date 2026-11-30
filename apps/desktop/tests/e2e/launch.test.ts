@@ -2297,6 +2297,27 @@ describe('voice', () => {
       expect(await users.count()).toBe(before + 1);
     });
 
+    it('ends the follow-up on "nothing, thank you" and sends nothing, so no reply opens the wait again', async () => {
+      const users = page.locator('[data-testid="message"][data-role="user"]');
+      await finishSpeaking();
+      hearNext('Hey Assistant, list todos');
+      await expect.poll(async () => (await users.last().textContent()) ?? '', { timeout: 10_000 }).toContain('list todos');
+      // The reply is read whenever it comes: each sentence held is let finish until the session listens again.
+      await expect
+        .poll(async () => {
+          await finishSpeaking();
+          return lastState();
+        }, { timeout: 15_000 })
+        .toMatchObject({ state: 'follow-up' });
+      const before = await users.count();
+      hearNext('Nothing, thank you.');
+      // Well inside the eight seconds: the words ended the wait, not the clock.
+      await expect.poll(lastState, { timeout: 4_000 }).toMatchObject({ state: 'waiting' });
+      await page.waitForTimeout(800);
+      expect(await users.count()).toBe(before);
+      expect(await users.filter({ hasText: 'Nothing' }).count()).toBe(0);
+    });
+
     it('opens a note when asked aloud, takes dictation on the fixed word, and stores it only on "save"', async () => {
       const made = (await request('notes.add', { title: 'Spoken list' })) as unknown as { result: { id: string } };
       const id = made.result.id;

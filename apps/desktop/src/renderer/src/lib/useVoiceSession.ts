@@ -78,7 +78,7 @@ export function voiceStatus(state: VoiceState['state'], phrase: string, interrup
     case 'needs-click':
       return 'This needs your approval below; a spoken yes cannot give it.';
     case 'dictating':
-      return 'Taking dictation into the open note. Say save or cancel to end.';
+      return 'Taking dictation into the open note. Say save note or cancel to end.';
     case 'off':
       return '';
   }

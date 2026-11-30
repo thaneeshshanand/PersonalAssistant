@@ -55,6 +55,34 @@ describe('the wake phrase', () => {
     expect(matchWake('Hello computer, list todos', 'Hello Computer')?.rest).toBe('list todos');
   });
 
+  it('takes a name heard in pieces when they spell it exactly, and no more letters wrong than before', () => {
+    const phrase = 'Hey Alfred';
+    expect(matchWake('Hey, Alfred.', phrase)).toEqual({ rest: '', pieces: 2 });
+    expect(matchWake('Hey Al Fred, add milk', phrase)).toEqual({ rest: 'add milk', pieces: 3 });
+    expect(matchWake('Hey, Al-Fred.', phrase)).toEqual({ rest: '', pieces: 2 });
+    expect(matchWake('He is al fred what is on today', phrase)?.rest).toBe('what is on today');
+    expect(matchWake('Hey assist ant, add milk', PHRASE)?.rest).toBe('add milk');
+    // One letter of six may differ when the name is heard as one word; in pieces, none.
+    expect(matchWake('Hey Alfrid', phrase)).not.toBeNull();
+    for (const heard of ['Hey Al Frid', 'Hey Alfie', 'Hey Fred', 'Hey Albert', 'Hey, all friends are here', 'Hi Alfred', 'Hey, offered it to me']) {
+      expect(matchWake(heard, phrase), heard).toBeNull();
+    }
+  });
+
+  it('does not wake on a near miss because its words can be run together', () => {
+    for (const heard of [
+      'Hey, assist him with that',
+      'Hey, assist a friend',
+      'Hey, assist an old man',
+      'Hey, assist and tell',
+      'Hey, a system is down',
+      'He is a student of mine',
+      'Hey as I sit and think',
+    ]) {
+      expect(matchWake(heard, PHRASE), heard).toBeNull();
+    }
+  });
+
   it('works for a phrase in another language', () => {
     expect(matchWake('Bonjour Maison, ajoute du lait', 'Bonjour Maison')?.rest).toBe('ajoute du lait');
   });

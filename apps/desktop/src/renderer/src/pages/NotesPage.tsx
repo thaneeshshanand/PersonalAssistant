@@ -135,6 +135,13 @@ function AddForm({ onAdd }: { onAdd: (title: string) => Promise<boolean> }) {
  * fetched here, and fetched again when the note changes elsewhere, as when the
  * assistant adds a line while it is open.
  */
+/** What was heard, short enough for one line. */
+const HEARD_SHOWN = 80;
+const heardShort = (heard: string): string => {
+  const text = heard.trim();
+  return text.length > HEARD_SHOWN ? `${text.slice(0, HEARD_SHOWN)}…` : text;
+};
+
 function Editor({ note, onSave, onCancel }: { note: NoteSummary; onSave: (change: NoteChange) => void; onCancel: () => void }) {
   const [loaded, setLoaded] = useState<Note | null>(null);
   // The note as it is now, when it changed elsewhere while this draft had changes of its own.
@@ -231,7 +238,8 @@ function Editor({ note, onSave, onCancel }: { note: NoteSummary; onSave: (change
           if (back === undefined) setMissed('There is nothing dictated to take back.');
           else write(back);
         } else {
-          setMissed('That was not understood, so nothing was changed.');
+          // The words are shown, so that a fixed word the speech model wrote another way can be seen (D-135).
+          setMissed(`Heard "${heardShort(heard)}" and did not understand it, so nothing was changed.`);
         }
       } catch (cause: unknown) {
         setMissed(errorMessage(cause));
@@ -319,7 +327,7 @@ function Editor({ note, onSave, onCancel }: { note: NoteSummary; onSave: (change
             : hearing
               ? 'Hearing you.'
               : alwaysListen
-                ? 'Listening. Say save or cancel to end. Nothing is stored until then.'
+                ? 'Listening. Say save note or cancel to end. Nothing is stored until then.'
                 : 'Listening. Press Stop dictating when you are done, then Save.'}
         </p>
       )}

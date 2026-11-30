@@ -1,6 +1,6 @@
 import { ListenWord, type ListenLanguage } from '@assistant/protocol';
 import { dictateEnd } from '../listen/dictate';
-import { answerOf, isNeverMind } from './voice-session';
+import { answerOf, isClosing, isNeverMind } from './voice-session';
 
 /**
  * The words the speech model is told to expect when listening starts (D-115):
@@ -31,7 +31,8 @@ export function expectedWords(own: readonly unknown[], birthdayNames: readonly u
       // The words that answer a spoken confirmation are never ones to lean
       // towards: the model must write "yes" only when it hears it (D-113).
       // Nor are the words that end dictation: a line of a list must not be heard as "save" (D-130).
-      if (answerOf(parsed.data) !== null || isNeverMind(parsed.data) || dictateEnd(parsed.data) !== null) return [];
+      // Nor the words that end a conversation, which send nothing when heard alone (D-134).
+      if (answerOf(parsed.data) !== null || isNeverMind(parsed.data) || isClosing(parsed.data) || dictateEnd(parsed.data) !== null) return [];
       const key = parsed.data.toLowerCase();
       if (seen.has(key)) return [];
       seen.add(key);
