@@ -1,0 +1,309 @@
+# Code review: maintainability
+
+Branch `refactor/maintainability-review`, cut from `main` at `bff0f48`. Reviewed 30 November 2026.
+
+Status: **Phase 1 and Phase 2 are done. Nothing in the code has been changed. Phase 3 waits for approval of the plan at the end.**
+
+## In short
+
+This codebase is in better shape than the brief expected. The usual problems of AI-written code are mostly absent: there are no import cycles, the three layers hold, input is checked with strict shapes at every boundary, dependencies are passed in rather than reached for, the tests assert real behaviour and use no mocks, and comments say why.
+
+What it does have is **size and repetition in a few places**:
+
+- Five functions carry most of the complexity: `createCore` (784 lines), the gateway's `execute` (316 lines), the chat's `#run` (285 lines), `createListening` (580 lines) and the main process's `start` with its 13 module-level variables.
+- The same small pattern is written several times: four error wrappers in `core.ts`, four locked-down window sessions in the main process, eight `act` helpers and 23 error paragraphs in the screens, fifteen "not when packaged" guards.
+- A few things are joined by a string or a number typed twice: one policy reason the gateway matches by its wording, and 18 field lengths the screens repeat from the protocol.
+- No linter, formatter or coverage tool is set up, and most of the desktop app (the screens, `main/index.ts`) is covered by the app tests only.
+
+None of the findings is a bug I can demonstrate. Two are worth doing early because they are cheap and sit on the security boundary (D3, C1).
+
+## Phase 1: baseline
+
+### How the project is built and checked
+
+| | |
+|---|---|
+| Layout | npm workspaces: `packages/protocol` (contract), `packages/core` (headless assistant), `apps/desktop` (Electron app). 147 source files, about 24,900 lines; 16,800 lines of tests. |
+| Entry points | `packages/core/src/core.ts` (`createCore`), `apps/desktop/src/main/index.ts` (main process), `apps/desktop/src/core-host/entry.ts` (core process), four page entries (`renderer`, `listen`, `speak`, `card`). |
+| Type check | `npm run typecheck` (two projects, strict, `noUncheckedIndexedAccess`). |
+| Unit tests | `npm test` (vitest, project `unit`). |
+| App tests | `npm run test:e2e` (builds, then drives the real app with Playwright). |
+| CI | `.github/workflows/checks.yml`: type check, unit tests, `core:smoke`, `npm audit --omit=dev`. Runs on pushes to `main` only. |
+| Lint, format, coverage | None configured. |
+
+### Results on this branch before any change
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Clean, both projects. |
+| `npm test` | **41 files, 805 tests, all pass**, 6.1 s. |
+| `npm run test:e2e` | **1 file, 128 tests, all pass**, 83 s. |
+| Failing or skipped tests | None failing. Two tests are skipped on Windows only (`db.test.ts:75`, `core.test.ts:45`). |
+| `npm audit --omit=dev` | 0 advisories in what ships. |
+| `npm audit` | 10 moderate, all in build tools (`drizzle-kit` through `esbuild`; `electron-builder` through `minimatch`). |
+| `npm outdated` | Patch releases only, apart from `@types/node` 24 to 26. |
+| Coverage | Not available: no coverage provider is installed. |
+
+### Linters and formatter (not in the project; run from a scratch folder, nothing installed here)
+
+| Probe | Result |
+|---|---|
+| ESLint 9 + typescript-eslint, recommended rules, source and tests | **6 errors**: 4 unused variables, 2 `prefer-const`. In source only `core.ts:562` (`_body`, deliberate). |
+| Type-aware promise rules on source (`no-floating-promises`, `no-misused-promises`, `await-thenable`) | **0 findings.** |
+| `switch-exhaustiveness-check` | 2: `voice-session.ts:329`, `google/oauth.ts:189`. |
+| Complexity over 20 | 17 functions; the worst are listed under S1 to S8. |
+| `tsc --noUnusedLocals --noUnusedParameters` | 1: `apps/desktop/tests/listen-trial/run.ts:47` (`trial`). |
+| `tsc` with `exactOptionalPropertyTypes`, `noImplicitReturns`, `noPropertyAccessFromIndexSignature` | 30 errors; not proposed. |
+| Prettier (single quotes, width 120, a guess at the house style) | 124 of about 190 files would change. Formatting is consistent to the eye but not to a machine. |
+| Import cycles | None, counting type imports too. |
+| Layering | `protocol` imports nothing outside itself; `core` imports nothing from the app; the screens import only `protocol`. |
+
+### Where tests are thin
+
+Every file in `packages/core` and `packages/protocol` is loaded by a unit test. In the desktop app it is different:
+
+| Area | Files a unit test loads | Lines in them |
+|---|---|---|
+| `packages/core/src` | 54 of 54 | all |
+| `packages/protocol/src` | 6 of 6 | all |
+| `apps/desktop/src/main` | 10 of 23 | 2,110 of 4,510 |
+| `apps/desktop/src/listen` | 11 of 12 | 807 of 1,127 |
+| `apps/desktop/src/speak` | 2 of 3 | 205 of 379 |
+| `apps/desktop/src/renderer` | 3 of 39 | 338 of 6,249 |
+| `preload`, `card`, `core-host` | 0 of 6 | 0 of 287 |
+
+So these are covered by the 128 app tests alone: every screen and component, `main/index.ts`, `host-settings.ts`, `reminder-card.ts`, `speaking.ts`, `core-process.ts`, `ipc.ts`, `security.ts`. The app tests are thorough, but they are slow, need the Mac left alone, and do not run on GitHub.
+
+One file is loaded but never run by a test: `packages/core/src/engines/claude-subscription.ts` (239 lines). CLAUDE.md already says its settings are held by review and `npm run core:live`.
+
+## Phase 2: findings
+
+Severity is about maintainability unless it says otherwise. "Boundary" marks a change CLAUDE.md asks to be planned first and given a security review before it is pushed.
+
+### Structure and modularity
+
+**S1. `createCore` is one 784-line function. High.**
+`packages/core/src/core.ts:146`. It builds every service and also holds all 79 request handlers (lines 445 to 909). Adding a request means editing the largest function in the project, and the handlers cannot be read or tested apart from the wiring.
+Fix: keep `createCore` as the place where things are built. Move the handlers into `packages/core/src/api/`, one file per area (todos, notes, reminders, birthdays, memory, tasks and inbox, google and calendar, permissions and folders, providers and routing, system), each a function from the services it needs to its handlers. `createDispatcher(api, {...})` spreads them together; `Implementation<C>` (`protocol/src/contract.ts`) still makes a missing handler a type error. One commit per area.
+
+**S2. The gateway's `execute` is 316 lines, complexity 67. High. Boundary.**
+`packages/core/src/gateway/gateway.ts:123`. This is the function every rule in CLAUDE.md leans on, and it is the hardest in the project to hold in the head. The order of its steps is the security argument, so the order must stay; what can go is the bulk.
+Fix, each a separate commit with no change in order or wording:
+- one `#reject(reason, reply)` for the six near-identical "refused and logged" blocks (lines 130 to 207);
+- one `#policyInput(tool, assessment)` shared by `#decide` (568) and `executeApproved` (461), which build the same object;
+- `#secondOpinion(...)` for lines 222 to 266;
+- `#askUser(...)` and `#recheckAfterAnswer(...)` for lines 345 to 421;
+- one helper for the stop-or-cancel signal built twice (246, 361).
+
+**S3. The chat's `#run` is 285 lines, complexity 54, six levels deep. High.**
+`packages/core/src/agent/chat.ts:252`. One loop holds routing, three ways of changing hands (escalate, hand over, fail over), tool offering, the event stream and storing the reply.
+Fix: pull one attempt out into a function that returns "finished" or "go on with this route"; put the three hand-over decisions in a small object with the state they share (`pending`, `escalations`, `index`). `tasks.ts:243` (`#execute`, complexity 33) is the same shape in small and gets the same treatment, but the two loops should not be merged: an unattended run differs on purpose.
+
+**S4. `createListening` is a 580-line closure over 18 mutable variables. Medium. Boundary.**
+`apps/desktop/src/main/listening.ts:121`; `start` at 568 has complexity 35, `startForSession` at 488 has 26. The stand-in that lets tests "hear" from a file (35 lines) is threaded through the real code.
+Fix: move the stand-in to its own module behind the same two calls; move the session and window set-up out (see S6). Leave the state itself alone.
+
+**S5. `main/index.ts` is 780 lines with 13 module-level variables. Medium. Boundary.**
+`apps/desktop/src/main/index.ts:40-60`, `start` at 154 (204 lines). Startup, the window, the tray, four native dialogs, the reminder sound and the voice wiring share one file and one set of globals.
+Fix: split by job into `dialogs.ts` (the two confirmations, the folder chooser, the sign-in page), `tray.ts`, `window.ts`, leaving `index.ts` to start things in order. Covered by app tests only, so each move is checked with the full app suite.
+
+**S6. A locked-down window session is set up four times. Medium. Boundary.**
+`main/security.ts:53-93`, `speaking.ts:134-150`, `listening.ts:316-365`, `reminder-card.ts:120-150`. Each registers the app scheme, blocks every other request and refuses permissions (listening grants the microphone). `model-page.ts` already shares part of this for two of the four. Four copies of a security setting can drift.
+Fix: one `lockedSession({ partition, serve, permissions })` that the four call, with "refuse everything" as the default and the microphone as the one stated exception.
+
+**S7. `protocol/src/api.ts` is 922 lines holding five things. Medium.**
+The core's API (95), the events (673), the app's settings API (822), the voice API (900) and the speech and card shapes between them.
+Fix: split into `api/core.ts`, `api/events.ts`, `api/host.ts`, `api/voice.ts`, re-exported from `api.ts` so no import changes.
+
+**S8. Three screen files hold several screens' worth. Medium.**
+- `renderer/src/components/AccountSettings.tsx`: 578 lines, six components (`VoiceSettings` at 211 is 218 lines, complexity 22).
+- `renderer/src/pages/PermissionsPage.tsx`: 445 lines, seven components.
+- `renderer/src/pages/ActivityPage.tsx:153`: `standaloneRow`, 193 lines, complexity 58. It is one long chain of `if (entry.kind === ...)` turning a log entry into a line of text, and grows with every new kind of entry.
+Fix: one component per file; turn `standaloneRow` into a table from kind to a small function. It is a pure function, so unit tests for it come first.
+
+**S9. `voice-session.ts` is 858 lines; `heard` has complexity 31. Low: leave it.**
+`apps/desktop/src/main/voice-session.ts:200`. It is one state machine with 112 unit tests, and its size is the problem it solves. Only the word lists and their helpers (lines 63 to 141) are worth moving out.
+
+**S10. Three small breaks in layering. Low.**
+- The stores, the file service and the Google code import `ToolError` from `gateway/tool.ts` (for example `stores/todos.ts:5`), so the data layer depends on the gateway for an error class. Fix: `packages/core/src/errors.ts`, re-exported from `tool.ts`.
+- The main process imports source from a page: `main/reminder-alerts.ts:2` takes `speakableSentences` from `renderer/src/lib/speakable`, and four main files import word matchers from `listen/`. Fix: an `apps/desktop/src/shared/` folder for code both sides use.
+- `engines/fake.ts:9` imports from `notes/dictation`. Harmless; noted only.
+
+### Design principles
+
+**D1. Four wrappers that do one thing. Medium.**
+`core.ts:395` (`direct`), `405` (`directAsync`), `415` (`providing`), `433` (`sharing`). Each catches certain error classes and rethrows `RpcError('refused', message)`.
+Fix: one `refusing(...classes)`. Related: `agent/chat.ts` (3 places) and `agent/tasks.ts` (4) throw `RpcError` themselves, while every store throws a domain error that `core.ts` translates. Pick the second everywhere, keeping the same error codes.
+
+**D2. The log entry for a user's own action is written about 45 times. Medium.**
+`core.ts:511-893`, for example `audit.append({ kind: 'user.todo', actor: 'user', data: {...} })`. The `task.saved` entry is written out in full twice (659, 673).
+Fix: a small `logged(kind, data)` per handler file. Falls out of S1.
+
+**D3. The gateway recognises a policy reason by its wording. Medium, cheap. Boundary.**
+`security/policy.ts:165` adds `'Covered by a saved approval.'`; `gateway/gateway.ts:217` and `:254` look for that exact sentence. It decides whether the second check runs for a change a saved approval covers, and whether the approval's use is counted. Reword the sentence in one file and the other stops matching, with nothing from the compiler.
+Fix: the smallest change is an exported constant, as `SPOKEN_CONFIRM_REASON` already is (`policy.ts:86`). Better: a `coveredByRule` flag on `PolicyDecision`, so the gateway reads a fact and not a sentence.
+
+**D4. Small duplicates. Low.**
+- `MS_PER_DAY = 86_400_000` in seven files (`core.ts:76`, `agent/chat.ts:32`, `tools/calendar.ts:11`, `security/inbox.ts:13`, `stores/birthdays.ts:19`, `stores/folders.ts:10`, `scheduler/recurrence.ts:26`).
+- A new conversation is inserted twice (`chat.ts:116`, `:131`).
+- A tool is turned into what an engine is given twice (`chat.ts:383`, `tasks.ts:293`).
+
+**D5. The five stores look alike. Low: do not abstract.**
+`stores/todos.ts`, `birthdays.ts`, `reminders.ts`, `notes.ts`, `memory.ts` each have the same constructor, a `#require(id)` and a soft delete. A generic base class would save about 15 lines a file and hide what each one does differently. Not worth it.
+
+**D6. A test engine is recognised by its name. Low.**
+`core.ts:261`: `id === 'fake' || id.startsWith('fake-')` decides a provider is of kind `test`. Fix: let the engine say so (`kind` on `AgentEngine`).
+
+**D7. About 95 names are exported and used only in their own file. Low.**
+Mostly option and input types (`ChatDeps`, `GatewayDeps`, `TodoInput`, ...) and constants (`APPROVAL_TIMEOUT_MS`, `REQUEST_CHANNEL`). Three types in the protocol are used nowhere at all: `Api`, `HostApi`, `VoiceApi` (`api.ts:511`, `892`, `922`), plus `HostPorts` in `ports.ts`. Harmless, but they make every file look like public surface. Fix: drop the `export` where a test does not need it.
+
+No needless patterns, factories or inheritance were found. Dependencies are passed in throughout (`CoreOptions`, the `*Deps` objects, the clock and the ports).
+
+### Code quality
+
+**Q1. Field lengths are typed twice. Medium.**
+The limits live in `protocol/src/schemas.ts:123-147` as zod shapes (`TodoTitle` 200, `ReminderMessage` 300, `NoteBody` 10,000, ...). The screens repeat them as bare numbers in 18 `maxLength` attributes, for example `RemindersPage.tsx:168` (300), `TodosPage.tsx:88` (200), `NotesPage.tsx:306` (10,000), and `ChatPage.tsx:453` writes 8000 although `MESSAGE_LIMIT` is exported from `api.ts:66`.
+Fix: named numbers in the protocol (`TODO_TITLE_MAX`), used by the shape and by the field.
+
+**Q2. Defaults written in place. Low.**
+`core.ts`: `limit: 50` (604), `250` (767), `200` (796), `?? 20` (681), `?? 14` (795), `?? 30` (879), `?? 100` (881), `366` (766), `30_000` (913); `chat.ts:220` `.limit(100)`. Fix: name them beside their handlers as S1 moves them.
+
+**Q3. 47 non-null assertions. Low.**
+Most are provably safe. The ones on shared, changing state are worth replacing: `core.ts:608` (`todayEvents!`), `chat.ts:298`, `tasks.ts:343`, `main/index.ts:289` (`supervisor!`).
+
+**Q4. Leftovers. Low.**
+- Three `eslint-disable` comments for a linter that is not installed: `gateway/tool.ts:73`, `stores/memory.ts:197`, `renderer/src/lib/useList.ts:39`.
+- Unused variable `trial` at `apps/desktop/tests/listen-trial/run.ts:47`.
+- No commented-out code, no TODO or FIXME, no `@ts-ignore` anywhere in source.
+
+**Q5. Two switches do not name every case. Low.**
+`voice-session.ts:329`, `google/oauth.ts:189`. Probably intended; an explicit `default` with a comment would say so.
+
+Naming, comments and types are consistent and need nothing: one `any` in the whole source (`AnyTool`, explained), one `as unknown as`.
+
+### Robustness
+
+**R1. Five requests from the main process fail silently. Medium.**
+`main/index.ts:333` (wake), `:362` (snooze from a notification), `:438` (a spoken answer), `:460` (telling the core approve by voice changed), `:773` (Pause from the menu bar), each ending `.catch(() => {})`. All fail safe. But a Pause chosen in the menu bar that does not reach the core is neither logged nor shown.
+Fix: log each through one helper. Re-reading the paused state after a failed Pause would be a change in behaviour, so that part is a question below.
+
+**R2. Logging is `console.error` with hand-written prefixes. Low.**
+15 calls in 7 files (`[main]`, `[core]`, `[self-test]`). There is no logger and no levels. For a desktop app that is enough; one ten-line `log.ts` per process would put the prefix in one place. Nothing sensitive was found being logged: `native.ts` redacts provider errors, and the activity log's own rules are tested.
+
+**R3. The log head is not awaited on close. Low, a question.**
+`core.ts:922`: `void audit.flushHead().catch(() => {})` and then the database closes. If the save to the Keychain fails or is cut off at quit, the head on record is stale. I have not checked what the next start makes of that.
+
+The 71 places where an error is caught without being looked at were read one by one. Almost all are deliberate and commented ("a failed check never loosens anything"). Input is validated with strict zod shapes at the bridge, in the core and in the gateway. I found no file, timer or window left open in the paths I read.
+
+### Security and configuration
+
+**C1. Fourteen test switches, each read with its own "not when packaged" guard. Medium. Boundary.**
+`ASSISTANT_USER_DATA`, `ASSISTANT_ENGINE` and twelve `ASSISTANT_E2E_*` variables are read in `main/index.ts` (11 reads), `listening.ts:125`, `speaking.ts:61`, `reminder-card.ts:74` and `notifications.ts:25`. I checked each: every one is ignored in an installed build today, and `npm run package:verify` looks for test switches. But the rule holds because fifteen separate reads each remember to say `app.isPackaged ? undefined : ...`.
+Fix: one `dev-switches.ts` whose only function returns nothing when packaged, and no other file reads `process.env['ASSISTANT_...']`. Then the rule is true by construction and a unit test can pin it.
+
+**C2. Nothing else found.**
+No keys, tokens or passwords in the code. Outside addresses are fixed in `integrations/google/endpoints.ts` and `engines/vendors.ts`. No shell commands, no `eval`, no HTML set from strings. SQL goes through drizzle with bound values; the two `pragma` lines in `db/client.ts:40-41` take a constant and a key the app made itself. The core is started as a utility process with a fixed entry file.
+
+### Dependencies and tooling
+
+**T1. No linter, no formatter, no coverage, no pre-commit hook. Medium.**
+The code is clean without them (6 lint errors, no floating promises), which says the habits are good; a linter would keep it so as the code grows. Two costs to weigh: adding one is a dependency, which CLAUDE.md makes a recorded decision; and `typescript` here is version 7, which has no JavaScript API, so typescript-eslint needs TypeScript 5 installed beside it for its parser.
+Proposal: ESLint with a short rule list (unused code, floating promises, exhaustive switches, a complexity warning at 25) and `@vitest/coverage-v8`. Prettier only if wanted, in one commit of its own: it would touch about 124 files.
+
+**T2. One provider library is not fixed to an exact version. Medium.**
+`packages/core/package.json`: `"@anthropic-ai/claude-agent-sdk": "^0.3.327"`. CLAUDE.md says the provider libraries stay fixed to exact versions; the three `@ai-sdk/*` and `ai` are. The lockfile holds it at 0.3.327 for `npm ci`, but `npm install` may move it (0.3.332 is out).
+Fix: drop the caret. Owner's call, since it is a dependency line.
+
+**T3. Two compiler checks could be switched on for the price of one fix. Low.**
+`noUnusedLocals` and `noUnusedParameters` in `tsconfig.base.json` (see Q4).
+
+**T4. Three measurement harnesses live under `tests/`. Low, a question.**
+`apps/desktop/tests/wake-trial` (730 lines, left out of the type check as "throwaway"), `listen-trial`, `interrupt-trial`. They are not tests. Keep, move to `apps/desktop/trials/`, or remove.
+
+**T5. The unit run prints 44 lines of one warning. Low.**
+The AI SDK warns, in the tests that use the stand-in for Google's models (`native.test.ts`, `providers.test.ts`), that tool calls are replayed to a Gemini 3 model without a `thoughtSignature`. It may only be the stand-in provider not sending one. Worth ten minutes to confirm it is the stand-in and not `engines/native.ts` dropping something a real Gemini turn needs; either way the noise would hide a real warning. Not a refactoring item.
+
+### Tests
+
+**X1. The tests check behaviour.**
+933 tests, about 3.4 assertions each, no `vi.mock`, `vi.fn` or `vi.spyOn` anywhere: stand-in servers for Google and the providers are used instead. Four weak matchers in all (`toBeTruthy`, `toBeDefined`, all in `launch.test.ts`). Names state what holds. Nothing to fix.
+
+**X2. The app tests are one 3,055-line file sharing one running app. Medium, a question.**
+`apps/desktop/tests/e2e/launch.test.ts:74`: one `beforeAll` starts the app for all 128 tests, so they share state and run in order, and an early failure can make later ones fail for no reason of their own. Splitting by area (the `describe` blocks at 123, 281, 480, ...) with a shared launch helper would cost one app start per file. I would not do this as part of the refactor unless asked: the file works, and moving tests is not free of risk.
+
+**X3. Unit coverage of the desktop app is thin. Medium.**
+See the table in Phase 1. Before S5, S8 and C1 touch a file, the pure part being moved gets unit tests first (`standaloneRow`, the settings checks in `host-settings.ts:98`, the dev-switch helper).
+
+**X4. Two helpers are written twice. Low.**
+`decisions` and `activity`, across `agent.test.ts`, `notes.test.ts`, `google.test.ts` and `providers.test.ts`; they belong in `packages/core/tests/helpers.ts`.
+
+### Performance
+
+Only where it is plain, and none of it matters at the size of one person's data:
+
+- `chat.ts:226` (`usage`) reads every assistant message ever stored and filters by date in JavaScript, on each call. The date belongs in the query.
+- `chat.ts:246` (`#replayed`) loads a whole conversation to keep the last 20 messages, and `send` also runs `#readOutside` once or twice.
+- `stores/todos.ts:45` loads all todos and filters in memory; `#requireNote` (135) loads every note title to check one id, and each add or update loads them again for the reply.
+
+Low. Fix when the code is next touched.
+
+## Prioritized plan
+
+Ordered by what it gives against what it risks. Each line is one commit or a short run of commits, with `npm run typecheck && npm test && npm run test:e2e` after each. Steps marked Boundary are planned first and get `/security-review` before they are pushed, as CLAUDE.md requires.
+
+### A. Small, safe, done first
+
+| # | Step | Finding | Risk |
+|---|---|---|---|
+| A1 | The saved-approval reason becomes an exported constant (or a flag on the decision). | D3 | Low. Boundary. |
+| A2 | One `MS_PER_DAY`; one conversation insert; one tool-to-engine helper. | D4 | Low |
+| A3 | `ToolError` moves to `core/src/errors.ts`; shared desktop code moves to `apps/desktop/src/shared/`. | S10 | Low |
+| A4 | Named field limits in the protocol, used by the shapes and the screens. | Q1 | Low |
+| A5 | One `refusing(...)` wrapper in `core.ts`; `chat.ts` and `tasks.ts` throw domain errors that it translates. | D1 | Low |
+| A6 | Stale `eslint-disable` comments and the unused variable go; needless `export`s are dropped. | Q4, D7 | Low |
+
+### B. The big functions that have strong tests
+
+| # | Step | Finding | Risk |
+|---|---|---|---|
+| B1 | `core.ts` handlers move to `core/src/api/`, one area per commit; named defaults and a `logged` helper as they move. | S1, D2, Q2 | Low to medium: mechanical, and every request is exercised by the core tests. |
+| B2 | `protocol/src/api.ts` splits into four files behind the same exports. | S7 | Low |
+| B3 | The gateway's `execute` is cut into named steps, order and wording unchanged, one helper per commit. | S2 | Medium. Boundary. 36 gateway tests and the conformance suite pin it. |
+| B4 | The chat's `#run` and the task's `#execute` are cut into one attempt and the hand-over decisions. | S3 | Medium |
+
+### C. The desktop app, tests first
+
+| # | Step | Finding | Risk |
+|---|---|---|---|
+| C1 | One `dev-switches.ts`, with a unit test that a packaged build gets nothing. | C1 | Medium. Boundary. |
+| C2 | One `lockedSession` for the four windows. | S6 | Medium. Boundary. |
+| C3 | `main/index.ts` splits into dialogs, tray and window. | S5 | Medium. Boundary. App tests only. |
+| C4 | The listening stand-in moves out of `createListening`. | S4 | Medium. Boundary. |
+| C5 | Screens: a shared `useAction` hook and error note; `AccountSettings` and `PermissionsPage` split by component; `standaloneRow` becomes a table, unit tests first. | S8, X3 | Medium. App tests only for the components. |
+| C6 | Dropped failures in the main process are logged. | R1 | Low |
+
+### D. Tooling, each needing your decision
+
+| # | Step | Finding |
+|---|---|---|
+| D1 | ESLint with a short rule list, run in CI. A dependency and a DECISIONS entry. | T1 |
+| D2 | `@vitest/coverage-v8`, so later reviews have numbers. A dependency and a DECISIONS entry. | T1, X3 |
+| D3 | `noUnusedLocals` and `noUnusedParameters` on. | T3 |
+| D4 | The agent SDK fixed to an exact version. | T2 |
+
+### Not proposed
+
+- A base class for the stores (D5), merging the chat and task loops (S3), or reshaping the voice session (S9): each would trade clear code for less of it.
+- A mass reformat with Prettier, unless you want it.
+- Splitting `launch.test.ts` (X2), unless you want it.
+- The stricter compiler flags that give 30 errors.
+
+## Questions before Phase 3
+
+1. **Tooling (D1, D2):** may I add ESLint and the coverage provider as dev dependencies, with DECISIONS entries? And Prettier, yes or no?
+2. **Boundary steps (A1, B3, C1 to C4):** these touch the gateway and the main process. I will plan each, commit, run `/security-review`, and only then push. Is that the process you want on this branch, and should the branch be pushed to `origin` at all (CLAUDE.md says work goes straight to `main`)?
+3. **R1:** after a Pause from the menu bar fails, should the menu re-read the real state? That is a small change in behaviour, so it is yours to decide; logging alone is not.
+4. **X2:** leave `launch.test.ts` as one file, or split it?
+5. **T4:** keep the three trial harnesses where they are, move them, or remove them?
+6. **T2:** fix `@anthropic-ai/claude-agent-sdk` to 0.3.327 exactly?
+7. **Scope:** all of A to C, or A and B first with C as a second round? A and B are about 20 commits; C is about 12 more and leans on the slow app tests.
