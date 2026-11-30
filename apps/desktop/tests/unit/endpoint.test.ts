@@ -50,22 +50,6 @@ describe('end of speech', () => {
     expect(feed(endpointer, [...run(500, QUIET), ...run(100, SPEECH), ...run(2000, QUIET)])).toEqual([]);
   });
 
-  it('drops clicks that never last, however many, once an unbroken run is asked for', () => {
-    // Key clicks: one loud frame, then quiet, again and again for six seconds.
-    const typing = Array.from({ length: 190 }, (_, i) => (i % 4 === 0 ? SPEECH : QUIET));
-    const frames = [...run(500, QUIET), ...typing, ...run(2000, QUIET)];
-    // As it was: enough loud frames in all, so it passed for speech.
-    expect(feed(new Endpointer({ frameMs: FRAME_MS }), frames)).toHaveLength(1);
-    expect(feed(new Endpointer({ frameMs: FRAME_MS, minRunMs: 130 }), frames)).toEqual([]);
-  });
-
-  it('keeps a short word, and a sentence, when an unbroken run is asked for', () => {
-    const word = new Endpointer({ frameMs: FRAME_MS, minSpeechMs: 150, minRunMs: 130 });
-    expect(feed(word, [...run(500, QUIET), ...run(260, SPEECH), ...run(2000, QUIET)])).toHaveLength(1);
-    const sentence = new Endpointer({ frameMs: FRAME_MS, minRunMs: 130 });
-    expect(feed(sentence, [...run(500, QUIET), ...talk(3000), ...run(2000, QUIET)])).toHaveLength(1);
-  });
-
   it('keeps hearing a voice that goes on for a long time', () => {
     const endpointer = new Endpointer({ frameMs: FRAME_MS, maxStretchMs: 600_000 });
     feed(endpointer, [...run(2000, QUIET), ...talk(120_000)]);

@@ -24,7 +24,8 @@ import { isResume } from '../listen/resume';
  * else: it is no request and no answer. Fixed words end it.
  *
  * The wait for a request, after the phrase alone or after a reply, ends on
- * the clock or on a closing word said alone. When it ends, what the page is
+ * the clock or on a closing word said alone; after a reply, a filler said
+ * alone is ignored, since typing is written as one. When it ends, what the page is
  * still reading is dropped, so nothing heard without the phrase is taken as
  * having followed it; a sentence under way just then is waited for once (D-134).
  *
@@ -97,6 +98,17 @@ export const CLOSING_WORDS: readonly string[] = [
 ];
 const CLOSING = new Set(CLOSING_WORDS);
 
+/**
+ * What the speech model writes for typing, and what is said only to fill a
+ * pause (D-134). A minute of the owner's typing, heard as the microphone is
+ * when it has just opened, came back as "Okay." in eleven stretches of
+ * twelve. After a reply the microphone opens by itself, so there a stretch
+ * that is only one of these is no request: nothing is sent and the wait runs
+ * on. After the wake phrase it is still sent, since that was said on purpose.
+ */
+export const FILLER_WORDS: readonly string[] = ['okay', 'ok', 'hmm', 'oh'];
+const FILLER = new Set(FILLER_WORDS);
+
 /** Lower case, letters and single spaces only, apostrophes dropped: "Yes, please." is "yes please", "That's all." is "thats all". */
 function plain(text: string): string {
   return text
@@ -122,6 +134,11 @@ export function isNeverMind(text: string): boolean {
 /** The whole of what was said must be one of the closing words (D-134). */
 export function isClosing(text: string): boolean {
   return CLOSING.has(plain(text));
+}
+
+/** The whole of what was heard must be one filler (D-134). */
+export function isFiller(text: string): boolean {
+  return FILLER.has(plain(text));
 }
 
 export interface VoiceSessionActions {
@@ -315,6 +332,8 @@ export class VoiceSession {
       case 'request':
       case 'follow-up': {
         if (text === '') return;
+        // After a reply, a filler alone is most likely typing: it reaches no one and changes nothing (D-134).
+        if (this.#state === 'follow-up' && isFiller(text)) return;
         // Said alone, these end the wait and reach no one (D-134).
         if (isNeverMind(text) || isClosing(text)) {
           this.#go('waiting');

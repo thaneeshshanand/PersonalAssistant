@@ -14,8 +14,10 @@ import {
   answerOf,
   CLOSING_WORDS,
   DICTATION_QUIET_MS,
+  FILLER_WORDS,
   HOLD_CAP_MS,
   isClosing,
+  isFiller,
   READ_BACK_CAP_MS,
   READ_GRACE_MS,
   REPLY_CAP_MS,
@@ -252,6 +254,53 @@ describe('the voice session: ending a conversation (D-134)', () => {
     }
   });
 
+  it('sends nothing for a filler heard alone after a reply, as typing is written, and lets the wait run on', () => {
+    for (const heard of ['Okay.', 'OK', 'Hmm.', 'Oh!']) {
+      ask();
+      replyRead();
+      log.length = 0;
+      session.heard({ text: heard, woke: false });
+      session.heard({ text: heard, woke: false });
+      // Nothing sent, nothing dropped, the microphone untouched.
+      expect(log, heard).toEqual([]);
+      expect(session.state, heard).toBe('follow-up');
+      // The wait is not made longer by it either.
+      clock.advance(REQUEST_WINDOW_MS);
+      expect(session.state, heard).toBe('waiting');
+    }
+    expect(sends()).toEqual([]);
+  });
+
+  it('still takes a request said after a filler was ignored', () => {
+    ask();
+    replyRead();
+    session.heard({ text: 'Okay.', woke: false });
+    session.heard({ text: 'Okay, add eggs too', woke: false });
+    expect(sends()).toEqual(['send:add buy milk', 'send:Okay, add eggs too']);
+  });
+
+  it('takes a filler as a request when it followed the wake phrase', () => {
+    // In one breath with the phrase, and after the phrase alone: both were said on purpose.
+    ask('Okay.');
+    replyRead();
+    clock.advance(REQUEST_WINDOW_MS);
+    session.heard({ text: '', woke: true });
+    session.heard({ text: 'Okay.', woke: false });
+    expect(sends()).toEqual(['send:Okay.', 'send:Okay.']);
+    for (const heard of ['okay then', 'oh no', 'yes', 'no']) expect(isFiller(heard), heard).toBe(false);
+    for (const word of FILLER_WORDS) expect(isFiller(word), word).toBe(true);
+  });
+
+  it('shares no filler with those that end a conversation, answer a request, start or end dictation, or read a reply on', () => {
+    for (const word of FILLER_WORDS) {
+      expect(isClosing(word), word).toBe(false);
+      expect(answerOf(word), word).toBeNull();
+      expect(dictateEnd(word), word).toBeNull();
+      expect(isDictateStart(word), word).toBe(false);
+      expect(isResume(word), word).toBe(false);
+    }
+  });
+
   it('never ends a spoken confirmation or dictation on a closing word', () => {
     ask();
     session.approvalRequested({ id: 'a1', spokenAnswer: true });
@@ -266,6 +315,22 @@ describe('the voice session: ending a conversation (D-134)', () => {
 
 describe('the voice session: the end of the wait for a request (D-134)', () => {
   const sends = (): string[] => log.filter((entry) => entry.startsWith('send'));
+
+  it('sends nothing when typing runs across the end of the wait and is written as a filler', () => {
+    ask();
+    replyRead();
+    session.hearing(true);
+    clock.advance(REQUEST_WINDOW_MS);
+    // Held for the stretch under way, as for a sentence.
+    expect(session.state).toBe('follow-up');
+    session.hearing(false);
+    session.heard({ text: 'Okay.', woke: false });
+    expect(session.state).toBe('follow-up');
+    // The hold is not made longer: it ends when the time for that stretch's words is up.
+    clock.advance(READ_GRACE_MS);
+    expect(session.state).toBe('waiting');
+    expect(sends()).toEqual(['send:add buy milk']);
+  });
 
   it('drops what is still being read when the wait ends, so it is never taken as following the phrase', () => {
     ask();

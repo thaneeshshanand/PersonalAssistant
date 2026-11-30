@@ -17,12 +17,6 @@ export interface EndpointOptions {
   quietMs?: number;
   /** Speech shorter than this is a cough or a click, not words. */
   minSpeechMs?: number;
-  /**
-   * A stretch must hold loud sound unbroken for this long somewhere in it.
-   * Key clicks are loud for an instant each, and many of them add up to
-   * `minSpeechMs` without one ever lasting; a spoken syllable lasts (D-134).
-   */
-  minRunMs?: number;
   /** A stretch is cut here even if speech goes on. */
   maxStretchMs?: number;
   /** How far above the room's quiet a frame must be, in decibels. */
@@ -39,14 +33,11 @@ export interface Stretch {
 
 export const QUIET_MS = 1200;
 export const MIN_SPEECH_MS = 300;
-/** Off until it has been measured on the owner's typing and voice (D-134). */
-export const MIN_RUN_MS = 0;
 export const MAX_STRETCH_MS = 25_000;
 
 export class Endpointer {
   private readonly quietFrames: number;
   private readonly minSpeechFrames: number;
-  private readonly minRunFrames: number;
   private readonly maxStretchFrames: number;
   private readonly aboveQuietDb: number;
   private readonly floorDb: number;
@@ -56,15 +47,11 @@ export class Endpointer {
   private start: number | null = null;
   private lastLoud = 0;
   private loudFrames = 0;
-  /** Loud frames in a row up to this one, and the longest such run in the stretch. */
-  private run = 0;
-  private longestRun = 0;
 
   constructor(options: EndpointOptions) {
     const frames = (ms: number): number => Math.max(1, Math.round(ms / options.frameMs));
     this.quietFrames = frames(options.quietMs ?? QUIET_MS);
     this.minSpeechFrames = frames(options.minSpeechMs ?? MIN_SPEECH_MS);
-    this.minRunFrames = frames(options.minRunMs ?? MIN_RUN_MS);
     this.maxStretchFrames = frames(options.maxStretchMs ?? MAX_STRETCH_MS);
     this.aboveQuietDb = options.aboveQuietDb ?? 15;
     this.floorDb = options.floorDb ?? -45;
@@ -88,17 +75,11 @@ export class Endpointer {
       this.start = this.index;
       this.lastLoud = this.index;
       this.loudFrames = 1;
-      this.run = 1;
-      this.longestRun = 1;
       return null;
     }
     if (loud) {
       this.lastLoud = this.index;
       this.loudFrames += 1;
-      this.run += 1;
-      this.longestRun = Math.max(this.longestRun, this.run);
-    } else {
-      this.run = 0;
     }
     if (this.index - this.start + 1 >= this.maxStretchFrames) return this.close(this.index);
     if (this.index - this.lastLoud >= this.quietFrames) return this.close(this.lastLoud);
@@ -112,11 +93,9 @@ export class Endpointer {
 
   private close(end: number): Stretch | null {
     const stretch = { start: this.start ?? end, end };
-    const enough = this.loudFrames >= this.minSpeechFrames && this.longestRun >= this.minRunFrames;
+    const enough = this.loudFrames >= this.minSpeechFrames;
     this.start = null;
     this.loudFrames = 0;
-    this.run = 0;
-    this.longestRun = 0;
     return enough ? stretch : null;
   }
 }
