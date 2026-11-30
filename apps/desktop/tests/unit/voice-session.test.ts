@@ -510,8 +510,110 @@ describe('the voice session: spoken confirmation', () => {
     session.heard({ text: 'yes', woke: false });
     session.heard({ text: 'yes', woke: true });
     expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
-    expect(session.state).toBe('replying');
     expect(log.at(-1)).toBe('mute');
+  });
+
+  it('goes on saying a request needs a click until it is answered, not that it is listening', () => {
+    ask();
+    session.approvalRequested({ id: 'request-2', spokenAnswer: false });
+    readOut();
+    expect(session.state).toBe('needs-click');
+    expect(last()).toEqual({ state: 'needs-click', approvalId: 'request-2', again: false });
+    // Another request's answer changes nothing.
+    session.approvalResolved('request-9');
+    expect(session.state).toBe('needs-click');
+    session.approvalResolved('request-2');
+    expect(last()).toEqual({ state: 'replying', approvalId: null, again: false });
+  });
+
+  it('goes on saying so when the chat never reads the sentence out', () => {
+    ask();
+    session.approvalRequested({ id: 'request-2', spokenAnswer: false });
+    clock.advance(READ_BACK_CAP_MS);
+    expect(last()).toEqual({ state: 'needs-click', approvalId: 'request-2', again: false });
+    expect(log.filter((entry) => entry.startsWith('listen')).at(-1)).toBe('listen:wake');
+  });
+
+  it('stops saying a request needs a click when its turn ends', () => {
+    ask();
+    session.approvalRequested({ id: 'request-2', spokenAnswer: false });
+    readOut();
+    replyRead();
+    expect(session.state).not.toBe('needs-click');
+    expect(last().approvalId).toBeNull();
+  });
+
+  it('takes a request marked to be read out in full as one a spoken yes may answer (D-137)', () => {
+    ask();
+    session.approvalRequested({ id: 'request-4', spokenAnswer: false, spokenApproval: true });
+    expect(last()).toEqual({ state: 'confirming', approvalId: 'request-4', again: false });
+    expect(log.at(-1)).toBe('mute');
+    readOut();
+    expect(log.at(-1)).toBe('listen:speech');
+    session.heard({ text: 'Yes.', woke: false });
+    expect(log).toContain('resolve:request-4:approve');
+  });
+
+  it('takes silence after a request read out in full as no', () => {
+    ask();
+    session.approvalRequested({ id: 'request-4', spokenAnswer: false, spokenApproval: true });
+    readOut();
+    clock.advance(ANSWER_WINDOW_MS);
+    expect(log).toContain('resolve:request-4:deny');
+    expect(log).not.toContain('resolve:request-4:approve');
+  });
+
+  it('never cuts a long read-out short: the answer is listened for only once it has all been read', () => {
+    ask();
+    session.approvalRequested({ id: 'request-4', spokenAnswer: false, spokenApproval: true });
+    session.speaking('page', true);
+    clock.advance(READ_BACK_CAP_MS + 30_000);
+    expect(log.at(-1)).toBe('mute');
+    session.heard({ text: 'yes', woke: false });
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+    session.speaking('page', false);
+    expect(log.at(-1)).toBe('listen:speech');
+    clock.advance(ANSWER_WINDOW_MS - 1);
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+    clock.advance(1);
+    expect(log).toContain('resolve:request-4:deny');
+  });
+
+  it('leaves a read-out that outlasts the longest reading to a click, and never opens the microphone on it', () => {
+    ask();
+    session.approvalRequested({ id: 'request-4', spokenAnswer: false, spokenApproval: true });
+    session.speaking('page', true);
+    clock.advance(SPEAKING_CAP_MS);
+    expect(last()).toEqual({ state: 'needs-click', approvalId: 'request-4', again: false });
+    expect(log.filter((entry) => entry.startsWith('listen')).at(-1)).toBe('listen:wake');
+    session.heard({ text: 'yes', woke: false });
+    clock.advance(ANSWER_WINDOW_MS);
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+  });
+
+  it('counts the time for an answer only while the microphone is on', () => {
+    confirm();
+    readOut();
+    clock.advance(ANSWER_WINDOW_MS - 1_000);
+    // Something else is read aloud: nothing can be heard, so no time is used.
+    session.speaking('page', true);
+    expect(log.at(-1)).toBe('mute');
+    clock.advance(ANSWER_WINDOW_MS * 2);
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+    session.speaking('page', false);
+    expect(log.at(-1)).toBe('listen:speech');
+    clock.advance(ANSWER_WINDOW_MS - 1);
+    expect(log.filter((entry) => entry.startsWith('resolve'))).toEqual([]);
+    clock.advance(1);
+    expect(log).toContain('resolve:request-1:deny');
+  });
+
+  it('treats a request marked to be read out in full as needing a click in a language without confirmation words', () => {
+    session.disable();
+    session.enable({ english: false });
+    ask();
+    session.approvalRequested({ id: 'request-5', spokenAnswer: false, spokenApproval: true });
+    expect(session.state).toBe('needs-click');
   });
 
   it('treats a spoken confirmation as needing a click in a language without confirmation words', () => {

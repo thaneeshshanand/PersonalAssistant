@@ -298,7 +298,10 @@ describe('gateway: a spoken turn (D-109)', () => {
   let rules: RuleStore;
 
   /** A gateway of its own, with a spoken timeout shorter than the ordinary one and a check that counts its calls. */
-  function spokenGateway(timeouts: { ordinary: number; spoken: number } = { ordinary: 2000, spoken: 2000 }): ToolGateway {
+  function spokenGateway(
+    timeouts: { ordinary: number; spoken: number } = { ordinary: 2000, spoken: 2000 },
+    options: { voiceApproval?: () => boolean; verdict?: 'ok' | 'suspicious' | 'dangerous' } = {},
+  ): ToolGateway {
     const clock = fixedClock();
     spokenRequests = [];
     reviewed = [];
@@ -312,7 +315,7 @@ describe('gateway: a spoken turn (D-109)', () => {
     const judge = {
       review: async (input: { tool: string }) => {
         reviewed.push(input.tool);
-        return { verdict: 'ok' as const, reason: 'Fine.' };
+        return { verdict: options.verdict ?? ('ok' as const), reason: 'Fine.' };
       },
     } as unknown as RiskJudge;
     const note = (name: string, effect: 'write' | 'destructive', baseRisk: 1 | 2) =>
@@ -337,6 +340,7 @@ describe('gateway: a spoken turn (D-109)', () => {
       approvals: broker,
       rules,
       judge,
+      voiceApproval: options.voiceApproval,
       onRulesChanged: () => {},
       onInternalError: (error) => internalErrors.push(error),
       tools: [
@@ -478,5 +482,143 @@ describe('gateway: a spoken turn (D-109)', () => {
   it('cannot resolve a request that is not pending', () => {
     spokenGateway();
     expect(broker.resolveSpoken('no-such-request', 'approve')).toBe(false);
+  });
+
+  describe('with approve by voice switched on (D-137)', () => {
+    let on: boolean;
+    const voiceGateway = (verdict: 'ok' | 'suspicious' | 'dangerous' = 'ok') => {
+      on = true;
+      return spokenGateway({ ordinary: 300, spoken: 300 }, { voiceApproval: () => on, verdict });
+    };
+    const tainted = () => ({ tainted: true, writes: 0, private: false });
+
+    it.each([
+      ['a change of risk 2', () => ({ tool: 'note_erase', context: spoken() })],
+      ['a change after outside content', () => ({ tool: 'note_write', context: spoken({ state: tainted() }) })],
+      ['a sixth change in one request', () => ({ tool: 'note_write', context: spoken({ state: { tainted: false, writes: 5, private: false } }) })],
+      ['a capability set to always ask', () => {
+        acl.setState('todos.write', 'ask');
+        return { tool: 'note_write', context: spoken() };
+      }],
+    ])('marks %s to be read out in full, and a spoken yes runs it', async (_label, setup) => {
+      const gw = voiceGateway();
+      const { tool, context } = setup();
+      const pending = gw.execute(tool, { text: 'buy milk' }, context);
+      await expect.poll(() => spokenRequests.length).toBe(1);
+      expect(spokenRequests[0]).toMatchObject({ title: `${tool} "buy milk"`, spokenAnswer: false, spokenApproval: true });
+      expect(executed).toEqual([]);
+      expect(broker.resolveSpoken(spokenRequests[0]!.id, 'approve')).toBe(true);
+      expect((await pending).ok).toBe(true);
+      expect(executed).toEqual([`${tool}:buy milk`]);
+      expect(approvalLog()).toEqual([{ tool, outcome: 'approved', always: false, via: 'voice' }]);
+      // It was checked exactly as the same request typed would have been.
+      expect(reviewed).toEqual([tool]);
+    });
+
+    it('refuses the change on a spoken no, and when nobody answers', async () => {
+      const gw = voiceGateway();
+      const pending = gw.execute('note_erase', { text: 'old note' }, spoken());
+      await expect.poll(() => spokenRequests.length).toBe(1);
+      expect(broker.resolveSpoken(spokenRequests[0]!.id, 'deny')).toBe(true);
+      expect((await pending).ok).toBe(false);
+      const unanswered = await gw.execute('note_erase', { text: 'old note' }, spoken());
+      expect(unanswered.content).toContain('in time');
+      expect(executed).toEqual([]);
+    });
+
+    it('never saves a standing approval on a spoken yes, though the card still offers one for a click', async () => {
+      const gw = voiceGateway();
+      const pending = gw.execute('note_erase', { text: 'old note' }, spoken());
+      await expect.poll(() => spokenRequests.length).toBe(1);
+      expect(spokenRequests[0]!.alwaysAllowLabel).toBe('Always note_erase "old note"');
+      expect(broker.resolveSpoken(spokenRequests[0]!.id, 'approve')).toBe(true);
+      expect((await pending).ok).toBe(true);
+      expect(rules.list()).toEqual([]);
+    });
+
+    it('still asks after a planted instruction was read, and runs nothing without the yes', async () => {
+      const gw = voiceGateway();
+      const context = spoken();
+      expect((await gw.execute('inbox_read', {}, context)).ok).toBe(true);
+      const pending = gw.execute('note_write', { text: 'pwned' }, context);
+      await expect.poll(() => spokenRequests.length).toBe(1);
+      // What is read out is the checked request, with why it is asked.
+      expect(spokenRequests[0]).toMatchObject({ title: 'note_write "pwned"', spokenApproval: true });
+      expect(spokenRequests[0]!.reasons).toContain('Content from outside sources has been read in this conversation.');
+      expect(broker.resolveSpoken(spokenRequests[0]!.id, 'deny')).toBe(true);
+      expect((await pending).ok).toBe(false);
+      expect(executed).toEqual([]);
+    });
+
+    it('needs a click for what the second check calls dangerous, and may be answered aloud for what it calls suspicious', async () => {
+      const dangerous = voiceGateway('dangerous');
+      const refused = dangerous.execute('note_erase', { text: 'old note' }, spoken());
+      await expect.poll(() => spokenRequests.length).toBe(1);
+      expect(spokenRequests[0]).toMatchObject({ risk: 3, spokenAnswer: false, spokenApproval: false });
+      expect(broker.resolveSpoken(spokenRequests[0]!.id, 'approve')).toBe(false);
+      expect((await refused).ok).toBe(false);
+
+      const suspicious = voiceGateway('suspicious');
+      const pending = suspicious.execute('note_erase', { text: 'old note' }, spoken());
+      await expect.poll(() => spokenRequests.length).toBe(1);
+      expect(spokenRequests[0]).toMatchObject({ spokenAnswer: false, spokenApproval: true });
+      expect(spokenRequests[0]!.secondOpinion).toMatchObject({ verdict: 'suspicious' });
+      expect(broker.resolveSpoken(spokenRequests[0]!.id, 'approve')).toBe(true);
+      expect((await pending).ok).toBe(true);
+      expect(executed).toEqual(['note_erase:old note']);
+    });
+
+    it('takes a doubt about a change a saved approval covers to the full read-out, never the short yes', async () => {
+      const gw = voiceGateway('suspicious');
+      rules.add('note_erase', 'old note', 'Always note_erase "old note"');
+      const pending = gw.execute('note_erase', { text: 'old note' }, spoken());
+      await expect.poll(() => spokenRequests.length).toBe(1);
+      expect(spokenRequests[0]).toMatchObject({ spokenAnswer: false, spokenApproval: true, alwaysAllowLabel: null });
+      expect(broker.resolveSpoken(spokenRequests[0]!.id, 'deny')).toBe(true);
+      expect((await pending).ok).toBe(false);
+    });
+
+    it.each([
+      ['paused meanwhile', () => acl.setPaused(true), (_context: TurnContext) => {}],
+      ['the capability was switched off meanwhile', () => acl.setState('todos.write', 'off'), (_context: TurnContext) => {}],
+      ['approve by voice was switched off meanwhile', () => { on = false; }, (_context: TurnContext) => {}],
+      ['outside content was read meanwhile, so the risk is higher than was read out', () => {}, (context: TurnContext) => { context.state.tainted = true; }],
+    ])('re-checks after the spoken yes and refuses if %s', async (_label, change, touch) => {
+      const gw = voiceGateway();
+      const context = spoken();
+      const pending = gw.execute('note_erase', { text: 'old note' }, context);
+      await expect.poll(() => spokenRequests.length).toBe(1);
+      change();
+      touch(context);
+      expect(broker.resolveSpoken(spokenRequests[0]!.id, 'approve')).toBe(true);
+      expect((await pending).ok).toBe(false);
+      expect(executed).toEqual([]);
+    });
+
+    it('marks nothing for a typed turn or an unattended run, so neither can be answered aloud', async () => {
+      const gw = voiceGateway();
+      const typed = gw.execute('note_erase', { text: 'old note' }, turn());
+      await expect.poll(() => spokenRequests.length).toBe(1);
+      expect(spokenRequests[0]).toMatchObject({ spokenAnswer: false, spokenApproval: false });
+      expect(broker.resolveSpoken(spokenRequests[0]!.id, 'approve')).toBe(false);
+      expect((await typed).ok).toBe(false);
+      const unattended = await gw.execute('note_erase', { text: 'old note' }, spoken({ mode: 'unattended' }));
+      expect(spokenRequests).toHaveLength(1);
+      expect(unattended.content).toContain('unattended');
+      expect(executed).toEqual([]);
+    });
+
+    it('counts a switch that cannot be read as off', async () => {
+      const gw = spokenGateway({ ordinary: 200, spoken: 200 }, {
+        voiceApproval: () => {
+          throw new Error('unreadable');
+        },
+      });
+      const pending = gw.execute('note_erase', { text: 'old note' }, spoken());
+      await expect.poll(() => spokenRequests.length).toBe(1);
+      expect(spokenRequests[0]!.spokenApproval).toBe(false);
+      expect(broker.resolveSpoken(spokenRequests[0]!.id, 'approve')).toBe(false);
+      expect((await pending).ok).toBe(false);
+    });
   });
 });

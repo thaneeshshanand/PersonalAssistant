@@ -1449,7 +1449,7 @@ describe('voice', () => {
     await expect.poll(async () => (await heard()).said).toEqual(['Added "still heard" to your list.']);
     await finishSpeaking();
     await goTo('Settings');
-    expect(await page.getByTestId('voice-settings').getByLabel('Voice').inputValue()).toBe('');
+    expect(await page.getByTestId('voice-settings').getByLabel('Voice', { exact: true }).inputValue()).toBe('');
     expect(await setSpeech({ voice: null })).toMatchObject({ ok: true });
   });
 
@@ -1899,7 +1899,7 @@ describe('voice', () => {
     it('reads code-free sentences in the chosen voice and speed', async () => {
       await goTo('Settings');
       const settings = page.getByTestId('voice-settings');
-      await settings.getByLabel('Voice').selectOption('bf_emma');
+      await settings.getByLabel('Voice', { exact: true }).selectOption('bf_emma');
       await settings.getByRole('radio', { name: 'Faster' }).click();
       await expect.poll(() => settings.getByRole('radio', { name: 'Faster' }).getAttribute('aria-checked')).toBe('true');
       clearSpoken();
@@ -1909,7 +1909,7 @@ describe('voice', () => {
       await finishNatural();
       await stopSpeaking().waitFor({ state: 'detached' });
       await goTo('Settings');
-      await settings.getByLabel('Voice').selectOption('af_heart');
+      await settings.getByLabel('Voice', { exact: true }).selectOption('af_heart');
       await settings.getByRole('radio', { name: 'Normal' }).click();
       await expect.poll(() => settings.getByRole('radio', { name: 'Normal' }).getAttribute('aria-checked')).toBe('true');
     });
@@ -2138,16 +2138,16 @@ describe('voice', () => {
         await settings.getByRole('radio', { name: 'Faster' }).click();
         await expect.poll(() => settings.getByRole('radio', { name: 'Faster' }).getAttribute('aria-checked')).toBe('true');
         // The voices arrive a moment after the window opens.
-        const options = settings.getByLabel('Voice').locator('option');
+        const options = settings.getByLabel('Voice', { exact: true }).locator('option');
         await expect.poll(() => options.count(), { timeout: 10_000 }).toBeGreaterThan(1);
         voice = (await options.nth(1).getAttribute('value')) ?? '';
-        await settings.getByLabel('Voice').selectOption(voice);
-        await expect.poll(() => settings.getByLabel('Voice').inputValue()).toBe(voice);
+        await settings.getByLabel('Voice', { exact: true }).selectOption(voice);
+        await expect.poll(() => settings.getByLabel('Voice', { exact: true }).inputValue()).toBe(voice);
         // And the natural voice, with a voice of its own.
         await settings.getByRole('radio', { name: 'Natural voice' }).click();
         await expect.poll(() => settings.getByRole('radio', { name: 'Natural voice' }).getAttribute('aria-checked')).toBe('true');
-        await settings.getByLabel('Voice').selectOption('bm_george');
-        await expect.poll(() => settings.getByLabel('Voice').inputValue()).toBe('bm_george');
+        await settings.getByLabel('Voice', { exact: true }).selectOption('bm_george');
+        await expect.poll(() => settings.getByLabel('Voice', { exact: true }).inputValue()).toBe('bm_george');
       } finally {
         await first.close();
       }
@@ -2165,9 +2165,9 @@ describe('voice', () => {
         await expect.poll(() => settings.getByRole('checkbox', { name: 'Speak replies' }).isChecked()).toBe(true);
         expect(await settings.getByRole('radio', { name: 'Faster' }).getAttribute('aria-checked')).toBe('true');
         await expect.poll(() => settings.getByRole('radio', { name: 'Natural voice' }).getAttribute('aria-checked')).toBe('true');
-        expect(await settings.getByLabel('Voice').inputValue()).toBe('bm_george');
+        expect(await settings.getByLabel('Voice', { exact: true }).inputValue()).toBe('bm_george');
         await settings.getByRole('radio', { name: 'Mac voices' }).click();
-        await expect.poll(() => settings.getByLabel('Voice').inputValue(), { timeout: 10_000 }).toBe(voice);
+        await expect.poll(() => settings.getByLabel('Voice', { exact: true }).inputValue(), { timeout: 10_000 }).toBe(voice);
       } finally {
         await second.close();
       }
@@ -2224,8 +2224,11 @@ describe('voice', () => {
         (todo) => todo.title,
       );
     const pendingApprovals = async () =>
-      ((await request('approvals.pending')) as unknown as { result: { approvals: Array<{ id: string; title: string; spokenAnswer: boolean }> } })
-        .result.approvals;
+      (
+        (await request('approvals.pending')) as unknown as {
+          result: { approvals: Array<{ id: string; title: string; spokenAnswer: boolean; spokenApproval: boolean }> };
+        }
+      ).result.approvals;
     /** Says the wake phrase and a request, and waits for the session to start reading the confirmation. */
     const askAloud = async (todo: string, state: 'confirming' | 'needs-click' = 'confirming') => {
       await finishSpeaking();
@@ -2451,8 +2454,14 @@ describe('voice', () => {
       hearNext('add todo from the same chat');
       await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'needs-click' });
       const [clicked] = await pendingApprovals();
-      expect(clicked).toMatchObject({ spokenAnswer: false });
+      expect(clicked).toMatchObject({ spokenAnswer: false, spokenApproval: false });
+      // Once the sentence has been read it goes on saying it needs a click, not that it is listening.
+      await expect.poll(async () => (await heard()).said, { timeout: 5_000 }).toContain('This needs your approval in the app.');
+      await finishSpeaking();
+      await page.waitForTimeout(600);
+      expect(await lastState()).toMatchObject({ state: 'needs-click', approvalId: clicked!.id });
       await page.getByTestId('approval-card').getByRole('button', { name: 'Deny' }).click();
+      await expect.poll(lastState, { timeout: 5_000 }).toMatchObject({ state: 'replying', approvalId: null });
       await expect.poll(pendingApprovals, { timeout: 10_000 }).toEqual([]);
       await backToWaiting();
 
@@ -2509,6 +2518,8 @@ describe('voice', () => {
         expect(await pendingApprovals()).toHaveLength(1);
         expect(await todoTitles()).not.toContain('clicked one');
         expect(await page.getByTestId('spoken-answer').count()).toBe(0);
+        // It goes on saying it needs a click for as long as the request waits.
+        expect(await lastState()).toMatchObject({ state: 'needs-click', approvalId: asked!.id });
         hearNext();
         // The card's buttons are the way to answer it.
         await page.getByTestId('approval-card').getByRole('button', { name: 'Deny' }).click();
@@ -2517,6 +2528,121 @@ describe('voice', () => {
       } finally {
         await request('permissions.set', { id: 'todos.write', state: 'auto' });
       }
+    });
+
+    describe('approve by voice (D-137)', () => {
+      const noteBody = async (id: string) =>
+        ((await request('notes.get', { id })) as unknown as { result: { body: string } }).result.body;
+      const approveByVoice = async () =>
+        ((await request('host.settings.get')) as unknown as { result: { approveByVoice: boolean } }).result.approveByVoice;
+
+      it('is switched on only by a yes in the native dialog, and the page cannot tell the core itself', async () => {
+        writeFileSync(confirmFile, 'no');
+        expect(await setSpeech({ approveByVoice: true })).toMatchObject({ ok: true, result: { approveByVoice: false } });
+        expect(await approveByVoice()).toBe(false);
+        // The core takes the switch from the main process only (well-formed, so the refusal is about who asks).
+        expect(await request('voice.approval', { on: true })).toMatchObject({ ok: false, error: { code: 'unknown_method' } });
+        expect(await setSpeech({ approveByVoice: 'yes' })).toMatchObject({ ok: false, error: { code: 'invalid_params' } });
+      });
+
+      it('reads a request that would need a click in full, and a spoken yes adds the line, the window hidden', async () => {
+        const made = (await request('notes.add', { title: 'Grocery list', body: 'milk' })) as unknown as { result: { id: string } };
+        const id = made.result.id;
+        writeFileSync(confirmFile, 'yes');
+        expect(await setSpeech({ approveByVoice: true })).toMatchObject({ ok: true, result: { approveByVoice: true } });
+        await expect.poll(lastState, { timeout: 12_000 }).toMatchObject({ state: 'waiting' });
+        await finishSpeaking();
+        await forget();
+        await showChat(false);
+        try {
+          // "Is there coffee in the grocery list": the note is read, which is not asked about.
+          hearNext(`Hey Assistant, read note ${id}`);
+          await expect.poll(async () => (await heard()).said.join(' '), { timeout: 10_000 }).toContain('It says');
+          await finishSpeaking();
+          await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'follow-up' });
+
+          // "Add it then": a follow-up in the chat that read the note. It needed a click; now it is read out.
+          await forget();
+          hearNext(`append coffee to note ${id}`);
+          await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'confirming' });
+          const [asked] = await pendingApprovals();
+          expect(asked).toMatchObject({ title: 'Add to note "Grocery list"', spokenAnswer: false, spokenApproval: true });
+          await expect
+            .poll(async () => (await heard()).said, { timeout: 5_000 })
+            .toEqual([
+              'Add to note "Grocery list".',
+              'New line: coffee.',
+              'Content from outside sources has been read in this conversation.',
+              'Say yes to approve, or no.',
+            ]);
+
+          // The microphone is off while it is read out: a "yes" said now is not heard yet.
+          hearNext('Yes.');
+          await page.waitForTimeout(600);
+          expect(await noteBody(id)).not.toContain('coffee');
+          await finishSpeaking();
+          await expect.poll(() => noteBody(id), { timeout: 10_000 }).toContain('coffee');
+          await expect.poll(async () => (await heard()).said.join(' ')).toContain('Added to the note.');
+          // No click, and the window was never shown.
+          expect(await chatVisible()).toBe(false);
+        } finally {
+          await showChat(true);
+        }
+        await backToWaiting();
+        await request('notes.remove', { id });
+      });
+
+      it('takes a spoken no, and silence, as no', async () => {
+        await request('permissions.set', { id: 'todos.write', state: 'ask' });
+        try {
+          const said = 'Say yes to approve, or no.';
+          await finishSpeaking();
+          await forget();
+          hearNext('Hey Assistant, add todo voiced one');
+          await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'confirming' });
+          await expect.poll(async () => (await heard()).said, { timeout: 5_000 }).toContain(said);
+          await finishSpeaking();
+          hearNext('No');
+          await expect.poll(pendingApprovals, { timeout: 10_000 }).toEqual([]);
+          await backToWaiting();
+
+          await forget();
+          hearNext('Hey Assistant, add todo voiced two');
+          await expect.poll(lastState, { timeout: 10_000 }).toMatchObject({ state: 'confirming' });
+          await expect.poll(async () => (await heard()).said, { timeout: 5_000 }).toContain(said);
+          await finishSpeaking();
+          // Eight seconds with nothing said is a no.
+          await expect.poll(pendingApprovals, { timeout: 15_000 }).toEqual([]);
+          await backToWaiting();
+          expect((await todoTitles()).filter((title) => title.startsWith('voiced'))).toEqual([]);
+        } finally {
+          await request('permissions.set', { id: 'todos.write', state: 'auto' });
+        }
+      });
+
+      it('goes off with always listening, and does not come back when that is switched on again', async () => {
+        expect(await approveByVoice()).toBe(true);
+        writeFileSync(confirmFile, 'no');
+        expect(await setSpeech({ alwaysListen: false })).toMatchObject({ ok: true, result: { alwaysListen: false, approveByVoice: false } });
+        // Without always listening it cannot be switched on at all.
+        writeFileSync(confirmFile, 'yes');
+        expect(await setSpeech({ approveByVoice: true })).toMatchObject({ ok: false, error: { code: 'refused' } });
+        expect(await setSpeech({ alwaysListen: true })).toMatchObject({ ok: true, result: { alwaysListen: true, approveByVoice: false } });
+        await expect.poll(lastState, { timeout: 12_000 }).toMatchObject({ state: 'waiting' });
+
+        // Off, the same kind of request needs a click again.
+        await request('permissions.set', { id: 'todos.write', state: 'ask' });
+        try {
+          await askAloud('clicked two', 'needs-click');
+          const [asked] = await pendingApprovals();
+          expect(asked).toMatchObject({ spokenAnswer: false, spokenApproval: false });
+          await page.getByTestId('approval-card').getByRole('button', { name: 'Deny' }).click();
+          await expect.poll(pendingApprovals, { timeout: 10_000 }).toEqual([]);
+          await backToWaiting();
+        } finally {
+          await request('permissions.set', { id: 'todos.write', state: 'auto' });
+        }
+      });
     });
 
     it('refuses to listen for stop words while a Mac voice is the one that reads', async () => {

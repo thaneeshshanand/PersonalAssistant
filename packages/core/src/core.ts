@@ -318,6 +318,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   );
 
   const inbox = new InboxStore(db, clock, changed('inbox'));
+  // "Approve by voice" (D-137). Off until the app's main process says the
+  // user switched it on, and never stored here: a core that starts again
+  // starts with it off.
+  let voiceApproval = false;
   const gateway = new ToolGateway({
     tools: [
       ...createTodoTools(todos, notes),
@@ -333,6 +337,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     approvals,
     rules,
     judge,
+    voiceApproval: () => voiceApproval,
     inbox,
     onRulesChanged: changed('rules'),
     onInternalError,
@@ -894,6 +899,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // broker decides which requests a spoken answer may resolve.
   const handleVoiceRequest = createDispatcher(voiceApi, {
     'approvals.resolveSpoken': ({ id, decision }) => ({ resolved: approvals.resolveSpoken(id, decision) }),
+    'voice.approval': ({ on }) => {
+      if (on !== voiceApproval) {
+        voiceApproval = on;
+        audit.append({ kind: 'voice.approval', actor: 'user', data: { on } });
+      }
+      return { on: voiceApproval };
+    },
   });
   const handleRequest: RpcHandler = (method, params) =>
     isMethodOf(voiceApi, method) ? handleVoiceRequest(method, params) : handleClientRequest(method, params);

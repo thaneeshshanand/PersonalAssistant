@@ -321,6 +321,13 @@ function standaloneRow(entry: ActivityEntry): Row {
         badge: { text: 'You', tone: 'low' },
         detail: null,
       };
+    case 'voice.approval':
+      return {
+        ...base,
+        title: entry.data['on'] === true ? 'Approve by voice switched on' : 'Approve by voice switched off',
+        badge: { text: 'You', tone: 'low' },
+        detail: null,
+      };
     case 'agent.paused':
       return { ...base, title: 'Assistant paused', badge: { text: 'You', tone: 'low' }, detail: null };
     case 'agent.resumed':

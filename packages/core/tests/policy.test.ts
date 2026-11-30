@@ -11,6 +11,7 @@ function input(overrides: {
   writesSoFar?: number;
   hasSavedApproval?: boolean;
   spoken?: boolean;
+  voiceApproval?: boolean;
 }): PolicyInput {
   return {
     tool: {
@@ -28,6 +29,7 @@ function input(overrides: {
       spoken: overrides.spoken ?? false,
     },
     hasSavedApproval: overrides.hasSavedApproval ?? false,
+    voiceApproval: overrides.voiceApproval ?? false,
   };
 }
 
@@ -237,6 +239,82 @@ describe('policy: a spoken turn (D-109)', () => {
 
   it('is ignored for an unattended run', () => {
     expect(decide(input({ mode: 'unattended', spoken: true }))).toEqual(decide(input({ mode: 'unattended' })));
+  });
+});
+
+describe('policy: approve by voice (D-137)', () => {
+  const effects: ToolEffect[] = ['read', 'write', 'destructive', 'outward'];
+  const risks = [0, 1, 2, 3] as const;
+  const states = ['auto', 'ask', 'off'] as const;
+  const flags = [false, true];
+
+  it('changes no decision: it only says which asks of a spoken turn may be answered aloud', () => {
+    let checked = 0;
+    for (const effect of effects)
+      for (const baseRisk of risks)
+        for (const capabilityState of states)
+          for (const paused of flags)
+            for (const tainted of flags)
+              for (const unattended of flags)
+                for (const hasSavedApproval of flags)
+                  for (const writesSoFar of [0, BULK_WRITE_THRESHOLD])
+                    for (const spoken of flags) {
+                      const common = {
+                        effect,
+                        baseRisk,
+                        capabilityState,
+                        paused,
+                        tainted,
+                        mode: unattended ? ('unattended' as const) : ('interactive' as const),
+                        hasSavedApproval,
+                        writesSoFar,
+                        spoken,
+                      };
+                      const off = decide(input({ ...common, voiceApproval: false }));
+                      const on = decide(input({ ...common, voiceApproval: true }));
+                      checked += 1;
+                      // Switched off, nothing is ever marked.
+                      expect(off.spokenApproval).toBe(false);
+                      // Switched on, everything but the mark is the same.
+                      expect({ ...on, spokenApproval: false }).toEqual(off);
+                      // The mark: a spoken turn with someone there, an ask, and not already a short spoken yes.
+                      expect(on.spokenApproval).toBe(spoken && !unattended && on.decision === 'ask' && !on.spokenAnswer);
+                      // So never on an allow or a deny, and never for a typed turn or an unattended run.
+                      if (on.decision !== 'ask' || !spoken || unattended) expect(on.spokenApproval).toBe(false);
+                    }
+    expect(checked).toBe(4 * 4 * 3 * 2 * 2 * 2 * 2 * 2 * 2);
+  });
+
+  it('marks what would need a click: outside content read, a bigger change, a bulk change, a capability set to ask', () => {
+    for (const overrides of [
+      { baseRisk: 2 as const },
+      { tainted: true },
+      { writesSoFar: BULK_WRITE_THRESHOLD },
+      { capabilityState: 'ask' as const },
+      { effect: 'destructive' as const, baseRisk: 3 as const },
+    ]) {
+      expect(decide(input({ ...overrides, spoken: true, voiceApproval: true }))).toMatchObject({
+        decision: 'ask',
+        spokenAnswer: false,
+        spokenApproval: true,
+      });
+      // The same turn typed, or with the switch off, is not marked.
+      expect(decide(input({ ...overrides, voiceApproval: true })).spokenApproval).toBe(false);
+      expect(decide(input({ ...overrides, spoken: true })).spokenApproval).toBe(false);
+    }
+  });
+
+  it('leaves the short spoken yes for a small change as it was', () => {
+    expect(decide(input({ spoken: true, voiceApproval: true }))).toEqual(decide(input({ spoken: true })));
+  });
+
+  it('never lets what is refused be answered aloud', () => {
+    for (const overrides of [{ paused: true }, { capabilityState: 'off' as const }]) {
+      expect(decide(input({ ...overrides, spoken: true, voiceApproval: true }))).toMatchObject({
+        decision: 'deny',
+        spokenApproval: false,
+      });
+    }
   });
 });
 

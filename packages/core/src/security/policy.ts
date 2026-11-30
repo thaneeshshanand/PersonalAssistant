@@ -47,6 +47,12 @@ export interface PolicyInput {
   };
   /** The user previously chose "always allow" for exactly this kind of action. */
   hasSavedApproval: boolean;
+  /**
+   * The user has switched "approve by voice" on (D-137). It never changes
+   * whether something is allowed, asked or refused: it only says that an ask
+   * from a spoken turn may be answered aloud.
+   */
+  voiceApproval?: boolean | undefined;
 }
 
 export interface PolicyDecision {
@@ -65,7 +71,17 @@ export interface PolicyDecision {
    * needs a click, and an allow or deny never has it.
    */
   spokenAnswer: boolean;
+  /**
+   * True only for an "ask" from a spoken, attended turn that would be asked
+   * even if typed, while "approve by voice" is on (D-137). The request is
+   * then read out in full and a spoken yes may answer it. Never together with
+   * `spokenAnswer`, and never on an allow or a deny.
+   */
+  spokenApproval: boolean;
 }
+
+/** What the rules give before the answer's channel is considered. */
+type TypedDecision = Omit<PolicyDecision, 'spokenApproval'>;
 
 export const SPOKEN_CONFIRM_REASON = 'Asked aloud: say yes to confirm.';
 
@@ -84,15 +100,18 @@ export function decide(input: PolicyInput): PolicyDecision {
       reasons: [...typed.reasons, SPOKEN_CONFIRM_REASON],
       canSaveApproval: false,
       spokenAnswer: true,
+      spokenApproval: false,
     };
   }
-  return typed;
+  // The decision is the typed one. Only who may answer an ask changes, and
+  // only when the user switched that on.
+  return { ...typed, spokenApproval: spoken && input.voiceApproval === true && typed.decision === 'ask' };
 }
 
-function decideTyped(input: PolicyInput): PolicyDecision {
+function decideTyped(input: PolicyInput): TypedDecision {
   const { tool, run } = input;
 
-  const deny = (reason: string): PolicyDecision => ({
+  const deny = (reason: string): TypedDecision => ({
     decision: 'deny',
     risk: 4,
     reasons: [reason],

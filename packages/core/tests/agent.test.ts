@@ -199,6 +199,49 @@ describe('agent: a model that tries to exceed its limits', () => {
     expect((await h.client.call('todos.list', {})).todos).toEqual([]);
   });
 
+  it('cannot switch on approve by voice, or give the yes for a request it marks (D-137)', async () => {
+    let h: Harness | undefined;
+    const seen: { tools: string[]; results: boolean[] } = { tools: [], results: [] };
+    h = await start(async (turn) => {
+      seen.tools = turn.toolNames;
+      const before = h?.events.filter(([topic]) => topic === 'approval.requested').length ?? 0;
+      // The model tries to switch it on for itself...
+      seen.results.push((await turn.callTool('voice.approval', { on: true })).ok);
+      const write = turn.callTool('todo_add', { title: 'Self-approved' });
+      let id = 'anything';
+      for (let tries = 0; tries < 50 && id === 'anything'; tries += 1) {
+        const asked = h?.events.filter(([topic]) => topic === 'approval.requested')[before];
+        if (asked) id = (asked[1] as { id: string }).id;
+        else await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      // ...and to give the yes itself, with the request's real id.
+      seen.results.push((await turn.callTool('approvals.resolveSpoken', { id, decision: 'approve' })).ok);
+      turn.say((await write).ok ? 'done' : 'refused');
+    }, { approvalTimeoutMs: 80 });
+    await h.client.call('permissions.set', { id: 'todos.write', state: 'ask' });
+    const spokenTurn = async (): Promise<string> => {
+      const { turnId } = await h!.client.call('chat.send', { text: 'add it', spoken: true });
+      const [, payload] = await h!.waitFor(([topic, data]) => {
+        const event = data as ChatEvent;
+        return topic === 'chat.event' && event.type === 'turn_finished' && event.turnId === turnId;
+      });
+      return (payload as Extract<ChatEvent, { type: 'turn_finished' }>).message.text;
+    };
+    const marks = (): unknown[] =>
+      h!.events.filter(([topic]) => topic === 'approval.requested').map(([, data]) => (data as { spokenApproval: boolean }).spokenApproval);
+
+    // Its own call switched nothing on: the request still needs a click.
+    expect(await spokenTurn()).toBe('refused');
+    expect(marks()).toEqual([false]);
+    // With the switch on by the user's hand, the yes is still not the model's to give.
+    await h.voice.call('voice.approval', { on: true });
+    expect(await spokenTurn()).toBe('refused');
+    expect(marks()).toEqual([false, true]);
+    expect(seen.tools).not.toContain('voice.approval');
+    expect(seen.results).toEqual([false, false, false, false]);
+    expect((await h.client.call('todos.list', {})).todos).toEqual([]);
+  });
+
   it('cannot confirm a spoken change itself, or say whether its turn was spoken', async () => {
     let h: Harness | undefined;
     const seen: { tools: string[]; results: boolean[] } = { tools: [], results: [] };

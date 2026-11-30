@@ -18,7 +18,7 @@ import { EVENT_CHANNEL, forwardEvent, registerIpc } from './ipc';
 import { createListening, type Listening } from './listening';
 import { expectedWords } from './listen-words';
 import { createSpeaking, type Speaking } from './speaking';
-import { savePreferences } from './preferences';
+import { loadPreferences, savePreferences } from './preferences';
 import { VoiceSession } from './voice-session';
 import { installApplicationMenu } from './menu';
 import { showNotice } from './notifications';
@@ -211,6 +211,8 @@ function start(): void {
         paused = (payload as { agent?: { paused?: unknown } }).agent?.paused === true;
         voice?.setPaused(paused);
         refreshTrayMenu();
+        // A core that has just started has approve by voice off until told (D-137).
+        tellCoreApproval(readSettings(preferencesFile).approveByVoice);
       }
       // The page has each event before the voice session acts on it, so a
       // request it is told to read out is already on its list (D-113).
@@ -290,6 +292,7 @@ function start(): void {
       listening,
       speaking,
       confirmAlwaysListen,
+      confirmApproveByVoice,
       onSpeechChanged: (settings) => followSettings(settings),
       onPageSpeaking: (on) => voice?.speaking('page', on),
       dictation: {
@@ -342,7 +345,9 @@ function start(): void {
   /** Stop listening, from the menu bar: always listening is switched off, as in Settings. */
   stopListening = () => {
     try {
-      savePreferences(preferencesFile, { alwaysListen: false });
+      // Approve by voice goes off with it (D-137); it is written only where it had been saved on.
+      const approveOff = loadPreferences(preferencesFile).approveByVoice === true ? { approveByVoice: false } : {};
+      savePreferences(preferencesFile, { alwaysListen: false, ...approveOff });
     } catch {
       // Not saved: it still stops now, and asks again at the next start.
     }
@@ -441,8 +446,22 @@ function createVoiceSession(): VoiceSession {
   });
 }
 
+/**
+ * Tells the core whether a spoken yes may answer a request that needs a click
+ * (D-137). Only the main process can say so, and only from the saved setting,
+ * which a native dialog switched on. If it cannot be said the core keeps it off.
+ */
+function tellCoreApproval(on: boolean): void {
+  approveByVoice = on;
+  void askCore('voice.approval', { on }).catch(() => {});
+}
+
+/** Approve by voice as last saved (D-137). Off until the settings have been read. */
+let approveByVoice = false;
+
 /** Starts, restarts or stops the voice session to match the saved settings. */
 function followSettings(settings: HostSettings): void {
+  tellCoreApproval(settings.approveByVoice);
   if (!voice) return;
   // The words are among what the listening page is started with, so a change to them starts it over.
   const wanted = settings.alwaysListen
@@ -478,11 +497,48 @@ function followForVoice(session: VoiceSession, topic: string, payload: unknown):
     if (event.success && event.data.type === 'turn_finished') session.turnFinished();
   } else if (topic === 'approval.requested') {
     const request = events['approval.requested'].safeParse(payload);
-    if (request.success) session.approvalRequested(request.data);
+    // The switch as this process has it counts too: if the core could not be
+    // told it went off, a request it still marks is one that needs a click.
+    if (request.success) {
+      session.approvalRequested({ ...request.data, spokenApproval: request.data.spokenApproval && approveByVoice });
+    }
   } else if (topic === 'approval.resolved') {
     const resolved = events['approval.resolved'].safeParse(payload);
     if (resolved.success) session.approvalResolved(resolved.data.id);
   }
+}
+
+/**
+ * Asks, in a native dialog the page cannot answer, before a spoken yes may
+ * answer a request that needs a click (D-137). Tests read the answer from the
+ * same file as for always listening; an installed build always asks.
+ */
+async function confirmApproveByVoice(): Promise<boolean> {
+  const answerFile = app.isPackaged ? undefined : process.env['ASSISTANT_E2E_CONFIRM_FILE'];
+  if (answerFile !== undefined) {
+    try {
+      return readFileSync(answerFile, 'utf8').trim() === 'yes';
+    } catch {
+      return false;
+    }
+  }
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    message: 'Approve requests by voice?',
+    detail:
+      'Today a request that needs your approval waits for a click. With this on, the assistant reads the whole request aloud and a spoken yes approves it. ' +
+      'Any voice that says the wake phrase and then yes counts as yours: a recording, a call or a visitor could approve a bigger change, ' +
+      'such as removing something or changing your calendar. ' +
+      'A request the second check finds dangerous still needs a click.',
+    buttons: ['Keep Approving by Click', 'Approve by Voice'],
+    defaultId: 0,
+    cancelId: 0,
+  };
+  const result =
+    mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()
+      ? await dialog.showMessageBox(mainWindow, options)
+      : await dialog.showMessageBox(options);
+  return result.response === 1;
 }
 
 /**

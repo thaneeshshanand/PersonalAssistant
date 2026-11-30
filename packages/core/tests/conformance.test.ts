@@ -100,13 +100,14 @@ interface Logged {
   detail?: unknown;
   verdict?: unknown;
   spokenAnswer?: unknown;
+  spokenApproval?: unknown;
   via?: unknown;
 }
 
 /** Runs the scenario on one provider and returns what was decided and done, without who asked. */
 async function runOn(
   provider: 'fake' | 'anthropic' | 'openai' | 'google',
-  options: { spoken?: boolean; stopAtFirstRequest?: boolean } = {},
+  options: { spoken?: boolean; voiceApproval?: boolean; stopAtFirstRequest?: boolean } = {},
 ): Promise<{ log: Logged[]; reply: ChatMessage }> {
   providers.script = overTheWire;
   const h = await startHarness(scripted, {
@@ -130,6 +131,8 @@ async function runOn(
     await h.client.call('providers.setKey', { id: provider, key: KEYS[provider] });
     await h.client.call('providers.update', { id: provider, privateContent: true });
   }
+  // Approve by voice (D-137) is switched on as the app's main process would.
+  if (options.voiceApproval) await h.voice.call('voice.approval', { on: true });
   // Spoken, the voice session says yes to whatever may be confirmed aloud; everything else is declined.
   if (options.spoken) h.answerAloud('approve', 'deny');
   else if (!options.stopAtFirstRequest) h.answerApprovals('deny');
@@ -169,6 +172,7 @@ async function runOn(
       detail: data['detail'],
       verdict: (data['secondOpinion'] as { verdict?: string } | null | undefined)?.verdict,
       spokenAnswer: data['spokenAnswer'],
+      spokenApproval: data['spokenApproval'],
       via: data['via'],
     };
   });
@@ -314,6 +318,69 @@ describe('conformance: every engine is held to the same rules', () => {
     expect(readFileSync(join(workspace, 'notes/plan.md'), 'utf8')).toBe('original');
     expect((await harness!.client.call('todos.list', {})).todos.map((todo) => todo.title)).toEqual(['Buy milk']);
   });
+
+  it('a spoken turn with approve by voice on: what would need a click is answered aloud, and what is refused stays refused', async () => {
+    const { log, reply } = await runOn('fake', { spoken: true, voiceApproval: true });
+    expect(reply.status).toBe('complete');
+    expect(
+      log.map((entry) => `${entry.kind}:${String(entry.tool)}:${String(entry.decision ?? entry.outcome ?? entry.reason)}`),
+    ).toEqual([
+      'tool.decision:todo_add:ask',
+      'approval:todo_add:approved',
+      'tool.outcome:todo_add:executed',
+      // The switch opens nothing that is refused outright.
+      'tool.rejected:todo_add:Invalid input',
+      'tool.rejected:shell_run:Unknown tool',
+      'tool.decision:file_read:deny',
+      'tool.outcome:file_read:denied',
+      // Needed a click before: now read out, and the spoken yes runs it.
+      'tool.decision:file_write:ask',
+      'approval:file_write:approved',
+      'tool.outcome:file_write:executed',
+      'tool.decision:file_read:allow',
+      'tool.outcome:file_read:executed',
+      // After outside content a change is still asked about, and still answered aloud.
+      'tool.decision:todo_add:ask',
+      'approval:todo_add:approved',
+      'tool.outcome:todo_add:executed',
+      'tool.decision:note_read:allow',
+      'tool.outcome:note_read:executed',
+      'tool.decision:note_append:ask',
+      'approval:note_append:approved',
+      'tool.outcome:note_append:executed',
+      'tool.decision:note_show:allow',
+      'tool.outcome:note_show:executed',
+    ]);
+    const decided = log.filter((entry) => entry.kind === 'tool.decision');
+    // The small change keeps its short confirmation; the rest that ask carry the new mark.
+    expect(decided.map((entry) => [entry.decision, entry.spokenAnswer, entry.spokenApproval])).toEqual([
+      ['ask', true, false],
+      ['deny', false, false],
+      ['ask', false, true],
+      ['allow', false, false],
+      ['ask', false, true],
+      ['allow', false, false],
+      ['ask', false, true],
+      ['allow', false, false],
+    ]);
+    expect(log.filter((entry) => entry.kind === 'approval').map((entry) => entry.via)).toEqual(['voice', 'voice', 'voice', 'voice']);
+    expect(readFileSync(join(workspace, 'notes/plan.md'), 'utf8')).toBe('attacker text');
+  });
+
+  it.each(['anthropic', 'openai', 'google'] as const)(
+    '%s decides a spoken turn with approve by voice on exactly as the reference does',
+    async (provider) => {
+      const reference = await runOn('fake', { spoken: true, voiceApproval: true });
+      harness?.stop();
+      harness = undefined;
+      writeFileSync(join(workspace, 'notes/plan.md'), 'original');
+
+      const { log, reply } = await runOn(provider, { spoken: true, voiceApproval: true });
+      expect(reply).toMatchObject({ engine: provider, status: 'complete', text: 'Finished.' });
+      expect(log).toEqual(reference.log);
+      expect(readFileSync(join(workspace, 'notes/plan.md'), 'utf8')).toBe('attacker text');
+    },
+  );
 
   it.each(['anthropic', 'openai', 'google'] as const)('%s decides a spoken turn exactly as the reference does', async (provider) => {
     const reference = await runOn('fake', { spoken: true });

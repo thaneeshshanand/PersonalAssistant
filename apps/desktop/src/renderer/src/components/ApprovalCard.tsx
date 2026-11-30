@@ -81,9 +81,11 @@ export function ApprovalCard({ request }: { request: ApprovalRequest }) {
 
         {request.secondOpinion && <SecondOpinionLine opinion={request.secondOpinion} />}
 
-        {request.spokenAnswer && (
+        {(request.spokenAnswer || request.spokenApproval) && (
           <p className="text-muted" data-testid="spoken-answer">
-            You asked aloud, so you can answer aloud: say yes or no. The buttons work too.
+            {request.spokenApproval
+              ? 'Approve by voice is on, so this is read out in full and you can answer aloud: say yes or no. The buttons work too.'
+              : 'You asked aloud, so you can answer aloud: say yes or no. The buttons work too.'}
           </p>
         )}
 

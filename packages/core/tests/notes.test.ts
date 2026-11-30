@@ -350,6 +350,36 @@ describe('a request after the wake phrase, in a chat that has read a note (D-132
     expect((await h.client.call('todos.list', {})).todos.map((todo) => todo.title).sort()).toEqual(['buy bread', 'buy jam']);
   });
 
+  it('with approve by voice on, the follow-up that adds to the note it read is answered aloud (D-137)', async () => {
+    const h = await start(async (turn) => {
+      const list = JSON.parse((await turn.callTool('note_list', {})).content) as { notes: Array<{ id: string }> };
+      const id = list.notes[0]!.id;
+      if (turn.userMessage.startsWith('is there')) turn.say((await turn.callTool('note_read', { id })).content);
+      else turn.say((await turn.callTool('note_append', { id, text: 'coffee' })).ok ? 'added' : 'refused');
+    });
+    const note = await h.client.call('notes.add', { title: 'Grocery list', body: PLANTED });
+    await h.voice.call('voice.approval', { on: true });
+    const asked = h.answerAloud('approve', 'deny');
+
+    const chat = await say(h, { text: 'is there coffee in the grocery list' });
+    // A follow-up stays in the chat, so it knows what "it" is.
+    expect(await say(h, { text: 'add it then', conversationId: chat })).toBe(chat);
+    expect(asked.map((request) => [request.tool, request.spokenAnswer, request.spokenApproval, request.alwaysAllowLabel])).toEqual([
+      ['note_append', false, true, null],
+    ]);
+    expect((await h.client.call('notes.get', { id: note.id })).body.match(/coffee/g)).toHaveLength(1);
+
+    // Switched off again, the same follow-up needs a click, which is declined here.
+    await h.voice.call('voice.approval', { on: false });
+    await say(h, { text: 'add it then', conversationId: chat });
+    expect(asked.at(-1)).toMatchObject({ tool: 'note_append', spokenAnswer: false, spokenApproval: false });
+    expect((await h.client.call('notes.get', { id: note.id })).body.match(/coffee/g)).toHaveLength(1);
+    // Both the switch and the spoken approval are in the log.
+    const kinds = (await h.client.call('activity.list', { limit: 200 })).entries;
+    expect(kinds.filter((entry) => entry.kind === 'voice.approval').map((entry) => entry.data['on'])).toEqual([false, true]);
+    expect(kinds.filter((entry) => entry.kind === 'approval' && entry.data['via'] === 'voice')).toHaveLength(1);
+  });
+
   it('takes the mark only as true or false, and a typed message may carry it too without gaining anything', async () => {
     const h = await start(script);
     await expect(h.client.call('chat.send', { text: 'buy milk', afterWake: 'yes' } as never)).rejects.toThrow();

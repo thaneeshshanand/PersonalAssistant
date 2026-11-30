@@ -408,6 +408,7 @@ function VoiceSettings({
         </div>
         <ListenWordsSettings settings={settings} change={change} />
         <AlwaysListenSettings settings={settings} change={change} />
+        <ApproveByVoiceSettings settings={settings} change={change} />
       </div>
     </section>
   );
@@ -485,6 +486,38 @@ function ListenWordsSettings({
 }
 
 /**
+ * Approve by voice (D-137): the switch and what it costs, said plainly.
+ * Switching it on is answered in a dialog from macOS, not here.
+ */
+function ApproveByVoiceSettings({
+  settings,
+  change,
+}: {
+  settings: HostSettings | null;
+  change: (request: Promise<HostSettings>) => void;
+}) {
+  const alwaysListen = settings?.alwaysListen ?? false;
+  return (
+    <div className="row" data-testid="approve-by-voice-settings">
+      <label className="flex items-center gap-3">
+        <input
+          type="checkbox"
+          checked={settings?.approveByVoice ?? false}
+          disabled={settings === null || !alwaysListen}
+          onChange={(event) => change(host.call('host.settings.setSpeech', { approveByVoice: event.target.checked }))}
+        />
+        <span>Approve by voice</span>
+      </label>
+      <p className="meta mt-1">
+        {alwaysListen
+          ? 'A request that would wait for a click is read out in full instead, and a spoken yes approves it. Any voice that says the name and then yes counts as yours, for bigger changes too, such as removing something or changing your calendar. A request the second check finds dangerous still needs a click.'
+          : 'Switch on Always listen first.'}
+      </p>
+    </div>
+  );
+}
+
+/**
  * Always listening (D-112): the switch, the wake phrase, and what it costs,
  * said plainly. Switching it on, or renaming the phrase while it is on, is
  * answered in a dialog from macOS, not here.
@@ -515,7 +548,9 @@ function AlwaysListenSettings({
       </label>
       <p className="meta mt-1">
         {listenInApp
-          ? `Say "${saved}" and what you want, even with the window closed. The microphone stays open while the assistant runs, and macOS shows its orange dot. Only what follows the name is used, and it stays on this Mac. Any voice that says the name counts as yours: small changes can be confirmed aloud, anything bigger needs a click.`
+          ? `Say "${saved}" and what you want, even with the window closed. The microphone stays open while the assistant runs, and macOS shows its orange dot. Only what follows the name is used, and it stays on this Mac. Any voice that says the name counts as yours: small changes can be confirmed aloud, ${
+              settings?.approveByVoice ? 'and anything bigger is read out in full and can be approved aloud too' : 'anything bigger needs a click'
+            }.`
           : 'Switch on Listen in the app first.'}
       </p>
       <form

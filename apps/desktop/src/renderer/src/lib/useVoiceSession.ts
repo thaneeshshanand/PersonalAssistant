@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ApprovalRequest, VoiceState } from '@assistant/protocol';
+import { approvalLines, NEEDS_CLICK } from './approval-lines';
 import { host } from './core';
 import { useCoreEvent } from './events';
 import { speaker } from './speech';
 
-const OFF: VoiceState = { state: 'off', approvalId: null, again: false };
+export { NEEDS_CLICK };
 
-/** The one sentence read for a request that needs a click. Nothing of the request itself is read. */
-export const NEEDS_CLICK = 'This needs your approval in the app.';
+const OFF: VoiceState = { state: 'off', approvalId: null, again: false };
 
 /**
  * The chat's part in always listening (D-113). The voice session runs in the
@@ -48,9 +48,9 @@ export function useVoiceSession(options: { approvals: ApprovalRequest[]; speakin
     }
     const request = options.approvals.find((item) => item.id === state.approvalId);
     // Only a request the core marked for a spoken answer is read out.
-    if (!request?.spokenAnswer) return;
+    if (!request || !(request.spokenAnswer || request.spokenApproval)) return;
     read.current = key;
-    speaker.sayAside(state.again ? ['Please say yes or no.'] : [`${request.title}.`, 'Please confirm.']);
+    speaker.sayAside(approvalLines(request, state.again));
   }, [state, options.approvals]);
 
   return { state, active };

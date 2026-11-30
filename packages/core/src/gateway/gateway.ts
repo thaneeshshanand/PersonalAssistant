@@ -71,6 +71,11 @@ export interface GatewayDeps {
   judge?: RiskJudge | undefined;
   /** Where unattended runs leave actions that need approval. */
   inbox?: InboxStore | undefined;
+  /**
+   * Whether the user has switched "approve by voice" on (D-137). Without it,
+   * or if it throws, it is off.
+   */
+  voiceApproval?: (() => boolean) | undefined;
   onRulesChanged: () => void;
   onInternalError: (error: unknown, context: string) => void;
 }
@@ -250,8 +255,12 @@ export class ToolGateway {
             ),
           ],
           canSaveApproval: false,
-          // A doubt raised by the check is answered with a click, never aloud.
+          // A doubt raised by the check is never answered with the short
+          // spoken yes. With "approve by voice" on, a request the check
+          // found suspicious may still be read out in full and answered
+          // aloud; one it found dangerous needs a click (D-137).
           spokenAnswer: false,
+          spokenApproval: opinion.verdict !== 'dangerous' && this.#voiceApproval(turn),
         };
       }
     }
@@ -275,6 +284,7 @@ export class ToolGateway {
         mode: turn.mode,
         spoken: turn.spoken === true,
         spokenAnswer: decision.spokenAnswer,
+        spokenApproval: decision.spokenApproval,
         secondOpinion: opinion,
         ...context,
       },
@@ -345,6 +355,7 @@ export class ToolGateway {
           alwaysAllowLabel: offered?.label ?? null,
           secondOpinion: opinion,
           spokenAnswer: decision.spokenAnswer,
+          spokenApproval: decision.spokenApproval,
         },
         // Saying stop while a request waits ends it as cancelled, like stopping the turn.
         turn.wordsOnly ? AbortSignal.any([turn.signal, turn.wordsOnly]) : turn.signal,
@@ -378,7 +389,18 @@ export class ToolGateway {
       // Settings, or the target itself, may have changed while the request was
       // waiting. An approval answers the question that was asked, nothing more.
       assessment = this.#assess(tool, input);
-      if (answer.spoken) {
+      if (answer.spoken && !decision.spokenAnswer) {
+        // A spoken yes to a request that was read out in full (D-137). It
+        // answers what was read and nothing more: if the request is now
+        // refused, if "approve by voice" has been switched off, or if it now
+        // carries a higher risk than was read out, the yes is not enough.
+        const asked = decision.risk;
+        decision = this.#decide(tool, assessment, turn);
+        if (decision.decision === 'deny') return refuse(decision.risk, decision.reasons.join(' '));
+        if (!(decision.spokenAnswer || decision.spokenApproval) || decision.risk > asked) {
+          return refuse(decision.risk, 'This now needs your approval in the app; a spoken yes is not enough.');
+        }
+      } else if (answer.spoken) {
         // A spoken yes answers only a change that would run without asking had
         // it been typed. If that is no longer so (the capability set to Ask,
         // outside content read, Pause), it is not enough.
@@ -557,7 +579,19 @@ export class ToolGateway {
       hasSavedApproval:
         assessment.alwaysAllow !== undefined &&
         this.#deps.rules.has(tool.name, assessment.alwaysAllow.scopeKey),
+      voiceApproval: options.typed === true ? false : this.#voiceApproval(turn),
     });
+  }
+
+  /** Whether an ask in this turn may be answered aloud after being read out in full (D-137). */
+  #voiceApproval(turn: TurnContext): boolean {
+    if (turn.spoken !== true || turn.mode !== 'interactive') return false;
+    try {
+      return this.#deps.voiceApproval?.() === true;
+    } catch {
+      // A failed check never loosens anything.
+      return false;
+    }
   }
 }
 

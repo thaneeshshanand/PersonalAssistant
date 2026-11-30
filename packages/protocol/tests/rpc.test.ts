@@ -249,6 +249,21 @@ describe('spoken confirmation on the wire (D-109)', () => {
       expiresAt: '2026-11-24T00:00:20.000Z',
     };
     expect(ApprovalRequest.safeParse(request).success).toBe(false);
-    expect(ApprovalRequest.safeParse({ ...request, spokenAnswer: true }).success).toBe(true);
+    // Both kinds of spoken answer must be said, each as a yes or no (D-137).
+    expect(ApprovalRequest.safeParse({ ...request, spokenAnswer: true }).success).toBe(false);
+    expect(ApprovalRequest.safeParse({ ...request, spokenApproval: true }).success).toBe(false);
+    expect(ApprovalRequest.safeParse({ ...request, spokenAnswer: true, spokenApproval: 'yes' }).success).toBe(false);
+    expect(ApprovalRequest.safeParse({ ...request, spokenAnswer: true, spokenApproval: false }).success).toBe(true);
+  });
+
+  it('takes the approve-by-voice switch only as on or off, and only from the main process', () => {
+    const approval = voiceApi['voice.approval'].params;
+    expect(approval.safeParse({ on: true }).success).toBe(true);
+    expect(approval.safeParse({ on: false }).success).toBe(true);
+    expect(approval.safeParse({ on: 'yes' }).success).toBe(false);
+    expect(approval.safeParse({ on: true, always: true }).success).toBe(false);
+    expect(approval.safeParse({}).success).toBe(false);
+    expect(isMethodOf(api, 'voice.approval')).toBe(false);
+    expect(isMethodOf(hostApi, 'voice.approval')).toBe(false);
   });
 });

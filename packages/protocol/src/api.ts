@@ -801,6 +801,12 @@ export const SpeechSettings = z.object({
    * word (D-124). On at first; it matters only while the app is listening.
    */
   interruptByVoice: z.boolean(),
+  /**
+   * Whether a request that would need a click may be read out in full and
+   * answered with a spoken yes (D-137). Off at first, switched on only after a
+   * native dialog, and never on without always listening.
+   */
+  approveByVoice: z.boolean(),
 });
 export type SpeechSettings = z.infer<typeof SpeechSettings>;
 
@@ -886,12 +892,22 @@ export type HostApi = typeof hostApi;
 export const voiceApi = {
   /**
    * Answers a spoken confirmation with what was heard. Refused (resolved:
-   * false) unless the pending request has `spokenAnswer`. There is no
-   * "always": a spoken yes never saves a standing approval.
+   * false) unless the pending request has `spokenAnswer` or `spokenApproval`.
+   * There is no "always": a spoken yes never saves a standing approval.
    */
   'approvals.resolveSpoken': {
     params: z.object({ id: Id, decision: z.enum(['approve', 'deny']) }).strict(),
     result: z.object({ resolved: z.boolean() }),
+  },
+  /**
+   * Whether the user has switched "approve by voice" on (D-137). The main
+   * process says so after its native dialog, and again each time it starts
+   * the core. The core keeps it in memory only and starts with it off, so
+   * anything that goes wrong leaves it off.
+   */
+  'voice.approval': {
+    params: z.object({ on: z.boolean() }).strict(),
+    result: z.object({ on: z.boolean() }),
   },
 } satisfies Contract;
 

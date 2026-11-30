@@ -83,7 +83,8 @@ export interface Harness {
   answerApprovals(decision: 'approve' | 'always' | 'deny'): ApprovalRequest[];
   /**
    * Answers aloud, as the voice session would: requests marked for a spoken
-   * answer get `spoken`, every other one is clicked with `others`.
+   * answer, either way (D-109, D-137), get `spoken`; every other one is
+   * clicked with `others`.
    */
   answerAloud(spoken: 'approve' | 'deny', others: 'approve' | 'deny'): ApprovalRequest[];
   stop(): void;
@@ -165,7 +166,9 @@ export async function startHarness(
         if (topic !== 'approval.requested') return;
         const request = payload as ApprovalRequest;
         seen.push(request);
-        if (request.spokenAnswer) void voice.call('approvals.resolveSpoken', { id: request.id, decision: spoken });
+        if (request.spokenAnswer || request.spokenApproval) {
+          void voice.call('approvals.resolveSpoken', { id: request.id, decision: spoken });
+        }
         else void client.call('approvals.resolve', { id: request.id, decision: others });
       });
       return seen;

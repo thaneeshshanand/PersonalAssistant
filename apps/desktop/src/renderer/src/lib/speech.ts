@@ -30,6 +30,7 @@ const DEFAULTS: SpeechSettings = {
   wakePhrase: 'Hey Assistant',
   listenWords: [],
   interruptByVoice: true,
+  approveByVoice: false,
 };
 
 // The speech settings, shared by the chat and the settings screen. The chat
@@ -40,7 +41,7 @@ const settingsListeners = new Set<() => void>();
 
 /** Takes the speech settings from a reply of the host. */
 export function takeHostSettings(next: HostSettings): void {
-  const { speakReplies, speaker: who, modelVoice, voice, speechRate, readReminders, listenInApp, listenLanguage, alwaysListen, wakePhrase, listenWords, interruptByVoice } =
+  const { speakReplies, speaker: who, modelVoice, voice, speechRate, readReminders, listenInApp, listenLanguage, alwaysListen, wakePhrase, listenWords, interruptByVoice, approveByVoice } =
     next;
   // Choosing the natural voice again gives it another try after a problem.
   if (who !== settings.speaker) speaker.clearProblem();
@@ -56,9 +57,10 @@ export function takeHostSettings(next: HostSettings): void {
     alwaysListen !== settings.alwaysListen ||
     wakePhrase !== settings.wakePhrase ||
     listenWords.join('\n') !== settings.listenWords.join('\n') ||
-    interruptByVoice !== settings.interruptByVoice;
+    interruptByVoice !== settings.interruptByVoice ||
+    approveByVoice !== settings.approveByVoice;
   if (!changed) return;
-  settings = { speakReplies, speaker: who, modelVoice, voice, speechRate, readReminders, listenInApp, listenLanguage, alwaysListen, wakePhrase, listenWords, interruptByVoice };
+  settings = { speakReplies, speaker: who, modelVoice, voice, speechRate, readReminders, listenInApp, listenLanguage, alwaysListen, wakePhrase, listenWords, interruptByVoice, approveByVoice };
   for (const listener of settingsListeners) listener();
 }
 

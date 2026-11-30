@@ -18,6 +18,8 @@ export interface ApprovalAsk {
   secondOpinion: SecondOpinion | null;
   /** A spoken yes may answer it (D-109). Such a request expires after SPOKEN_TIMEOUT_MS. */
   spokenAnswer: boolean;
+  /** Read out in full, a spoken yes may answer it too (D-137). It waits as long as any request, and keeps its buttons. */
+  spokenApproval: boolean;
 }
 
 export interface ApprovalAnswer {
@@ -107,13 +109,13 @@ export class ApprovalBroker {
   }
 
   /**
-   * What was heard, on behalf of the user (D-109). Returns false, and changes
-   * nothing, unless the request is pending and marked for a spoken answer:
-   * a spoken word never answers a request that needs a click.
+   * What was heard, on behalf of the user (D-109, D-137). Returns false, and
+   * changes nothing, unless the request is pending and the core marked it for
+   * a spoken answer: a spoken word never answers a request that needs a click.
    */
   resolveSpoken(id: string, decision: 'approve' | 'deny'): boolean {
     const pending = this.#pending.get(id);
-    if (!pending || !pending.request.spokenAnswer) return false;
+    if (!pending || !(pending.request.spokenAnswer || pending.request.spokenApproval)) return false;
     pending.finish(decision === 'deny' ? 'denied' : 'approved', false, true);
     return true;
   }

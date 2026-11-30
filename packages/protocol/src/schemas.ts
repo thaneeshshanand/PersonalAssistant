@@ -238,6 +238,13 @@ export const ApprovalRequest = z.object({
    * everything else needs a click. Decided by the core, never by a client.
    */
   spokenAnswer: z.boolean(),
+  /**
+   * True only for a request from a spoken turn that needs asking even when
+   * typed, while the user has "approve by voice" switched on (D-137). It is
+   * then read out in full and a spoken yes may answer it; its buttons still
+   * work. Decided by the core, never by a client.
+   */
+  spokenApproval: z.boolean(),
   createdAt: z.string(),
   expiresAt: z.string(),
 });

@@ -207,6 +207,12 @@ export class VoiceSession {
   #interruptible = false;
   #state: State = 'off';
   #approvalId: string | null = null;
+  /**
+   * A request that needs a click and has not been answered yet. Its one
+   * sentence has been read and the session is back to following the reply,
+   * but what it shows stays "needs a click" until the request is answered (D-137).
+   */
+  #awaitingClick: string | null = null;
   #again = false;
   /** Confirming: the request is still being read out, so nothing is heard yet. */
   #readingBack = false;
@@ -248,7 +254,8 @@ export class VoiceSession {
   }
 
   get state(): State {
-    return this.#enabled && !this.#paused ? this.#state : 'off';
+    if (!this.#enabled || this.#paused) return 'off';
+    return this.#state === 'replying' && this.#awaitingClick !== null ? 'needs-click' : this.#state;
   }
 
   /** Always listening switched on, or the app started with it on. */
@@ -272,6 +279,7 @@ export class VoiceSession {
     this.#state = 'off';
     this.#approvalId = null;
     this.#mic = 'off';
+    this.#awaitingClick = null;
     this.#shortWords = false;
     this.#saveAgain = false;
     this.#actions.mute();
@@ -297,6 +305,7 @@ export class VoiceSession {
       this.#clearAll();
       this.#state = 'waiting';
       this.#approvalId = null;
+      this.#awaitingClick = null;
       this.#applyMic();
       this.#publish();
     } else {
@@ -448,11 +457,21 @@ export class VoiceSession {
         this.#pageSpeaking = false;
         this.#voiceSpeaking = false;
         this.#alertSounding = false;
+        // A request still being read out when the cap ends was never heard to
+        // its end, and the microphone would open on the app's own voice
+        // reading it. It waits for a click instead (D-137).
+        if (this.#active() && this.#state === 'confirming' && this.#readingBack) {
+          this.#toReplying(this.#approvalId);
+          return;
+        }
         this.#stoppedSpeaking();
       }, SPEAKING_CAP_MS);
     }
     if (now === before) return;
     if (now) {
+      // The answer is waited for only while the microphone is on: reading
+      // that starts over, or goes on, does not use up its time (D-137).
+      if (this.#state === 'confirming' && !this.#readingBack) this.#clear('timer');
       this.#applyMic();
       return;
     }
@@ -483,14 +502,17 @@ export class VoiceSession {
   }
 
   /** The core asked for approval. Only a request made by a spoken turn is the session's business. */
-  approvalRequested(request: { id: string; spokenAnswer: boolean }): void {
+  approvalRequested(request: { id: string; spokenAnswer: boolean; spokenApproval?: boolean }): void {
     // A request that needs you ends dictation, so that no word meant for it lands in the note.
     if (this.#active() && this.#state === 'dictating') this.#endDictation('stopped');
     if (!this.#active() || this.#state !== 'replying') return;
     this.#approvalId = request.id;
+    this.#awaitingClick = null;
     this.#again = false;
+    // The core alone says which requests a spoken yes may answer: a small change
+    // (D-109), or one it marked to be read out in full (D-137).
     // Confirmation words exist in English only, so elsewhere a confirmation is a click.
-    if (request.spokenAnswer && this.#english) {
+    if ((request.spokenAnswer || request.spokenApproval === true) && this.#english) {
       this.#state = 'confirming';
       this.#startReadBack();
     } else {
@@ -498,7 +520,7 @@ export class VoiceSession {
       this.#state = 'needs-click';
       this.#clear('timer');
       this.#setTimer(() => {
-        if (this.#state === 'needs-click') this.#toReplying();
+        if (this.#state === 'needs-click') this.#toReplying(this.#approvalId);
       }, READ_BACK_CAP_MS);
     }
     this.#applyMic();
@@ -507,6 +529,12 @@ export class VoiceSession {
 
   /** The request was answered some other way: clicked, expired or cancelled. */
   approvalResolved(id: string): void {
+    if (this.#awaitingClick === id) {
+      // Answered with a click, expired or cancelled: the reply is simply followed again.
+      this.#awaitingClick = null;
+      this.#publish();
+      return;
+    }
     if (this.#approvalId !== id) return;
     if (this.#state === 'confirming' || this.#state === 'needs-click') this.#toReplying();
     else this.#approvalId = null;
@@ -521,6 +549,7 @@ export class VoiceSession {
     this.#usedSpeech = true;
     this.#state = 'dictating';
     this.#approvalId = null;
+    this.#awaitingClick = null;
     this.#again = false;
     this.#readingBack = false;
     this.#replyEnded = false;
@@ -574,8 +603,10 @@ export class VoiceSession {
     if (!this.#turnLive) this.#replyOver();
   }
 
-  #toReplying(): void {
+  /** `awaitingClick` is a request whose one sentence has been read and that still waits for its click. */
+  #toReplying(awaitingClick: string | null = null): void {
     this.#approvalId = null;
+    this.#awaitingClick = awaitingClick;
     this.#again = false;
     this.#readingBack = false;
     this.#replyEnded = false;
@@ -612,19 +643,27 @@ export class VoiceSession {
   #startReadBack(): void {
     this.#readingBack = true;
     this.#clear('timer');
-    // If the chat never says it read the request out, listen for the answer anyway.
-    this.#setTimer(() => this.#readBackDone(), READ_BACK_CAP_MS);
+    // If the chat never says it read the request out, listen for the answer
+    // anyway. A request read out in full can take longer than this; while it
+    // is still being read its end is what is waited for (D-137).
+    this.#setTimer(() => {
+      if (!this.#speakingNow()) this.#readBackDone();
+    }, READ_BACK_CAP_MS);
   }
 
   #readBackDone(): void {
     if (this.#state !== 'confirming' || !this.#readingBack) return;
     this.#readingBack = false;
+    this.#awaitAnswer();
+    this.#applyMic();
+  }
+
+  /** Silence is no answer, and no answer is a no. */
+  #awaitAnswer(): void {
     this.#clear('timer');
-    // Silence is no answer, and no answer is a no.
     this.#setTimer(() => {
       if (this.#state === 'confirming' && !this.#readingBack) this.#answer('deny');
     }, ANSWER_WINDOW_MS);
-    this.#applyMic();
   }
 
   #stoppedSpeaking(): void {
@@ -636,8 +675,14 @@ export class VoiceSession {
       this.#readBackDone();
       return;
     }
+    if (this.#state === 'confirming') {
+      // Something was read after the request had been: the time for the answer starts over with the microphone.
+      this.#awaitAnswer();
+      this.#applyMic();
+      return;
+    }
     if (this.#state === 'needs-click') {
-      this.#toReplying();
+      this.#toReplying(this.#approvalId);
       return;
     }
     if (this.#state === 'replying' && this.#replyEnded) {
@@ -651,6 +696,7 @@ export class VoiceSession {
     const from = this.#state;
     this.#state = state;
     this.#approvalId = null;
+    this.#awaitingClick = null;
     this.#again = false;
     this.#readingBack = false;
     this.#replyEnded = false;
@@ -732,7 +778,8 @@ export class VoiceSession {
   }
 
   #publish(): void {
-    this.#actions.show({ state: this.state, approvalId: this.state === 'off' ? null : this.#approvalId, again: this.#again });
+    const approvalId = this.state === 'off' ? null : (this.#awaitingClick ?? this.#approvalId);
+    this.#actions.show({ state: this.state, approvalId, again: this.#again });
   }
 
   #setTimer(callback: () => void, ms: number): void {
