@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { AppSettings, ClaudeAccountSettings } from '../components/AccountSettings';
+import { AppSettings } from '../components/AppSettings';
+import { ClaudeAccountSettings } from '../components/ClaudeAccountSettings';
 import { CalendarSettings } from '../components/CalendarSettings';
 import { ProviderSettings } from '../components/ProviderSettings';
 import { RoutingSettings } from '../components/RoutingSettings';
