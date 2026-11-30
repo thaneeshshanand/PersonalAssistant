@@ -6,7 +6,13 @@ import type { AuditLog } from '../security/audit';
 import { MAX_PENDING_PER_RUN, type InboxStore, type StoredAction } from '../security/inbox';
 import { capabilityInfo, holdsPrivateContent } from '../security/capabilities';
 import type { RiskJudge } from '../security/judge';
-import { decide, SAVED_APPROVAL_REASON, SPOKEN_CONFIRM_REASON, type PolicyDecision } from '../security/policy';
+import {
+  decide,
+  SAVED_APPROVAL_REASON,
+  SPOKEN_CONFIRM_REASON,
+  type PolicyDecision,
+  type PolicyInput,
+} from '../security/policy';
 import type { RuleStore } from '../security/rules';
 import { ToolError, type AnyTool, type ToolAssessment, type ToolDescription } from './tool';
 
@@ -432,16 +438,7 @@ export class ToolGateway {
 
     const assessment = this.#assess(tool, input);
     const decision = decide({
-      tool: {
-        name: tool.name,
-        capabilityLabel: capabilityInfo(tool.capability).label,
-        effect: assessment.effect ?? tool.effect,
-        baseRisk: assessment.risk ?? tool.baseRisk,
-        forbidden: assessment.forbidden,
-        reasons: assessment.reasons,
-      },
-      capabilityState: this.#deps.acl.state(tool.capability),
-      paused: this.#deps.acl.paused(),
+      ...this.#subject(tool, assessment),
       run: { mode: 'interactive', tainted: false, writesSoFar: 0 },
       hasSavedApproval: false,
     });
@@ -530,25 +527,37 @@ export class ToolGateway {
     }
   }
 
-  #decide(tool: AnyTool, assessment: ToolAssessment, turn: TurnContext, options: { typed?: boolean } = {}): PolicyDecision {
-    const label = capabilityInfo(tool.capability).label;
-    // A scheduled task can use only the capabilities it was given, however
-    // Permissions is set; it is never wider than Permissions either.
-    const outsideTask =
-      turn.task !== undefined && !turn.task.capabilities.has(tool.capability)
-        ? `The scheduled task "${turn.task.name}" is not allowed to use "${label}".`
-        : undefined;
-    return decide({
+  /**
+   * What the rules are told about a call whichever turn it belongs to: the
+   * tool as this call's own assessment adjusts it, how its capability is set,
+   * and whether the assistant is paused.
+   */
+  #subject(tool: AnyTool, assessment: ToolAssessment): Pick<PolicyInput, 'tool' | 'capabilityState' | 'paused'> {
+    return {
       tool: {
         name: tool.name,
-        capabilityLabel: label,
+        capabilityLabel: capabilityInfo(tool.capability).label,
         effect: assessment.effect ?? tool.effect,
         baseRisk: assessment.risk ?? tool.baseRisk,
-        forbidden: outsideTask ?? assessment.forbidden,
+        forbidden: assessment.forbidden,
         reasons: assessment.reasons,
       },
       capabilityState: this.#deps.acl.state(tool.capability),
       paused: this.#deps.acl.paused(),
+    };
+  }
+
+  #decide(tool: AnyTool, assessment: ToolAssessment, turn: TurnContext, options: { typed?: boolean } = {}): PolicyDecision {
+    const subject = this.#subject(tool, assessment);
+    // A scheduled task can use only the capabilities it was given, however
+    // Permissions is set; it is never wider than Permissions either.
+    const outsideTask =
+      turn.task !== undefined && !turn.task.capabilities.has(tool.capability)
+        ? `The scheduled task "${turn.task.name}" is not allowed to use "${subject.tool.capabilityLabel}".`
+        : undefined;
+    return decide({
+      ...subject,
+      tool: { ...subject.tool, forbidden: outsideTask ?? assessment.forbidden },
       run: {
         mode: turn.mode,
         tainted: turn.state.tainted,
