@@ -18,7 +18,8 @@ import { birthdayHandlers } from './api/birthdays';
 import { calendarHandlers, TodayEvents } from './api/calendar';
 import { memoryHandlers } from './api/memory';
 import { noteHandlers } from './api/notes';
-import { providing, sharing } from './api/refusing';
+import { permissionHandlers } from './api/permissions';
+import { providing } from './api/refusing';
 import { reminderHandlers } from './api/reminders';
 import { todoHandlers } from './api/todos';
 import { ChatService } from './agent/chat';
@@ -417,50 +418,19 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'chat.history': ({ conversationId }) => ({ messages: chat.history(conversationId) }),
     'chat.conversations': () => ({ conversations: chat.conversations() }),
 
-    'approvals.pending': () => ({ approvals: approvals.pending() }),
-    'approvals.resolve': ({ id, decision }) => ({ resolved: approvals.resolve(id, decision) }),
-    'rules.list': () => ({ rules: rules.list() }),
-    'rules.revoke': ({ id }) => {
-      const rule = rules.revoke(id);
-      if (rule) {
-        audit.append({ kind: 'rule.revoked', actor: 'user', data: { tool: rule.tool, label: rule.label } });
-        emit('data.changed', { kind: 'rules' });
-      }
-      return null;
-    },
-
-    'folders.list': () => ({ workspace: folders.workspace(), grants: folders.grants() }),
-    'folders.chooseWorkspace': async () => {
-      const picked = await picker.pick({
-        title: 'Choose the workspace folder for the assistant',
-        startIn: folders.workspace()?.path ?? home,
-      });
-      if (picked === null) return { workspace: null };
-      const workspace = sharing(() => folders.setWorkspace(picked));
-      audit.append({ kind: 'folder.workspace', actor: 'user', data: { path: workspace.path } });
-      emit('data.changed', { kind: 'folders' });
-      return { workspace };
-    },
-    'folders.grant': async ({ mode, expiresInDays }) => {
-      const picked = await picker.pick({ title: 'Choose a folder to share with the assistant', startIn: home });
-      if (picked === null) return { grant: null };
-      const grant = sharing(() => folders.grant(picked, mode, expiresInDays));
-      audit.append({
-        kind: 'folder.granted',
-        actor: 'user',
-        data: { path: grant.path, mode: grant.mode, expiresAt: grant.expiresAt },
-      });
-      emit('data.changed', { kind: 'folders' });
-      return { grant };
-    },
-    'folders.revoke': ({ id }) => {
-      const revoked = folders.revoke(id);
-      if (revoked) {
-        audit.append({ kind: 'folder.revoked', actor: 'user', data: { path: revoked.path } });
-        emit('data.changed', { kind: 'folders' });
-      }
-      return null;
-    },
+    ...permissionHandlers({
+      acl,
+      approvals,
+      rules,
+      folders,
+      picker,
+      home,
+      chat,
+      tasks,
+      audit,
+      changed: (kind) => emit('data.changed', { kind }),
+      pausedChanged: (paused) => emit('agent.paused', { paused }),
+    }),
 
     ...todoHandlers({ todos, audit }),
     ...noteHandlers({ notes, dictation, acl, audit }),
@@ -488,29 +458,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       void scheduler.tick();
       return null;
     },
-    'permissions.list': () => ({ capabilities: acl.list(), paused: acl.paused() }),
-    'permissions.set': ({ id, state }) => {
-      const previous = acl.state(id);
-      const capability = acl.setState(id, state);
-      audit.append({
-        kind: 'permission.changed',
-        actor: 'user',
-        data: { capability: id, label: capability.label, from: previous, to: state },
-      });
-      emit('data.changed', { kind: 'permissions' });
-      return capability;
-    },
-    'agent.setPaused': ({ paused }) => {
-      acl.setPaused(paused);
-      if (paused) {
-        chat.cancelAll();
-        tasks.cancelAll();
-      }
-      audit.append({ kind: paused ? 'agent.paused' : 'agent.resumed', actor: 'user', data: {} });
-      emit('agent.paused', { paused });
-      return { paused };
-    },
-
     'providers.list': () => ({ providers: providers.list(), checkElsewhere: providers.checkElsewhere() }),
     'providers.update': async ({ id, enabled, privateContent }) => {
       const before = await providing(() => providers.info(id));
