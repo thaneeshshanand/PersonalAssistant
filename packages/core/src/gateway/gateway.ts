@@ -207,13 +207,9 @@ export class ToolGateway {
       (turn.task === undefined ||
         this.#deps.inbox === undefined ||
         this.#deps.inbox.queuedBy(turn.task.runId) >= MAX_PENDING_PER_RUN);
-    if (
-      this.#deps.judge &&
-      changesSomething &&
-      !inboxFull &&
-      (typed.decision === 'ask' || coveredByRule)
-    ) {
-      opinion = await this.#deps.judge.review({
+    const { judge } = this.#deps;
+    if (judge && changesSomething && !inboxFull && (typed.decision === 'ask' || coveredByRule)) {
+      opinion = await judge.review({
         userRequest: turn.userRequest,
         tool: name,
         description,
@@ -222,26 +218,9 @@ export class ToolGateway {
         // What the check is shown may itself come from the calendar or a file.
         private: turn.state.private,
         // Once stop has been said nothing more is sent out to be checked either.
-        signal: turn.wordsOnly ? AbortSignal.any([turn.signal, turn.wordsOnly]) : turn.signal,
+        signal: stopOrCancel(turn),
       });
-      if (opinion.verdict !== 'ok') {
-        decision = {
-          decision: 'ask',
-          risk: opinion.verdict === 'dangerous' ? 3 : (Math.max(decision.risk, 2) as RiskTier),
-          reasons: [
-            ...decision.reasons.filter(
-              (reason) => reason !== SAVED_APPROVAL_REASON && reason !== SPOKEN_CONFIRM_REASON,
-            ),
-          ],
-          canSaveApproval: false,
-          // A doubt raised by the check is never answered with the short
-          // spoken yes. With "approve by voice" on, a request the check
-          // found suspicious may still be read out in full and answered
-          // aloud; one it found dangerous needs a click (D-137).
-          spokenAnswer: false,
-          spokenApproval: opinion.verdict !== 'dangerous' && this.#voiceApproval(turn),
-        };
-      }
+      if (opinion.verdict !== 'ok') decision = this.#afterDoubt(decision, opinion.verdict, turn);
     }
     if (decision.decision === 'allow' && coveredByRule && assessment.alwaysAllow) {
       rules.recordUse(name, assessment.alwaysAllow.scopeKey);
@@ -337,7 +316,7 @@ export class ToolGateway {
           spokenApproval: decision.spokenApproval,
         },
         // Saying stop while a request waits ends it as cancelled, like stopping the turn.
-        turn.wordsOnly ? AbortSignal.any([turn.signal, turn.wordsOnly]) : turn.signal,
+        stopOrCancel(turn),
       );
       const { outcome } = answer;
       audit.append({
@@ -571,6 +550,28 @@ export class ToolGateway {
     });
   }
 
+  /**
+   * The decision once the independent check has raised a doubt: always an
+   * ask, at a risk no lower than the check implies, and never one a saved
+   * approval or the short spoken yes can answer.
+   */
+  #afterDoubt(decision: PolicyDecision, verdict: 'suspicious' | 'dangerous', turn: TurnContext): PolicyDecision {
+    return {
+      decision: 'ask',
+      risk: verdict === 'dangerous' ? 3 : (Math.max(decision.risk, 2) as RiskTier),
+      reasons: [
+        ...decision.reasons.filter((reason) => reason !== SAVED_APPROVAL_REASON && reason !== SPOKEN_CONFIRM_REASON),
+      ],
+      canSaveApproval: false,
+      // A doubt raised by the check is never answered with the short
+      // spoken yes. With "approve by voice" on, a request the check
+      // found suspicious may still be read out in full and answered
+      // aloud; one it found dangerous needs a click (D-137).
+      spokenAnswer: false,
+      spokenApproval: verdict !== 'dangerous' && this.#voiceApproval(turn),
+    };
+  }
+
   /** Whether an ask in this turn may be answered aloud after being read out in full (D-137). */
   #voiceApproval(turn: TurnContext): boolean {
     if (turn.spoken !== true || turn.mode !== 'interactive') return false;
@@ -581,6 +582,14 @@ export class ToolGateway {
       return false;
     }
   }
+}
+
+/**
+ * Ends when the turn is cancelled or the user has said stop (D-125): from
+ * then on nothing is sent out to be checked and no request waits for an answer.
+ */
+function stopOrCancel(turn: TurnContext): AbortSignal {
+  return turn.wordsOnly ? AbortSignal.any([turn.signal, turn.wordsOnly]) : turn.signal;
 }
 
 function clip(text: string, max: number): string {
