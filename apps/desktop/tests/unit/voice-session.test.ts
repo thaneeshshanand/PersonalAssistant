@@ -336,6 +336,21 @@ describe('the voice session: the end of the wait for a request (D-134)', () => {
     expect(session.state).toBe('waiting');
   });
 
+  it('does not lengthen the wait for a second stretch that ends while the first is still being read', () => {
+    ask();
+    replyRead();
+    session.hearing(true);
+    clock.advance(REQUEST_WINDOW_MS);
+    session.hearing(false);
+    clock.advance(READ_GRACE_MS - 1000);
+    session.hearing(true);
+    session.hearing(false);
+    clock.advance(999);
+    expect(session.state).toBe('follow-up');
+    clock.advance(1);
+    expect(session.state).toBe('waiting');
+  });
+
   it('does not let speech heard at other times move anything', () => {
     session.hearing(true);
     session.hearing(false);

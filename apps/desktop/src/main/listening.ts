@@ -468,14 +468,19 @@ export function createListening(options: ListeningOptions): Listening {
     }
   }
 
-  function dropSessionTail(): void {
-    // The stand-in hands over whole lines and has no tail.
-    if (owner !== 'session' || standInFile !== undefined || !accepting || isOff()) return;
-    if (!window || window.isDestroyed()) return;
+  /** Until the page next says "off", what it hands back is dropped. */
+  const startSessionTail = (): void => {
     sessionTail = true;
     // If the page never says "off", listening must not stay deaf.
     if (sessionTailCap) clearTimeout(sessionTailCap);
     sessionTailCap = setTimeout(endSessionTail, 30_000);
+  };
+
+  function dropSessionTail(): void {
+    // The stand-in hands over whole lines and has no tail.
+    if (owner !== 'session' || standInFile !== undefined || !accepting || isOff()) return;
+    if (!window || window.isDestroyed()) return;
+    startSessionTail();
   }
 
   async function startForSession(mode: SessionListen): Promise<void> {
@@ -541,6 +546,11 @@ export function createListening(options: ListeningOptions): Listening {
       return;
     }
     window.webContents.send('listen:command', { kind: 'stop' });
+    // What the page is still reading was heard before the microphone was
+    // turned off. If listening starts again before the page has said "off",
+    // it must not arrive as if heard in the new mode: in wake mode that would
+    // be as if it had followed the wake phrase (D-134).
+    startSessionTail();
   }
 
   /** The chat's stand-in while it listens: lines are taken as they are written. */

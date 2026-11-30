@@ -362,6 +362,8 @@ export class VoiceSession {
     if (on === this.#hearing) return;
     this.#hearing = on;
     if (on || !this.#active() || (this.#state !== 'request' && this.#state !== 'follow-up')) return;
+    // Held already, with the time for its words running: a later stretch does not lengthen it.
+    if (this.#held && this.#readTimer !== null) return;
     // The stretch has ended; its words are being read and may still arrive.
     const state = this.#state;
     this.#clear('readTimer');
