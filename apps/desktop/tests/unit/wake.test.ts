@@ -101,14 +101,19 @@ describe('the wake phrase', () => {
     expect(matchWake('Hey Alfred, add milk', 'Hey Alfred')?.rest).toBe('add milk');
   });
 
-  it('takes by sound only what sounds the same, and never a short word', () => {
+  it('takes by sound only what sounds the same, and never a word with few consonants', () => {
     // The other ways the owner's tries were written are too far from the name to count.
     for (const heard of ["Hey, I'll friend.", 'Hey, old friend.', 'Hey, our friend.', 'Here you are, Fred.', 'Hey, afraid.', 'Hey, I fried.', 'Hey, offered.']) {
       expect(matchWake(heard, 'Hey Alfred'), heard).toBeNull();
     }
-    // "hey" is three letters and "Al" two: neither is ever taken by its sound.
+    // A word whose sound holds fewer than four consonants is never taken by it.
     for (const heard of ['Hi, Alfred.', 'Ha, Alfred.', 'Who, Alfred.']) expect(matchWake(heard, 'Hey Alfred'), heard).toBeNull();
     for (const heard of ["Hey, I'll.", 'Hey, all.', 'Hey, eel.']) expect(matchWake(heard, 'Hey Al'), heard).toBeNull();
+    // Five letters are not enough when most are vowels or the same letter twice.
+    for (const heard of ['Hey, idea.', 'Hey, auto.', 'Hey, at a.']) expect(matchWake(heard, 'Hey Eddie'), heard).toBeNull();
+    for (const heard of ['Hey, Betty.', 'Hey, but I.']) expect(matchWake(heard, 'Hey Buddy'), heard).toBeNull();
+    expect(matchWake('Oh, hey.', 'Hey Yahoo')).toBeNull();
+    for (const heard of ['Hey, ribbon.', 'Hey, Reuben.']) expect(matchWake(heard, 'Hey Robin'), heard).toBeNull();
     for (const heard of ['Hey, a stunt.', 'Hey, sustained.', 'Hey, a student.', 'Hey, a system.']) expect(matchWake(heard, PHRASE), heard).toBeNull();
   });
 

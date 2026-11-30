@@ -17,8 +17,8 @@
  *
  * A name may also be written as other words that sound the same: the owner's
  * "Hey, Alfred" came back as "Hey, I'll fret" in 7 of 62 tries. Those count
- * only when the phrase is all that was said, so talk that goes on ("Hey, I'll
- * fry it up for you") never wakes by its sound (D-136).
+ * only when the phrase is the whole stretch, so talk that goes on without a
+ * pause ("Hey, I'll fry it up for you") never wakes by its sound (D-136).
  */
 
 const FILLERS = new Set(['oh', 'um', 'uh', 'so', 'okay', 'ok', 'and']);
@@ -27,8 +27,12 @@ const HEY_AS = ['hey', 'hay', 'he', 'he is', 'here', 'here is', 'here you'];
 const TOLERANCE = 0.25;
 /** Most words heard that may be run together to make one word of the phrase. */
 const MOST_PIECES = 3;
-/** A word of the phrase shorter than this is never taken by its sound: "hey" is not "hi", "Al" is not "I'll". */
-const SOUND_LETTERS = 5;
+/**
+ * A word of the phrase is taken by its sound only if that sound holds this
+ * many consonants: "Alfred" has four. With fewer, too much sounds the same:
+ * "hey" is not "hi", "Al" is not "I'll", and "Eddie" is not "idea".
+ */
+const SOUND_CONSONANTS = 4;
 
 /**
  * How a word sounds, roughly, to compare a name with what was written for it:
@@ -108,13 +112,14 @@ export function matchWake(text: string, phrase: string): WakeMatch | null {
 /**
  * Where the phrase ends among the words heard, or null. Each word of the
  * phrase is first looked for as one word heard, then as two or three run
- * together. With `alone`, a longer word may also be taken by its sound, and
- * the phrase must then be everything that was heard.
+ * together. With `alone`, a word with enough consonants may also be taken by
+ * its sound, and the phrase must then be everything that was heard.
  */
 function phraseEnd(heard: ReadonlyArray<{ word: string }>, at: number, target: readonly string[], index: number, alone: boolean): number | null {
   if (index === target.length) return alone && at !== heard.length ? null : at;
   const wanted = target[index]!;
-  const bySound = alone && wanted.length >= SOUND_LETTERS ? soundOf(wanted) : null;
+  const sound = alone ? soundOf(wanted) : '';
+  const bySound = sound.replace(/a/g, '').length >= SOUND_CONSONANTS ? sound : null;
   let joined = '';
   for (let taken = 1; taken <= MOST_PIECES && at + taken <= heard.length; taken += 1) {
     joined += heard[at + taken - 1]!.word;

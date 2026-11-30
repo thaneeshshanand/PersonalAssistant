@@ -64,10 +64,20 @@ describe('a save word said alone while dictating (D-135)', () => {
   });
 
   it('never reads again a noise, a longer line, or a word that begins another way', async () => {
-    for (const written of ['you', 'Okay.', 'Thank you.', 'Bye.', 'Cave.', 'Buy milk.', 'See you soon.', 'Some eggs and bread.', '']) {
+    // A sound the model marks in brackets is a noise too, whatever letter it begins with.
+    for (const written of ['you', 'Okay.', 'Thank you.', 'Bye.', 'Cave.', 'Buy milk.', 'See you soon.', 'Some eggs and bread.', '[Silence]', '(sighs)', '*sniff*', '[static]', '']) {
       const { asr, reads } = model(written, 'Save.');
       await readDictation(asr, SHORT, 'en', []);
       expect(reads, written).toEqual(['plain']);
+    }
+  });
+
+  it('keeps a short line of the note that begins the same way, unless the second reading is a save word', async () => {
+    // Read again, since it could be a lone save; the model wrote none of these as "save" when shown it (D-135).
+    for (const written of ['Sugar.', 'Salt.', 'Six eggs.', 'Stop.']) {
+      const { asr, reads } = model(written, written);
+      expect(await readDictation(asr, SHORT, 'en', []), written).toBe(written);
+      expect(reads, written).toEqual(['plain', 'hinted']);
     }
   });
 
@@ -93,6 +103,7 @@ describe('a save word said alone while dictating (D-135)', () => {
     expect(mayBeLoneSave('Save.')).toBe(false);
     expect(mayBeLoneSave('see you later')).toBe(false);
     expect(mayBeLoneSave('Okay.')).toBe(false);
+    expect(mayBeLoneSave('[snoring]')).toBe(false);
     expect(mayBeLoneSave('')).toBe(false);
   });
 });
