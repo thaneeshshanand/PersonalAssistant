@@ -95,7 +95,7 @@ packages/core/src/
   ports/          the interfaces the host fills in
 
 apps/desktop/src/
-  main/           index.ts (startup, window, menu bar), dialogs.ts (the questions macOS
+  main/           index.ts (startup, the chat window, and what joins the parts), dialogs.ts (the questions macOS
                   asks for the app, and the sign-in page), ipc.ts (the doorway),
                   security.ts (content policy, navigation locks), origin.ts,
                   core-process.ts, supervisor.ts, secrets.ts, host-settings.ts,
@@ -104,7 +104,7 @@ apps/desktop/src/
                   window), speaking.ts (the speaking window), reminder-card.ts
                   (the reminder card), model-page.ts (the locked-down page session
                   those three share), notifications.ts, reminder-alerts.ts (the card's chime and reading
-                  aloud), menu.ts, tray-icon.ts,
+                  aloud), menu.ts, tray.ts (the menu bar item) and tray-icon.ts,
                   startup-guard.ts, self-test.ts, dev-switches.ts (the one place a
                   development or test switch is read; an installed app gets none)
   core-host/      entry.ts (the core process's entry point)

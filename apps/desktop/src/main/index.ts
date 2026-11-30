@@ -3,12 +3,9 @@ import { join, resolve } from 'node:path';
 import {
   app,
   BrowserWindow,
-  Menu,
-  nativeImage,
   nativeTheme,
   powerMonitor,
   shell,
-  Tray,
   type Session,
 } from 'electron';
 import { events, type HostSettings, type VoiceState } from '@assistant/protocol';
@@ -30,7 +27,7 @@ import { createUiSession, lockDownWebContents, registerAppScheme } from './secur
 import { runSelfTest } from './self-test';
 import { FORBIDDEN_SWITCHES, forbiddenSwitch, hasSwitch, switchValue } from './startup-guard';
 import { superviseCore, type CoreSupervisor } from './supervisor';
-import { TRAY_ICON_1X, TRAY_ICON_2X } from './tray-icon';
+import { createMenuBar, type MenuBar } from './tray';
 import speechModel from '../../speech-model.json';
 import voiceModel from '../../voice-model.json';
 import wakeModel from '../../wake-model.json';
@@ -39,7 +36,7 @@ import { devSwitch } from './dev-switches';
 const APP_NAME = 'PersonalAssistant';
 
 let mainWindow: BrowserWindow | null = null;
-let tray: Tray | null = null;
+let menuBar: MenuBar | null = null;
 let supervisor: CoreSupervisor | null = null;
 let uiSession: Session | null = null;
 let listening: Listening | null = null;
@@ -201,7 +198,7 @@ function start(): void {
     onEvent: (topic, payload) => {
       if (topic === 'agent.paused') {
         paused = (payload as { paused?: unknown }).paused === true;
-        refreshTrayMenu();
+        menuBar?.refresh();
         // Pausing stops listening and speaking too, whatever the window is doing.
         voice?.setPaused(paused);
         if (paused) {
@@ -213,7 +210,7 @@ function start(): void {
       if (topic === 'core.ready') {
         paused = (payload as { agent?: { paused?: unknown } }).agent?.paused === true;
         voice?.setPaused(paused);
-        refreshTrayMenu();
+        menuBar?.refresh();
         // A core that has just started has approve by voice off until told (D-137).
         tellCoreApproval(readSettings(preferencesFile).approveByVoice);
       }
@@ -338,7 +335,14 @@ function start(): void {
   powerMonitor.on('unlock-screen', wake);
 
   installApplicationMenu({ open: () => showWindow() });
-  createTray();
+  menuBar = createMenuBar({
+    state: () => ({ paused, alwaysListening: voiceSettings !== null, voice: voiceShown }),
+    open: () => showWindow(),
+    stopListening: () => stopListening?.(),
+    setPaused: (to) => {
+      void askCore('agent.setPaused', { paused: to }).catch(() => {});
+    },
+  });
   const settings = readSettings(preferencesFile);
   // Started by macOS at login, the assistant waits in the menu bar until wanted.
   // With always listening on, its chat is loaded but hidden, ready to take a request.
@@ -431,7 +435,7 @@ function createVoiceSession(): VoiceSession {
     resume: () => forwardEvent(mainWindow, 'host.voice.resumed', {}),
     show: (state) => {
       voiceShown = state.state;
-      refreshTrayMenu();
+      menuBar?.refresh();
       forwardEvent(mainWindow, 'host.voice.state', state);
     },
     // The chat section is chosen; the window is neither shown nor focused.
@@ -494,7 +498,7 @@ function followSettings(settings: HostSettings): void {
     voice.setPaused(paused);
     voice.enable({ english: wanted.language === 'en', interruptible: wanted.interruptible });
   }
-  refreshTrayMenu();
+  menuBar?.refresh();
 }
 
 /** The core events the voice session follows, checked again here. */
@@ -619,48 +623,4 @@ function openWindow(visible: boolean): BrowserWindow {
 
   void window.loadURL(rendererEntryUrl());
   return window;
-}
-
-function createTray(): void {
-  // A template image: macOS draws it in whatever colour suits the menu bar.
-  const icon = nativeImage.createFromBuffer(Buffer.from(TRAY_ICON_1X, 'base64'), { scaleFactor: 1 });
-  icon.addRepresentation({ scaleFactor: 2, buffer: Buffer.from(TRAY_ICON_2X, 'base64') });
-  icon.setTemplateImage(true);
-  tray = new Tray(icon);
-  tray.setToolTip('Assistant');
-  refreshTrayMenu();
-}
-
-/** What the menu bar says while always listening is on: waiting for the phrase, or taking words now. */
-function listeningTitle(): string {
-  if (voiceShown === 'off') return '';
-  // A request that needs a click is not listening: the microphone is off and no word can answer it.
-  if (voiceShown === 'needs-click') return 'needs a click';
-  if (voiceShown === 'dictating') return 'dictating';
-  return voiceShown === 'waiting' || voiceShown === 'replying' ? 'listening' : 'awake';
-}
-
-/** Rebuilds the menu bar menu so the Pause and listening items reflect the current state. */
-function refreshTrayMenu(): void {
-  if (!tray) return;
-  tray.setTitle(paused ? 'paused' : listeningTitle());
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: 'Open Assistant', click: () => showWindow() },
-      ...(voiceSettings !== null
-        ? [{ label: 'Stop Listening', click: () => stopListening?.() } as Electron.MenuItemConstructorOptions]
-        : []),
-      {
-        label: 'Pause Assistant',
-        type: 'checkbox',
-        checked: paused,
-        // The kill switch: stops running work and blocks every tool until unchecked.
-        click: (item) => {
-          void askCore('agent.setPaused', { paused: item.checked }).catch(() => {});
-        },
-      },
-      { type: 'separator' },
-      { label: 'Quit', click: () => app.quit() },
-    ]),
-  );
 }
