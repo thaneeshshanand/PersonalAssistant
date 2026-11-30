@@ -4,6 +4,7 @@ import {
   LISTEN_WORDS_LIMIT,
   ListenWord,
   MODEL_VOICES,
+  WAKE_PHRASE_LIMIT,
   type Appearance,
   type ClaudeAuthState,
   type HostSettings,
@@ -564,7 +565,7 @@ function AlwaysListenSettings({
           value={phrase}
           onChange={(event) => setPhrase(event.target.value)}
           disabled={settings === null}
-          maxLength={60}
+          maxLength={WAKE_PHRASE_LIMIT}
           aria-label="Wake name"
           className="field min-w-0 max-w-72"
           title="Two to four words, such as Hey Assistant"

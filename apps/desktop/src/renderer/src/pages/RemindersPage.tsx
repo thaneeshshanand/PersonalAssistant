@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { Reminder } from '@assistant/protocol';
+import { REMINDER_MESSAGE_LIMIT, type Reminder } from '@assistant/protocol';
 import { core } from '../lib/core';
 import { errorMessage, formatWhen, fromLocalInput, REPEATS, repeatText, toLocalInput } from '../lib/format';
 import { useList } from '../lib/useList';
@@ -165,7 +165,7 @@ function ReminderForm(props: {
       <input
         value={message}
         onChange={(event) => setMessage(event.target.value)}
-        maxLength={300}
+        maxLength={REMINDER_MESSAGE_LIMIT}
         placeholder="Remind me to…"
         aria-label="Reminder"
         autoFocus={reminder !== undefined}

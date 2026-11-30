@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { MemoryCategory } from '@assistant/protocol';
+import { MEMORY_ITEM_LIMIT, MemoryCategory } from '@assistant/protocol';
 import { defineTool, type AnyTool } from '../gateway/tool';
-import { MAX_MEMORY_LENGTH, type MemoryStore } from '../stores/memory';
+import type { MemoryStore } from '../stores/memory';
 import { compact, field, named } from './shared';
 
-const Content = z.string().trim().min(1).max(MAX_MEMORY_LENGTH);
+const Content = z.string().trim().min(1).max(MEMORY_ITEM_LIMIT);
 const MemoryId = z.string().trim().min(1).max(16);
 
 /**

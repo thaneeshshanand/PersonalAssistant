@@ -450,7 +450,7 @@ export function ChatPage({ paused }: { paused: boolean }) {
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
             rows={2}
-            maxLength={8000}
+            maxLength={MESSAGE_LIMIT}
             disabled={paused}
             placeholder={paused ? 'The assistant is paused.' : 'Message the assistant…'}
             aria-label="Message"

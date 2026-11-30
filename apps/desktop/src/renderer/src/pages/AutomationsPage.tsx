@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import type {
-  BackgroundSettings,
-  Capability,
-  CapabilityId,
-  PendingAction,
-  ScheduledTask,
-  TaskRun,
-  TaskSchedule,
-  Tier,
+import {
+  TASK_NAME_LIMIT,
+  TASK_PROMPT_LIMIT,
+  type BackgroundSettings,
+  type Capability,
+  type CapabilityId,
+  type PendingAction,
+  type ScheduledTask,
+  type TaskRun,
+  type TaskSchedule,
+  type Tier,
 } from '@assistant/protocol';
 import { ActionFields, SecondOpinionLine } from '../components/ApprovalCard';
 import { Markdown } from '../components/Markdown';
@@ -333,7 +335,7 @@ function TaskForm(props: {
           value={name}
           onChange={(event) => setName(event.target.value)}
           required
-          maxLength={80}
+          maxLength={TASK_NAME_LIMIT}
           className={`selectable mt-0.5 block w-full ${input}`}
         />
       </label>
@@ -343,7 +345,7 @@ function TaskForm(props: {
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
           required
-          maxLength={2000}
+          maxLength={TASK_PROMPT_LIMIT}
           rows={3}
           className={`selectable mt-0.5 block w-full resize-none ${input}`}
         />

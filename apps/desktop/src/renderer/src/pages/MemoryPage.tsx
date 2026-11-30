@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { MemoryCategory, type MemoryItem } from '@assistant/protocol';
+import { MEMORY_ITEM_LIMIT, MemoryCategory, type MemoryItem } from '@assistant/protocol';
 import { core } from '../lib/core';
 import { errorMessage } from '../lib/format';
 import { useList } from '../lib/useList';
@@ -135,7 +135,7 @@ function AddForm({ onError }: { onError: (cause: unknown) => void }) {
       <input
         value={content}
         onChange={(event) => setContent(event.target.value)}
-        maxLength={500}
+        maxLength={MEMORY_ITEM_LIMIT}
         placeholder="Add something for it to remember…"
         aria-label="Something to remember"
         className="field selectable min-w-0 flex-1"
@@ -185,7 +185,7 @@ function MemoryRow({ item, onAct }: { item: MemoryItem; onAct: (action: Promise<
               if (event.key === 'Enter') save();
               if (event.key === 'Escape') setDraft(null);
             }}
-            maxLength={500}
+            maxLength={MEMORY_ITEM_LIMIT}
             autoFocus
             aria-label="Edit memory item"
             className="field field-sm selectable min-w-0 flex-1"

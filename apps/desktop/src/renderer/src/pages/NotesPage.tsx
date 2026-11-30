@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Note, NoteSummary, Todo } from '@assistant/protocol';
+import { NOTE_BODY_LIMIT, NOTE_TITLE_LIMIT, type Note, type NoteSummary, type Todo } from '@assistant/protocol';
 import { core, host } from '../lib/core';
 import { useCoreEvent } from '../lib/events';
 import { errorMessage, formatWhen } from '../lib/format';
@@ -118,7 +118,7 @@ function AddForm({ onAdd }: { onAdd: (title: string) => Promise<boolean> }) {
       <input
         value={title}
         onChange={(event) => setTitle(event.target.value)}
-        maxLength={200}
+        maxLength={NOTE_TITLE_LIMIT}
         placeholder="A name for the note…"
         aria-label="Note name"
         className="field selectable min-w-0 flex-1 basis-60"
@@ -291,7 +291,7 @@ function Editor({ note, onSave, onCancel }: { note: NoteSummary; onSave: (change
       <input
         value={title}
         onChange={(event) => setTitle(event.target.value)}
-        maxLength={200}
+        maxLength={NOTE_TITLE_LIMIT}
         aria-label="Note name"
         className="field selectable"
       />
@@ -303,7 +303,7 @@ function Editor({ note, onSave, onCancel }: { note: NoteSummary; onSave: (change
         <textarea
           value={body}
           onChange={(event) => write(event.target.value)}
-          maxLength={10_000}
+          maxLength={NOTE_BODY_LIMIT}
           rows={10}
           autoFocus
           disabled={!loaded}

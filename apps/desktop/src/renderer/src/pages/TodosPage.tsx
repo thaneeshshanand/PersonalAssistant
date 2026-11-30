@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Priority, type Todo } from '@assistant/protocol';
+import { Priority, TODO_NOTES_LIMIT, TODO_TITLE_LIMIT, type Todo } from '@assistant/protocol';
 import { core } from '../lib/core';
 import { errorMessage, formatDue, fromLocalInput, toDateInput, toLocalInput } from '../lib/format';
 import { useList } from '../lib/useList';
@@ -85,7 +85,7 @@ function AddForm({ onAdd }: { onAdd: (todo: { title: string; dueAt?: string; pri
       <input
         value={title}
         onChange={(event) => setTitle(event.target.value)}
-        maxLength={200}
+        maxLength={TODO_TITLE_LIMIT}
         placeholder="Something to do…"
         aria-label="Todo"
         className="field selectable min-w-0 flex-1 basis-60"
@@ -211,7 +211,7 @@ function EditForm({ todo, onSave, onCancel }: { todo: Todo; onSave: (change: Tod
       <input
         value={title}
         onChange={(event) => setTitle(event.target.value)}
-        maxLength={200}
+        maxLength={TODO_TITLE_LIMIT}
         autoFocus
         aria-label="Todo"
         className="field selectable"
@@ -219,7 +219,7 @@ function EditForm({ todo, onSave, onCancel }: { todo: Todo; onSave: (change: Tod
       <textarea
         value={notes}
         onChange={(event) => setNotes(event.target.value)}
-        maxLength={2000}
+        maxLength={TODO_NOTES_LIMIT}
         rows={2}
         placeholder="Notes"
         aria-label="Notes"

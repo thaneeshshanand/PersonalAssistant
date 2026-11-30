@@ -1,12 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
-import type { MemoryCategory, MemoryItem } from '@assistant/protocol';
+import { MEMORY_ITEM_LIMIT, type MemoryCategory, type MemoryItem } from '@assistant/protocol';
 import { schema, type Db } from '../db/drizzle';
 import { ToolError } from '../errors';
 import type { Clock } from '../ports';
 
 export const MAX_MEMORY_ITEMS = 200;
-export const MAX_MEMORY_LENGTH = 500;
 /** How much of the memory is placed in front of the model each turn. */
 const PROMPT_ITEM_LIMIT = 60;
 const PROMPT_CHAR_LIMIT = 4000;
@@ -199,8 +198,8 @@ function clean(raw: string): string {
     .replace(/\s+/g, ' ')
     .trim();
   if (content.length === 0) throw new ToolError('There is nothing to remember.');
-  if (content.length > MAX_MEMORY_LENGTH) {
-    throw new ToolError(`A memory item can be at most ${MAX_MEMORY_LENGTH} characters.`);
+  if (content.length > MEMORY_ITEM_LIMIT) {
+    throw new ToolError(`A memory item can be at most ${MEMORY_ITEM_LIMIT} characters.`);
   }
   if (LOOKS_LIKE_A_SECRET.test(content)) {
     throw new ToolError('Passwords, keys and similar secrets are not kept in memory.');

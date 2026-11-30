@@ -120,11 +120,21 @@ export const DateOrDateTime = z
       '(for example 2026-03-14T09:30:00+01:00).',
   );
 
-export const TodoTitle = z.string().trim().min(1).max(200);
-export const TodoNotes = z.string().trim().max(2000);
+// The longest each field may be. The screens give their fields the same
+// numbers, so what can be typed is what will be accepted.
+export const TODO_TITLE_LIMIT = 200;
+export const TODO_NOTES_LIMIT = 2000;
+export const REMINDER_MESSAGE_LIMIT = 300;
+export const BIRTHDAY_NAME_LIMIT = 100;
+export const BIRTHDAY_NOTES_LIMIT = 500;
+export const NOTE_TITLE_LIMIT = 200;
+export const NOTE_BODY_LIMIT = 10_000;
+
+export const TodoTitle = z.string().trim().min(1).max(TODO_TITLE_LIMIT);
+export const TodoNotes = z.string().trim().max(TODO_NOTES_LIMIT);
 export const TodoTags = z.array(z.string().trim().min(1).max(30)).max(10);
 
-export const ReminderMessage = z.string().trim().min(1).max(300);
+export const ReminderMessage = z.string().trim().min(1).max(REMINDER_MESSAGE_LIMIT);
 
 // A deliberately narrow subset of iCalendar recurrence rules.
 export const RepeatRule = z
@@ -134,15 +144,15 @@ export const RepeatRule = z
   .regex(/^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;[A-Z]+=[A-Z0-9,+-]+)*$/)
   .describe('iCalendar RRULE, for example FREQ=WEEKLY;BYDAY=MO or FREQ=DAILY;INTERVAL=2.');
 
-export const BirthdayName = z.string().trim().min(1).max(100);
+export const BirthdayName = z.string().trim().min(1).max(BIRTHDAY_NAME_LIMIT);
 export const BirthdayMonth = z.number().int().min(1).max(12);
 export const BirthdayDay = z.number().int().min(1).max(31);
 export const BirthdayYear = z.number().int().min(1900).max(2100);
-export const BirthdayNotes = z.string().trim().max(500);
+export const BirthdayNotes = z.string().trim().max(BIRTHDAY_NOTES_LIMIT);
 
-export const NoteTitle = z.string().trim().min(1).max(200);
+export const NoteTitle = z.string().trim().min(1).max(NOTE_TITLE_LIMIT);
 /** Not trimmed: a note is free text, and its line breaks and spacing are the user's. */
-export const NoteBody = z.string().max(10_000);
+export const NoteBody = z.string().max(NOTE_BODY_LIMIT);
 /** One addition to the end of a note. */
 export const NoteLine = z.string().trim().min(1).max(2000);
 

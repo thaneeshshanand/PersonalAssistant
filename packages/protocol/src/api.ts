@@ -64,6 +64,11 @@ const Id = z.string().min(1).max(64);
 
 /** The longest text a message can hold, and so the most that can be heard at once. */
 export const MESSAGE_LIMIT = 8000;
+/** The longest one remembered item, a scheduled task's name and its instructions may be. */
+export const MEMORY_ITEM_LIMIT = 500;
+export const TASK_NAME_LIMIT = 80;
+export const TASK_PROMPT_LIMIT = 2000;
+export const WAKE_PHRASE_LIMIT = 60;
 
 export const ClaudeAuthState = z.object({
   /** login: the Claude Code sign-in already on this computer. token: a dedicated token kept by this app. */
@@ -99,7 +104,7 @@ export const api = {
     params: z
       .object({
         conversationId: Id.optional(),
-        text: z.string().trim().min(1).max(8000),
+        text: z.string().trim().min(1).max(MESSAGE_LIMIT),
         /** Pick the tier yourself instead of letting the router decide. */
         tier: Tier.optional(),
         /** Have this provider answer, instead of the first one that can. */
@@ -275,11 +280,11 @@ export const api = {
     result: z.object({ items: z.array(MemoryItem), removed: z.array(MemoryItem) }),
   },
   'memory.add': {
-    params: z.object({ content: z.string().trim().min(1).max(500), category: MemoryCategory.optional() }).strict(),
+    params: z.object({ content: z.string().trim().min(1).max(MEMORY_ITEM_LIMIT), category: MemoryCategory.optional() }).strict(),
     result: MemoryItem,
   },
   'memory.update': {
-    params: z.object({ id: Id, content: z.string().trim().min(1).max(500) }).strict(),
+    params: z.object({ id: Id, content: z.string().trim().min(1).max(MEMORY_ITEM_LIMIT) }).strict(),
     result: MemoryItem,
   },
   /** Erases one item for good. */
@@ -295,8 +300,8 @@ export const api = {
     params: z
       .object({
         id: Id.optional(),
-        name: z.string().trim().min(1).max(80),
-        prompt: z.string().trim().min(1).max(2000),
+        name: z.string().trim().min(1).max(TASK_NAME_LIMIT),
+        prompt: z.string().trim().min(1).max(TASK_PROMPT_LIMIT),
         schedule: TaskSchedule,
         capabilities: z.array(CapabilityId).max(20),
         tier: Tier,
@@ -644,7 +649,7 @@ export type VoiceState = z.infer<typeof VoiceState>;
 export const WakePhrase = z
   .string()
   .trim()
-  .max(60)
+  .max(WAKE_PHRASE_LIMIT)
   .regex(/^\p{L}[\p{L}']*(?: \p{L}[\p{L}']*){1,3}$/u);
 
 /**

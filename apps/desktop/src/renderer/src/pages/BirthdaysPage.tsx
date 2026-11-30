@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { Birthday } from '@assistant/protocol';
+import { BIRTHDAY_NAME_LIMIT, BIRTHDAY_NOTES_LIMIT, type Birthday } from '@assistant/protocol';
 import { core } from '../lib/core';
 import { errorMessage, formatDay } from '../lib/format';
 import { useGoogle } from '../lib/useGoogle';
@@ -191,7 +191,7 @@ function BirthdayForm(props: {
       <input
         value={name}
         onChange={(event) => setName(event.target.value)}
-        maxLength={100}
+        maxLength={BIRTHDAY_NAME_LIMIT}
         placeholder="Whose birthday…"
         aria-label="Name"
         autoFocus={birthday !== undefined}
@@ -225,7 +225,7 @@ function BirthdayForm(props: {
       <input
         value={notes}
         onChange={(event) => setNotes(event.target.value)}
-        maxLength={500}
+        maxLength={BIRTHDAY_NOTES_LIMIT}
         placeholder="Notes"
         aria-label="Notes"
         className="field selectable min-w-0 flex-1 basis-48"
