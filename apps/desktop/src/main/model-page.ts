@@ -6,11 +6,12 @@ import { net, session, type Session } from 'electron';
 import { APP_SCHEME } from './origin';
 
 /**
- * What the listening window (D-102) and the speaking window (D-107) share: a
- * page of the app's own that runs a model shipped beside the code archive. Each
- * gets an in-memory session of its own that serves only its page and the
- * model's pinned files, and cancels every other request. One copy, so the two
- * cannot drift apart.
+ * What the app's hidden and small windows share: the listening window (D-102),
+ * the speaking window (D-107) and the reminder card (D-121). Each is a page of
+ * the app's own in an in-memory session of its own that serves only that page,
+ * and for the first two the pinned files of a model shipped beside the code
+ * archive, and cancels every other request. One copy, so they cannot drift
+ * apart.
  */
 
 // The chat window's policy, plus only what a model needs to run: compiling its
@@ -29,6 +30,8 @@ const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',
   '.mjs': 'text/javascript',
+  '.css': 'text/css',
+  '.woff2': 'font/woff2',
   '.wasm': 'application/wasm',
   '.json': 'application/json',
   '.onnx': 'application/octet-stream',
@@ -58,32 +61,37 @@ export function modelCheck(modelRoot: string, manifest: ModelManifest): () => Pr
   };
 }
 
-export interface ModelPageOptions {
-  partition: string;
-  /** The page's host under the app scheme, such as `listen` for `app://listen`. */
-  host: string;
-  pageRoot: string;
+/** A model the page may read: its files appear under a prefix and are served only once all of them matched their hashes. */
+export interface PageModel {
   /** Where the model's files appear to the page, such as `/speech-model/`. */
   modelPrefix: string;
   modelRoot: string;
   manifest: ModelManifest;
   checkModel: () => Promise<boolean>;
-  /** Further models the same page may read, each under its own prefix and checked on its own (D-111). */
-  more?: Array<{ modelPrefix: string; modelRoot: string; manifest: ModelManifest; checkModel: () => Promise<boolean> }>;
+}
+
+export interface OwnPageOptions {
+  partition: string;
+  /** The page's host under the app scheme, such as `listen` for `app://listen`. */
+  host: string;
+  pageRoot: string;
+  /** The content policy sent with every file of the page. */
+  csp: string;
+  /** The models the page may read, each under its own prefix and checked on its own (D-111). None for a page that runs no model. */
+  models: PageModel[];
 }
 
 /** The page's own session. Permissions are left to the caller, which must set all three handlers. */
-export function modelPageSession(options: ModelPageOptions): Session {
+export function ownPageSession(options: OwnPageOptions): Session {
   const origin = `${APP_SCHEME}://${options.host}`;
-  // In memory only, and apart from the chat window's session.
+  // In memory only, and apart from the chat window's session and from each other's.
   const created = session.fromPartition(options.partition);
   created.protocol.handle(APP_SCHEME, async (request) => {
     const url = new URL(request.url);
     if (url.host !== options.host) return new Response('Not found', { status: 404 });
     const path = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
     let file: string | null;
-    const models = [options, ...(options.more ?? [])];
-    const model = models.find((candidate) => path.startsWith(candidate.modelPrefix));
+    const model = options.models.find((candidate) => path.startsWith(candidate.modelPrefix));
     if (model) {
       const name = path.slice(model.modelPrefix.length);
       // Only the files the manifest names, and only once all of them matched their hashes.
@@ -97,7 +105,7 @@ export function modelPageSession(options: ModelPageOptions): Session {
       if (!response.ok) return new Response('Not found', { status: 404 });
       const headers = new Headers();
       headers.set('Content-Type', TYPES[extension(file)] ?? 'application/octet-stream');
-      headers.set('Content-Security-Policy', MODEL_PAGE_CSP);
+      headers.set('Content-Security-Policy', options.csp);
       headers.set('X-Content-Type-Options', 'nosniff');
       return new Response(response.body, { status: 200, headers });
     } catch {

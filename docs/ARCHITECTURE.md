@@ -100,9 +100,9 @@ apps/desktop/src/
                   core-process.ts, supervisor.ts, secrets.ts, host-settings.ts,
                   preferences.ts, appearance.ts, listen-words.ts (words the speech
                   model is told to expect), listening.ts (the listening
-                  window), speaking.ts (the speaking window), model-page.ts
-                  (what both share), notifications.ts, reminder-card.ts (the
-                  reminder card), reminder-alerts.ts (its chime and reading
+                  window), speaking.ts (the speaking window), reminder-card.ts
+                  (the reminder card), model-page.ts (the locked-down page session
+                  those three share), notifications.ts, reminder-alerts.ts (the card's chime and reading
                   aloud), menu.ts, tray-icon.ts,
                   startup-guard.ts, self-test.ts, dev-switches.ts (the one place a
                   development or test switch is read; an installed app gets none)

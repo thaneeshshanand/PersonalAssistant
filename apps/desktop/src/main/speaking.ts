@@ -2,7 +2,7 @@ import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain, type IpcMainEvent, type Session } from 'electron';
 import { RpcError, SpeakPageState, type ModelVoice, type SpeakState } from '@assistant/protocol';
-import { modelCheck, modelPageSession, refuseEveryPermission, type ModelManifest } from './model-page';
+import { MODEL_PAGE_CSP, modelCheck, ownPageSession, refuseEveryPermission, type ModelManifest } from './model-page';
 import { APP_SCHEME } from './origin';
 import { devSwitch } from './dev-switches';
 
@@ -134,14 +134,12 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
 
   function speakingSession(): Session {
     if (ses) return ses;
-    const created = modelPageSession({
+    const created = ownPageSession({
       partition: SPEAK_PARTITION,
       host: SPEAK_HOST,
       pageRoot: options.pageRoot,
-      modelPrefix: MODEL_PREFIX,
-      modelRoot: options.modelRoot,
-      manifest: options.manifest,
-      checkModel,
+      csp: MODEL_PAGE_CSP,
+      models: [{ modelPrefix: MODEL_PREFIX, modelRoot: options.modelRoot, manifest: options.manifest, checkModel }],
     });
     // Nothing at all, to anyone: it makes sound without asking for anything.
     refuseEveryPermission(created);

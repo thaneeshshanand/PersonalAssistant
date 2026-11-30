@@ -11,7 +11,7 @@ import {
 import { events, ListenState, MESSAGE_LIMIT, RpcError, type ListenLanguage } from '@assistant/protocol';
 import { matchInterrupt, type InterruptOptions } from '../listen/interrupt';
 import { matchWake } from '../listen/wake';
-import { modelCheck, modelPageSession, type ModelManifest } from './model-page';
+import { MODEL_PAGE_CSP, modelCheck, ownPageSession, type ModelManifest } from './model-page';
 import { APP_SCHEME } from './origin';
 import { devSwitch } from './dev-switches';
 
@@ -316,15 +316,13 @@ export function createListening(options: ListeningOptions): Listening {
 
   function listeningSession(): Session {
     if (ses) return ses;
-    const created = modelPageSession({
+    const created = ownPageSession({
       partition: LISTEN_PARTITION,
       host: LISTEN_HOST,
       pageRoot: options.pageRoot,
-      modelPrefix: MODEL_PREFIX,
-      modelRoot: options.modelRoot,
-      manifest: options.manifest,
-      checkModel,
-      more: [
+      csp: MODEL_PAGE_CSP,
+      models: [
+        { modelPrefix: MODEL_PREFIX, modelRoot: options.modelRoot, manifest: options.manifest, checkModel },
         {
           modelPrefix: WAKE_MODEL_PREFIX,
           modelRoot: options.wakeModelRoot,

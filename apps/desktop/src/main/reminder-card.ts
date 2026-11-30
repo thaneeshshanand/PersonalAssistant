@@ -1,10 +1,9 @@
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, ipcMain, nativeTheme, net, screen, session, type IpcMainEvent, type Session } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeTheme, screen, type IpcMainEvent, type Session } from 'electron';
 import { CARD_LIMIT, CardReport, type CardSound, type CardView } from '@assistant/protocol';
 import type { Notice } from '@assistant/core';
-import { refuseEveryPermission, within } from './model-page';
+import { ownPageSession, refuseEveryPermission } from './model-page';
 import { APP_SCHEME } from './origin';
 import { PRODUCTION_CSP } from './security';
 import { devSwitch } from './dev-switches';
@@ -38,13 +37,6 @@ const PAGE_PADDING = 8;
 const CARD_HEIGHT = 124;
 const CARD_GAP = 8;
 const MORE_HEIGHT = 22;
-
-const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.woff2': 'font/woff2',
-};
 
 export interface ReminderCard {
   show(notice: Notice): void;
@@ -121,29 +113,12 @@ export function createReminderCard(options: ReminderCardOptions): ReminderCard {
   function cardSession(): Session {
     if (ses) return ses;
     // In memory only, and apart from every other window's session.
-    const created = session.fromPartition(CARD_PARTITION);
-    created.protocol.handle(APP_SCHEME, async (request) => {
-      const url = new URL(request.url);
-      if (url.host !== CARD_HOST) return new Response('Not found', { status: 404 });
-      const path = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-      const file = within(options.pageRoot, path);
-      if (file === null) return new Response('Not found', { status: 404 });
-      try {
-        const response = await net.fetch(pathToFileURL(file).toString());
-        if (!response.ok) return new Response('Not found', { status: 404 });
-        const dot = file.lastIndexOf('.');
-        const headers = new Headers();
-        headers.set('Content-Type', TYPES[dot === -1 ? '' : file.slice(dot)] ?? 'application/octet-stream');
-        headers.set('Content-Security-Policy', PRODUCTION_CSP);
-        headers.set('X-Content-Type-Options', 'nosniff');
-        return new Response(response.body, { status: 200, headers });
-      } catch {
-        return new Response('Not found', { status: 404 });
-      }
-    });
-    // Nothing but the page's own files: no internet, no other part of the app.
-    created.webRequest.onBeforeRequest((details, callback) => {
-      callback({ cancel: !details.url.startsWith(`${CARD_ORIGIN}/`) });
+    const created = ownPageSession({
+      partition: CARD_PARTITION,
+      host: CARD_HOST,
+      pageRoot: options.pageRoot,
+      csp: PRODUCTION_CSP,
+      models: [],
     });
     // Nothing at all, to anyone: it makes sound without asking for anything.
     refuseEveryPermission(created);
