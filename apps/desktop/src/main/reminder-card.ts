@@ -7,6 +7,7 @@ import type { Notice } from '@assistant/core';
 import { within } from './model-page';
 import { APP_SCHEME } from './origin';
 import { PRODUCTION_CSP } from './security';
+import { devSwitch } from './dev-switches';
 
 /**
  * The reminder card (D-121): a small window of the app's own that sits on top
@@ -71,7 +72,7 @@ interface Kept {
 export function createReminderCard(options: ReminderCardOptions): ReminderCard {
   // Tests cannot hear, so a build run from source can be given a file to note
   // what the card was asked to sound instead. Packaged builds ignore this entirely.
-  const standInFile = app.isPackaged ? undefined : process.env['ASSISTANT_E2E_CARD_FILE'];
+  const standInFile = devSwitch(app, 'ASSISTANT_E2E_CARD_FILE');
 
   let ses: Session | null = null;
   let window: BrowserWindow | null = null;

@@ -1,6 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import { app, Notification } from 'electron';
 import type { Notice } from '@assistant/core';
+import { devSwitch } from './dev-switches';
 
 const SNOOZE_MINUTES = 10;
 
@@ -22,7 +23,7 @@ const live = new Set<Notification>();
 export function showNotice(notice: Notice, actions: NoticeActions): void {
   // Tests cannot read real notifications, so an unpackaged build can record
   // them in a file instead of showing them. Packaged builds ignore this.
-  const recordTo = app.isPackaged ? undefined : process.env['ASSISTANT_E2E_NOTICES_FILE'];
+  const recordTo = devSwitch(app, 'ASSISTANT_E2E_NOTICES_FILE');
   if (recordTo !== undefined) {
     appendFileSync(recordTo, `${JSON.stringify(notice)}\n`);
     return;

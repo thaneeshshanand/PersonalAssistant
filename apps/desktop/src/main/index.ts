@@ -34,6 +34,7 @@ import { TRAY_ICON_1X, TRAY_ICON_2X } from './tray-icon';
 import speechModel from '../../speech-model.json';
 import voiceModel from '../../voice-model.json';
 import wakeModel from '../../wake-model.json';
+import { devSwitch } from './dev-switches';
 
 const APP_NAME = 'PersonalAssistant';
 
@@ -82,7 +83,7 @@ if (app.isPackaged) {
 // Development and test runs keep their data apart from a real installation.
 // The override is ignored in packaged builds.
 if (!app.isPackaged) {
-  const override = process.env['ASSISTANT_USER_DATA'];
+  const override = devSwitch(app, 'ASSISTANT_USER_DATA');
   app.setPath('userData', override ?? join(app.getPath('appData'), `${APP_NAME}-dev`));
 }
 
@@ -164,18 +165,18 @@ function start(): void {
     dataDir: join(userData, 'core'),
     appVersion: app.getVersion(),
     // The scripted test engine can only be selected in an unpackaged build.
-    engine: !app.isPackaged && process.env['ASSISTANT_ENGINE'] === 'fake' ? 'fake' : 'claude',
+    engine: devSwitch(app, 'ASSISTANT_ENGINE') === 'fake' ? 'fake' : 'claude',
     // The agent can never be given this app's data or its program files. In
     // development that means the whole repository, so it cannot edit its own code.
     protectedDirs: [userData, app.isPackaged ? process.resourcesPath : join(app.getAppPath(), '..', '..')],
-    home: app.isPackaged ? null : (process.env['ASSISTANT_E2E_HOME'] ?? null),
-    schedulerIntervalMs: app.isPackaged ? null : testInterval(process.env['ASSISTANT_E2E_TICK_MS']),
+    home: devSwitch(app, 'ASSISTANT_E2E_HOME') ?? null,
+    schedulerIntervalMs: testInterval(devSwitch(app, 'ASSISTANT_E2E_TICK_MS')),
     // An installed app carries its own copy of the Claude engine, outside the code archive.
     claudeExecutable: app.isPackaged ? join(process.resourcesPath, 'claude-engine', 'claude') : null,
     // Tests talk to a stand-in for Google. An installed build only ever talks to Google itself.
-    googleBaseUrl: app.isPackaged ? null : (process.env['ASSISTANT_E2E_GOOGLE_URL'] ?? null),
+    googleBaseUrl: devSwitch(app, 'ASSISTANT_E2E_GOOGLE_URL') ?? null,
     // Likewise for the model providers: an installed build only ever talks to the real ones.
-    providerBaseUrl: app.isPackaged ? null : (process.env['ASSISTANT_E2E_PROVIDER_URL'] ?? null),
+    providerBaseUrl: devSwitch(app, 'ASSISTANT_E2E_PROVIDER_URL') ?? null,
     openSignInPage,
     secrets: new KeychainSecretStore(secretsFile),
     pickFolder,
@@ -518,7 +519,7 @@ function followForVoice(session: VoiceSession, topic: string, payload: unknown):
  * same file as for always listening; an installed build always asks.
  */
 async function confirmApproveByVoice(): Promise<boolean> {
-  const answerFile = app.isPackaged ? undefined : process.env['ASSISTANT_E2E_CONFIRM_FILE'];
+  const answerFile = devSwitch(app, 'ASSISTANT_E2E_CONFIRM_FILE');
   if (answerFile !== undefined) {
     try {
       return readFileSync(answerFile, 'utf8').trim() === 'yes';
@@ -551,7 +552,7 @@ async function confirmApproveByVoice(): Promise<boolean> {
  * read the answer from a file instead; an installed build always asks.
  */
 async function confirmAlwaysListen(): Promise<boolean> {
-  const answerFile = app.isPackaged ? undefined : process.env['ASSISTANT_E2E_CONFIRM_FILE'];
+  const answerFile = devSwitch(app, 'ASSISTANT_E2E_CONFIRM_FILE');
   if (answerFile !== undefined) {
     try {
       return readFileSync(answerFile, 'utf8').trim() === 'yes';
@@ -580,7 +581,7 @@ async function confirmAlwaysListen(): Promise<boolean> {
 
 /** Tests point the voice model at an empty folder to see the app manage without it. Source runs only. */
 function testVoiceModelDir(): string | null {
-  const dir = process.env['ASSISTANT_E2E_VOICE_MODEL_DIR'];
+  const dir = devSwitch(app, 'ASSISTANT_E2E_VOICE_MODEL_DIR');
   return dir !== undefined && dir !== '' ? dir : null;
 }
 
@@ -612,7 +613,7 @@ function isSelfTestFolder(userData: string): boolean {
 async function openSignInPage(url: string): Promise<void> {
   // Tests cannot drive the real browser, so an unpackaged build can note the
   // address in a file instead. Packaged builds ignore this entirely.
-  const recordTo = app.isPackaged ? undefined : process.env['ASSISTANT_E2E_BROWSER_FILE'];
+  const recordTo = devSwitch(app, 'ASSISTANT_E2E_BROWSER_FILE');
   if (recordTo !== undefined) {
     writeFileSync(recordTo, url);
     return;
@@ -635,7 +636,7 @@ async function openSignInPage(url: string): Promise<void> {
 async function pickFolder(request: { title: string; startIn: string | null }): Promise<string | null> {
   // Tests cannot click a native dialog, so an unpackaged build can read the
   // answer from a file the test controls. Packaged builds ignore this entirely.
-  const answerFile = app.isPackaged ? undefined : process.env['ASSISTANT_E2E_PICK_FILE'];
+  const answerFile = devSwitch(app, 'ASSISTANT_E2E_PICK_FILE');
   if (answerFile !== undefined) {
     const answer = readFileSync(answerFile, 'utf8').trim();
     return answer === '' ? null : answer;

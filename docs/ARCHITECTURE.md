@@ -104,7 +104,8 @@ apps/desktop/src/
                   (what both share), notifications.ts, reminder-card.ts (the
                   reminder card), reminder-alerts.ts (its chime and reading
                   aloud), menu.ts, tray-icon.ts,
-                  startup-guard.ts, self-test.ts
+                  startup-guard.ts, self-test.ts, dev-switches.ts (the one place a
+                  development or test switch is read; an installed app gets none)
   core-host/      entry.ts (the core process's entry point)
   preload/        index.ts (the bridge), listen.ts and speak.ts (the model windows' own bridges),
                   card.ts (the reminder card's)

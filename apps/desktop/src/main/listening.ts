@@ -13,6 +13,7 @@ import { matchInterrupt, type InterruptOptions } from '../listen/interrupt';
 import { matchWake } from '../listen/wake';
 import { modelCheck, modelPageSession, type ModelManifest } from './model-page';
 import { APP_SCHEME } from './origin';
+import { devSwitch } from './dev-switches';
 
 /**
  * The listening window (D-102): a second, hidden window that is the only thing
@@ -122,7 +123,7 @@ export function createListening(options: ListeningOptions): Listening {
   // Tests cannot speak, so a build run from source can be given lines to
   // "hear" from a file instead of starting the model. They still go through
   // the same checks as real text. Packaged builds ignore this entirely.
-  const standInFile = app.isPackaged ? undefined : process.env['ASSISTANT_E2E_LISTEN_FILE'];
+  const standInFile = devSwitch(app, 'ASSISTANT_E2E_LISTEN_FILE');
 
   let ses: Session | null = null;
   let window: BrowserWindow | null = null;

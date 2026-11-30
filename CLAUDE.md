@@ -41,7 +41,7 @@ Each rule is beside the test that fails when it is broken. Core tests are in `pa
 | The reminder card is granted nothing, reaches nothing outside its page, and shows its text as text. It passes out only which button was pressed on a card it is showing and that a sound has ended; it can snooze or close, never approve. A due reminder sounds one at a time, never over a reply, a request or a waiting confirmation, with the microphone off throughout, and is not read while paused. | app tests: "reminder card"; `reminder-alerts.test.ts`; `voice-session.test.ts`: "the voice session: a due reminder" |
 | Internal error details never cross a process boundary or reach the model. | `rpc.test.ts`: "never sends internal error details over the wire"; `gateway.test.ts`: failures |
 | The activity log shows tampering; remembered text never enters it. | `audit.test.ts`; `memory.test.ts` |
-| The installed app refuses debuggers, altered code and test switches. | `npm run package:verify` |
+| The installed app refuses debuggers, altered code and test switches. A development or test switch (`ASSISTANT_…`) is read only through `devSwitch` in `apps/desktop/src/main/dev-switches.ts`, which gives an installed app nothing. | `npm run package:verify`; `dev-switches.test.ts`: "gives an installed app nothing, whatever the environment holds", "is the only place in the app that reads one of these switches…" |
 
 ## Adding a power
 

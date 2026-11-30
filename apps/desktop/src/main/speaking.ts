@@ -4,6 +4,7 @@ import { app, BrowserWindow, ipcMain, type IpcMainEvent, type Session } from 'el
 import { RpcError, SpeakPageState, type ModelVoice, type SpeakState } from '@assistant/protocol';
 import { modelCheck, modelPageSession, type ModelManifest } from './model-page';
 import { APP_SCHEME } from './origin';
+import { devSwitch } from './dev-switches';
 
 /**
  * The speaking window (D-107): a third, hidden window that reads replies aloud
@@ -58,7 +59,7 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
   // Tests cannot hear, so a build run from source can be given a file to note
   // what it was asked to say instead. It stays "speaking" until a test says it
   // has finished. Packaged builds ignore this entirely.
-  const standInFile = app.isPackaged ? undefined : process.env['ASSISTANT_E2E_SPEAK_FILE'];
+  const standInFile = devSwitch(app, 'ASSISTANT_E2E_SPEAK_FILE');
 
   const checkModel = modelCheck(options.modelRoot, options.manifest);
   let ses: Session | null = null;
