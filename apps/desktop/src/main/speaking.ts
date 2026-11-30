@@ -2,7 +2,7 @@ import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain, type IpcMainEvent, type Session } from 'electron';
 import { RpcError, SpeakPageState, type ModelVoice, type SpeakState } from '@assistant/protocol';
-import { modelCheck, modelPageSession, type ModelManifest } from './model-page';
+import { modelCheck, modelPageSession, refuseEveryPermission, type ModelManifest } from './model-page';
 import { APP_SCHEME } from './origin';
 import { devSwitch } from './dev-switches';
 
@@ -144,9 +144,7 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
       checkModel,
     });
     // Nothing at all, to anyone: it makes sound without asking for anything.
-    created.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-    created.setPermissionCheckHandler(() => false);
-    created.setDevicePermissionHandler(() => false);
+    refuseEveryPermission(created);
     ses = created;
     return created;
   }

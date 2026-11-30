@@ -111,6 +111,17 @@ export function modelPageSession(options: ModelPageOptions): Session {
   return created;
 }
 
+/**
+ * No permission of any kind, to anyone: the three handlers a session has,
+ * all set to refuse. For a page that needs nothing, which is every page but
+ * the listening one.
+ */
+export function refuseEveryPermission(target: Session): void {
+  target.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  target.setPermissionCheckHandler(() => false);
+  target.setDevicePermissionHandler(() => false);
+}
+
 /** A path inside `root`, or null for one that tries to step outside it. */
 export function within(root: string, path: string): string | null {
   const file = normalize(join(root, path));

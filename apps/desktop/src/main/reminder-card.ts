@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, ipcMain, nativeTheme, net, screen, session, type IpcMainEvent, type Session } from 'electron';
 import { CARD_LIMIT, CardReport, type CardSound, type CardView } from '@assistant/protocol';
 import type { Notice } from '@assistant/core';
-import { within } from './model-page';
+import { refuseEveryPermission, within } from './model-page';
 import { APP_SCHEME } from './origin';
 import { PRODUCTION_CSP } from './security';
 import { devSwitch } from './dev-switches';
@@ -146,9 +146,7 @@ export function createReminderCard(options: ReminderCardOptions): ReminderCard {
       callback({ cancel: !details.url.startsWith(`${CARD_ORIGIN}/`) });
     });
     // Nothing at all, to anyone: it makes sound without asking for anything.
-    created.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-    created.setPermissionCheckHandler(() => false);
-    created.setDevicePermissionHandler(() => false);
+    refuseEveryPermission(created);
     ses = created;
     return created;
   }
