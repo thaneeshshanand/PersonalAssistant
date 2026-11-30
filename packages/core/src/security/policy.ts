@@ -84,6 +84,12 @@ export interface PolicyDecision {
 type TypedDecision = Omit<PolicyDecision, 'spokenApproval'>;
 
 export const SPOKEN_CONFIRM_REASON = 'Asked aloud: say yes to confirm.';
+/**
+ * Says an allow rests on a saved approval. The gateway looks for it to know
+ * that the independent check still has to run and that the approval was used,
+ * so it is named here once rather than matched by its wording.
+ */
+export const SAVED_APPROVAL_REASON = 'Covered by a saved approval.';
 
 /**
  * The decision for a turn. A spoken turn gets exactly the typed decision,
@@ -162,7 +168,7 @@ function decideTyped(input: PolicyInput): TypedDecision {
     return {
       decision: 'allow',
       risk: tier,
-      reasons: [...reasons, 'Covered by a saved approval.'],
+      reasons: [...reasons, SAVED_APPROVAL_REASON],
       canSaveApproval: false,
       spokenAnswer: false,
     };

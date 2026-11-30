@@ -6,7 +6,7 @@ import type { AuditLog } from '../security/audit';
 import { MAX_PENDING_PER_RUN, type InboxStore, type StoredAction } from '../security/inbox';
 import { capabilityInfo, holdsPrivateContent } from '../security/capabilities';
 import type { RiskJudge } from '../security/judge';
-import { decide, SPOKEN_CONFIRM_REASON, type PolicyDecision } from '../security/policy';
+import { decide, SAVED_APPROVAL_REASON, SPOKEN_CONFIRM_REASON, type PolicyDecision } from '../security/policy';
 import type { RuleStore } from '../security/rules';
 import { ToolError, type AnyTool, type ToolAssessment, type ToolDescription } from './tool';
 
@@ -213,8 +213,7 @@ export class ToolGateway {
     // confirmation exists only where this is "allow", and the independent
     // check below runs exactly where it would for a typed request.
     const typed = decision.spokenAnswer ? this.#decide(tool, assessment, turn, { typed: true }) : decision;
-    const coveredByRule =
-      typed.decision === 'allow' && typed.reasons.includes('Covered by a saved approval.');
+    const coveredByRule = typed.decision === 'allow' && typed.reasons.includes(SAVED_APPROVAL_REASON);
 
     // A second opinion on anything that changes something and is either about
     // to be put to the user or about to run on a standing approval. It can
@@ -251,7 +250,7 @@ export class ToolGateway {
           risk: opinion.verdict === 'dangerous' ? 3 : (Math.max(decision.risk, 2) as RiskTier),
           reasons: [
             ...decision.reasons.filter(
-              (reason) => reason !== 'Covered by a saved approval.' && reason !== SPOKEN_CONFIRM_REASON,
+              (reason) => reason !== SAVED_APPROVAL_REASON && reason !== SPOKEN_CONFIRM_REASON,
             ),
           ],
           canSaveApproval: false,
