@@ -15,6 +15,8 @@
     "dev": "npm run dev -w @assistant/desktop",
     "build": "npm run build -w @assistant/desktop",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json",
+    "lint": "tools/lint/node_modules/.bin/eslint --config tools/lint/eslint.config.mjs .",
+    "lint:install": "npm ci --prefix tools/lint",
     "test": "vitest run --project unit",
     "test:e2e": "npm run build && vitest run --project e2e",
     "screens": "npm run build && tsx apps/desktop/tests/screens.ts",

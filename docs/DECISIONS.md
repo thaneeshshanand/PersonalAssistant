@@ -938,6 +938,15 @@ Consequence: with no pull request to look over, the security review of a risky c
 You asked for the design decisions to be stored somewhere lasting. They are here, versioned beside the code they explain.
 Instead of: Claude's private memory folder, which lives on one Mac, outside the repository, and is for how you like the work done.
 
+### D-138 · A linter, kept in its own folder
+30 Nov 2026 · In force
+You approved a linter after the maintainability review ([REVIEW.md](../REVIEW.md), T1). ESLint 10.16.0 with typescript-eslint 8.74.0, `@eslint/js` 10.0.1 and `eslint-plugin-react-hooks` 7.1.1, all fixed exactly, all MIT. `npm run lint` runs it; GitHub runs it on every push to main.
+Why its own folder: typescript-eslint reads code through TypeScript's JavaScript API, which TypeScript 7 no longer has, so it needs TypeScript 6.0.3 beside it, and npm refuses to hold that and the project's TypeScript 7 in one tree. `tools/lint` is not a workspace. It has its own `package.json` and lockfile, installed with `npm run lint:install`, so nothing about the app's own dependencies or lockfile changes and nothing here can ship.
+The rules are few (`tools/lint/eslint.config.mjs`): the standard JavaScript and TypeScript sets; on the shipped source, the rules that need types (a promise nobody waits for, a `switch` that misses a case); the two React hook rules on the screens. Complexity over 25 and a hook's missing dependency are warnings: a list of where to look, not a failure.
+Left off: `no-useless-assignment` (an initial value that is always written over is the habit here and harmless), and `prefer-const` in tests (a harness declared first and set once is read by the script it is handed).
+Not tried: Biome and oxlint, which need no second TypeScript; ESLint is what the review proposed and what you approved. Turned down: adding TypeScript 6 to the main tree under `overrides` (it would sit in the lockfile the app is built from). Prettier is not added: it would rewrite about 124 files.
+Cost: one more install step, a second lockfile to keep, and the linter reads the code with TypeScript 6 while the compiler is TypeScript 7. If the two ever disagree about syntax, the compiler is right and the linter waits.
+
 ### D-096 · The order the milestones were built in
 18 to 20 Nov 2026 · For the record
 M0, M1, M2, then M5 to M9, then M3, which needed a Google sign-in client, and last M4, which was built against stand-ins because no provider API keys were at hand. M10 is on hold (D-010).

@@ -1,0 +1,14 @@
+{
+  "name": "@assistant/lint",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The linter, kept apart from the app. typescript-eslint reads code through TypeScript's JavaScript API, which TypeScript 7 no longer has, so it needs TypeScript 6 beside it; npm will not hold both in one tree.",
+  "type": "module",
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

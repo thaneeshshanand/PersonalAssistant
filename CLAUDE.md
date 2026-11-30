@@ -58,14 +58,14 @@ For a new tool, capability, provider, or anything that reaches outside the app:
 ## Before every commit
 
 ```bash
-npm run typecheck && npm test && npm run test:e2e
+npm run typecheck && npm run lint && npm test && npm run test:e2e
 ```
 
-Chain with `&&`, never `;`, so a failure stops the commit. Leave the Mac alone while the app tests run, about a minute: listening by the microphone button ends when the app's window is no longer in front, so clicking into another app fails the "voice > listening" tests. For anything visual also run `npm run screens` (and `npm run screens -- 880x560` for the smallest window) and look at both looks in `test-results/`. For packaging also run `npm run package && npm run package:verify`; the package needs the speech model, fetched once with `npm run speech:model`. The other commands are in the README.
+Chain with `&&`, never `;`, so a failure stops the commit. The linter lives in `tools/lint` and is installed once with `npm run lint:install` (D-138); its warnings do not stop a commit, its errors do. Leave the Mac alone while the app tests run, about a minute: listening by the microphone button ends when the app's window is no longer in front, so clicking into another app fails the "voice > listening" tests. For anything visual also run `npm run screens` (and `npm run screens -- 880x560` for the smallest window) and look at both looks in `test-results/`. For packaging also run `npm run package && npm run package:verify`; the package needs the speech model, fetched once with `npm run speech:model`. The other commands are in the README.
 
 ## How the work goes
 
-- **Commit as you go and push.** Commit each working step, then `git push origin main`. Work goes straight to main; there are no pull requests. GitHub runs the type check, unit tests, headless core check and a dependency audit on every push.
+- **Commit as you go and push.** Commit each working step, then `git push origin main`. Work goes straight to main; there are no pull requests. GitHub runs the type check, the linter, unit tests, headless core check and a dependency audit on every push.
 - **Plan first near the boundary.** For the gateway, rules, paths, tools, engines, the main process, the bridge, or build settings: plan before writing. Then commit, run a security review of that commit before pushing (`/security-review` in Claude Code, which looks at what is committed here but not yet on `origin`), and push only once it is clean. No pull request will catch it later.
 - **The reason goes in with the change.** A decision is written in `docs/DECISIONS.md` in the same commit. Entries are replaced, never deleted.
 - **Keep the documents true.** A feature: README. Structure: ARCHITECTURE. Anything security-relevant: SECURITY. A choice: DECISIONS. Work started or finished: ROADMAP.

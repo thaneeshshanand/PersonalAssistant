@@ -64,6 +64,8 @@ npm run screens      # build, then save a picture of every screen, light and dar
 npm run core:smoke   # start the core with no desktop shell (proves it is portable)
 npm run core:live    # drive the real Claude engine end to end (uses your subscription)
 npm run typecheck    # type-check all packages
+npm run lint:install # install the linter into tools/lint (once, and after its versions change)
+npm run lint         # lint the source, tests and scripts
 npm run db:generate  # after editing packages/core/src/db/schema.ts
 npm run package      # build the installable macOS app
 npm run package:verify            # check the packaged app from the outside

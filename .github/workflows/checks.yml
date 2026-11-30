@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   checks:
-    name: Type check, unit tests, headless core, audit
+    name: Type check, lint, unit tests, headless core, audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -42,6 +42,13 @@ jobs:
 
       - name: Type check
         run: npm run typecheck
+
+      # The linter has its own folder and lockfile (D-138).
+      - name: Install the linter exactly as its lockfile says
+        run: npm run lint:install
+
+      - name: Lint
+        run: npm run lint
 
       - name: Unit tests, security cases included
         run: npm test
