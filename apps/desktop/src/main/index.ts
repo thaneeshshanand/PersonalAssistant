@@ -1,9 +1,8 @@
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   app,
   BrowserWindow,
-  dialog,
   Menu,
   nativeImage,
   nativeTheme,
@@ -14,6 +13,7 @@ import {
 } from 'electron';
 import { events, type HostSettings, type VoiceState } from '@assistant/protocol';
 import { applySavedAppearance, createHostHandler, openedAtLogin, readSettings } from './host-settings';
+import { createDialogs, openSignInPage } from './dialogs';
 import { EVENT_CHANNEL, forwardEvent, registerIpc } from './ipc';
 import { createListening, type Listening } from './listening';
 import { expectedWords } from './listen-words';
@@ -59,6 +59,8 @@ let voiceShown: VoiceState['state'] = 'off';
 let dictationByButton = false;
 let paused = false;
 let quitting = false;
+
+const dialogs = createDialogs({ window: () => mainWindow, showWindow });
 
 // `--self-test` checks a built app and quits; `--self-test=live` also asks the model one question.
 const selfTest = hasSwitch(process.argv, 'self-test');
@@ -179,7 +181,7 @@ function start(): void {
     providerBaseUrl: devSwitch(app, 'ASSISTANT_E2E_PROVIDER_URL') ?? null,
     openSignInPage,
     secrets: new KeychainSecretStore(secretsFile),
-    pickFolder,
+    pickFolder: dialogs.pickFolder,
     trashFile: (path) => shell.trashItem(path),
     notify: (notice) => {
       showNotice(notice, {
@@ -292,8 +294,8 @@ function start(): void {
       preferencesFile,
       listening,
       speaking,
-      confirmAlwaysListen,
-      confirmApproveByVoice,
+      confirmAlwaysListen: dialogs.confirmAlwaysListen,
+      confirmApproveByVoice: dialogs.confirmApproveByVoice,
       onSpeechChanged: (settings) => followSettings(settings),
       onPageSpeaking: (on) => voice?.speaking('page', on),
       onReadOut: (id) => voice?.readOut(id),
@@ -513,72 +515,6 @@ function followForVoice(session: VoiceSession, topic: string, payload: unknown):
   }
 }
 
-/**
- * Asks, in a native dialog the page cannot answer, before a spoken yes may
- * answer a request that needs a click (D-137). Tests read the answer from the
- * same file as for always listening; an installed build always asks.
- */
-async function confirmApproveByVoice(): Promise<boolean> {
-  const answerFile = devSwitch(app, 'ASSISTANT_E2E_CONFIRM_FILE');
-  if (answerFile !== undefined) {
-    try {
-      return readFileSync(answerFile, 'utf8').trim() === 'yes';
-    } catch {
-      return false;
-    }
-  }
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    message: 'Approve requests by voice?',
-    detail:
-      'Today a request that needs your approval waits for a click. With this on, the assistant reads the whole request aloud and a spoken yes approves it. ' +
-      'Any voice that says the wake phrase and then yes counts as yours: a recording, a call or a visitor could approve a bigger change, ' +
-      'such as removing something or changing your calendar. ' +
-      'A request the second check finds dangerous still needs a click.',
-    buttons: ['Keep Approving by Click', 'Approve by Voice'],
-    defaultId: 0,
-    cancelId: 0,
-  };
-  const result =
-    mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()
-      ? await dialog.showMessageBox(mainWindow, options)
-      : await dialog.showMessageBox(options);
-  return result.response === 1;
-}
-
-/**
- * Asks, in a native dialog the page cannot answer, before the microphone is
- * kept open (D-112). Tests cannot click it, so a build run from source can
- * read the answer from a file instead; an installed build always asks.
- */
-async function confirmAlwaysListen(): Promise<boolean> {
-  const answerFile = devSwitch(app, 'ASSISTANT_E2E_CONFIRM_FILE');
-  if (answerFile !== undefined) {
-    try {
-      return readFileSync(answerFile, 'utf8').trim() === 'yes';
-    } catch {
-      return false;
-    }
-  }
-  const options: Electron.MessageBoxOptions = {
-    type: 'warning',
-    message: 'Listen whenever the assistant is running?',
-    detail:
-      'The microphone stays open while the assistant runs, even with its window closed, and macOS shows its orange dot. ' +
-      'What it hears stays on this Mac, and only words after the wake phrase are used. ' +
-      'Any voice that says the wake phrase counts as yours: a recording, a call or a visitor could ask for a small change and confirm it aloud. ' +
-      'Anything bigger still needs a click.',
-    buttons: ['Keep Listening Off', 'Listen Always'],
-    defaultId: 0,
-    cancelId: 0,
-  };
-  const result =
-    mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()
-      ? await dialog.showMessageBox(mainWindow, options)
-      : await dialog.showMessageBox(options);
-  return result.response === 1;
-}
-
 /** Tests point the voice model at an empty folder to see the app manage without it. Source runs only. */
 function testVoiceModelDir(): string | null {
   const dir = devSwitch(app, 'ASSISTANT_E2E_VOICE_MODEL_DIR');
@@ -603,57 +539,6 @@ function isSelfTestFolder(userData: string): boolean {
     }
   };
   return real(named) === real(userData);
-}
-
-/**
- * Opens Google's sign-in page in the user's own browser. This is the only
- * address the app ever hands to the browser; anything else is refused here,
- * whatever asked for it.
- */
-async function openSignInPage(url: string): Promise<void> {
-  // Tests cannot drive the real browser, so an unpackaged build can note the
-  // address in a file instead. Packaged builds ignore this entirely.
-  const recordTo = devSwitch(app, 'ASSISTANT_E2E_BROWSER_FILE');
-  if (recordTo !== undefined) {
-    writeFileSync(recordTo, url);
-    return;
-  }
-  const target = new URL(url);
-  const isGoogleSignIn =
-    target.protocol === 'https:' &&
-    target.host === 'accounts.google.com' &&
-    target.pathname === '/o/oauth2/v2/auth' &&
-    target.username === '' &&
-    target.password === '';
-  if (!isGoogleSignIn) throw new Error('Refusing to open an address that is not the Google sign-in page.');
-  await shell.openExternal(target.toString());
-}
-
-/**
- * The system folder chooser. This is the only way a folder path ever reaches
- * the core: neither the page nor the model can supply one.
- */
-async function pickFolder(request: { title: string; startIn: string | null }): Promise<string | null> {
-  // Tests cannot click a native dialog, so an unpackaged build can read the
-  // answer from a file the test controls. Packaged builds ignore this entirely.
-  const answerFile = devSwitch(app, 'ASSISTANT_E2E_PICK_FILE');
-  if (answerFile !== undefined) {
-    const answer = readFileSync(answerFile, 'utf8').trim();
-    return answer === '' ? null : answer;
-  }
-
-  showWindow();
-  const options: Electron.OpenDialogOptions = {
-    title: request.title,
-    message: request.title,
-    buttonLabel: 'Share Folder',
-    properties: ['openDirectory', 'createDirectory'],
-    ...(request.startIn === null ? {} : { defaultPath: request.startIn }),
-  };
-  const result = mainWindow
-    ? await dialog.showOpenDialog(mainWindow, options)
-    : await dialog.showOpenDialog(options);
-  return result.canceled ? null : (result.filePaths[0] ?? null);
 }
 
 function showWindow(): void {

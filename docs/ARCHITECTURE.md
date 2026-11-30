@@ -95,7 +95,8 @@ packages/core/src/
   ports/          the interfaces the host fills in
 
 apps/desktop/src/
-  main/           index.ts (startup, window, menu bar), ipc.ts (the doorway),
+  main/           index.ts (startup, window, menu bar), dialogs.ts (the questions macOS
+                  asks for the app, and the sign-in page), ipc.ts (the doorway),
                   security.ts (content policy, navigation locks), origin.ts,
                   core-process.ts, supervisor.ts, secrets.ts, host-settings.ts,
                   preferences.ts, appearance.ts, listen-words.ts (words the speech
