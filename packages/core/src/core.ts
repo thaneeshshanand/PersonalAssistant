@@ -14,7 +14,12 @@ import {
   type RpcHandler,
   type SystemStatus,
 } from '@assistant/protocol';
+import { birthdayHandlers } from './api/birthdays';
+import { memoryHandlers } from './api/memory';
+import { noteHandlers } from './api/notes';
 import { direct, directAsync, providing, sharing } from './api/refusing';
+import { reminderHandlers } from './api/reminders';
+import { todoHandlers } from './api/todos';
 import { ChatService } from './agent/chat';
 import { providerKeyName, ProviderRegistry, type ProviderSpec } from './agent/providers';
 import { ModelRouter } from './agent/router';
@@ -469,83 +474,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return null;
     },
 
-    'todos.list': ({ status: filter }) => ({ todos: todos.list({ status: filter ?? 'all' }) }),
-    'todos.setDone': ({ id, done }) => {
-      const todo = direct(() => todos.update(id, { status: done ? 'done' : 'open' }));
-      audit.append({
-        kind: 'user.todo',
-        actor: 'user',
-        data: { id, action: done ? 'marked done' : 'reopened', title: todo.title },
-      });
-      return todo;
-    },
-    'todos.add': (input) => {
-      const todo = direct(() => todos.add(input));
-      audit.append({ kind: 'user.todo', actor: 'user', data: { id: todo.id, action: 'added', title: todo.title } });
-      return todo;
-    },
-    'todos.update': ({ id, ...patch }) => {
-      const todo = direct(() => todos.update(id, patch));
-      audit.append({ kind: 'user.todo', actor: 'user', data: { id, action: 'changed', title: todo.title } });
-      return todo;
-    },
-    'todos.remove': ({ id }) => {
-      const todo = direct(() => todos.remove(id));
-      audit.append({ kind: 'user.todo', actor: 'user', data: { id, action: 'removed', title: todo.title } });
-      return todo;
-    },
-    // The log names the note and what was done, never its text (D-116, D-127).
-    'notes.list': () => ({ notes: notes.list() }),
-    'notes.get': ({ id }) => direct(() => notes.get(id)),
-    'notes.add': (input) => {
-      const note = direct(() => notes.add(input));
-      audit.append({ kind: 'user.note', actor: 'user', data: { id: note.id, action: 'added', title: note.title } });
-      return note;
-    },
-    'notes.update': ({ id, ifUpdatedAt, ...patch }) => {
-      const note = direct(() => notes.update(id, patch, ifUpdatedAt));
-      audit.append({ kind: 'user.note', actor: 'user', data: { id, action: 'changed', title: note.title } });
-      return note;
-    },
-    // The model here has no tools and stores nothing: its answer is a draft for the screen (D-129).
-    'notes.dictate': async ({ id, draft, heard }) => {
-      const title = direct(() => notes.get(id).title);
-      if (acl.paused()) throw new RpcError('refused', 'The assistant is paused.');
-      if (!dictation.ready()) throw new RpcError('refused', 'No model is connected to take dictation.');
-      const result = await dictation.take({ draft, heard });
-      audit.append({
-        kind: 'user.note',
-        actor: 'user',
-        data: { id, action: 'dictated', title, heard: heard.length, result: result.action },
-      });
-      return result;
-    },
-    'notes.remove': ({ id }) => {
-      const { body: _body, ...note } = direct(() => notes.remove(id));
-      audit.append({ kind: 'user.note', actor: 'user', data: { id, action: 'removed', title: note.title } });
-      return note;
-    },
-    'reminders.list': () => ({ reminders: reminders.list('all') }),
-    'reminders.add': (input) => {
-      const reminder = direct(() => reminders.add(input));
-      audit.append({ kind: 'user.reminder', actor: 'user', data: { action: 'added', message: reminder.message } });
-      return reminder;
-    },
-    'reminders.update': ({ id, ...patch }) => {
-      const reminder = direct(() => reminders.update(id, patch));
-      audit.append({ kind: 'user.reminder', actor: 'user', data: { action: 'changed', message: reminder.message } });
-      return reminder;
-    },
-    'reminders.snooze': ({ id, minutes }) => {
-      const reminder = direct(() => reminders.snooze(id, minutes));
-      audit.append({ kind: 'user.reminder', actor: 'user', data: { action: `snoozed ${minutes} min`, message: reminder.message } });
-      return reminder;
-    },
-    'reminders.cancel': ({ id }) => {
-      const reminder = direct(() => reminders.cancel(id));
-      audit.append({ kind: 'user.reminder', actor: 'user', data: { action: 'cancelled', message: reminder.message } });
-      return reminder;
-    },
+    ...todoHandlers({ todos, audit }),
+    ...noteHandlers({ notes, dictation, acl, audit }),
+    ...reminderHandlers({ reminders, audit }),
+    ...birthdayHandlers({ birthdays, audit }),
+    ...memoryHandlers({ memory, audit }),
 
     'today.get': async () => {
       const now = clock.now();
@@ -585,34 +518,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         events,
         calendarProblem,
       };
-    },
-
-    // The log records that memory changed, never what it said, so that
-    // erasing an item leaves no copy of it behind.
-    'memory.list': () => ({ items: memory.active(), removed: memory.removed() }),
-    'memory.add': ({ content, category }) => {
-      const item = direct(() => memory.save({ content, category, source: 'user' }));
-      audit.append({ kind: 'user.memory', actor: 'user', data: { action: 'added an item' } });
-      return item;
-    },
-    'memory.update': ({ id, content }) => {
-      const item = direct(() => memory.update(id, content));
-      audit.append({ kind: 'user.memory', actor: 'user', data: { action: 'edited an item' } });
-      return item;
-    },
-    'memory.delete': ({ id }) => {
-      if (memory.erase(id)) audit.append({ kind: 'user.memory', actor: 'user', data: { action: 'erased an item' } });
-      return null;
-    },
-    'memory.restore': ({ id }) => {
-      const item = direct(() => memory.restore(id));
-      audit.append({ kind: 'user.memory', actor: 'user', data: { action: 'restored an item' } });
-      return item;
-    },
-    'memory.clear': () => {
-      const erased = memory.eraseAll();
-      audit.append({ kind: 'user.memory', actor: 'user', data: { action: 'erased everything', count: erased } });
-      return { erased };
     },
 
     'tasks.list': () => ({ tasks: tasks.list() }),
@@ -675,23 +580,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       void scheduler.tick();
       return null;
     },
-    'birthdays.list': () => ({ birthdays: birthdays.list() }),
-    'birthdays.add': (input) => {
-      const birthday = direct(() => birthdays.add(input));
-      audit.append({ kind: 'user.birthday', actor: 'user', data: { action: 'added', name: birthday.name } });
-      return birthday;
-    },
-    'birthdays.update': ({ id, ...patch }) => {
-      const birthday = direct(() => birthdays.update(id, patch));
-      audit.append({ kind: 'user.birthday', actor: 'user', data: { action: 'changed', name: birthday.name } });
-      return birthday;
-    },
-    'birthdays.remove': ({ id }) => {
-      const birthday = direct(() => birthdays.remove(id));
-      audit.append({ kind: 'user.birthday', actor: 'user', data: { action: 'removed', name: birthday.name } });
-      return birthday;
-    },
-
     'google.status': () => google.status(),
     'google.connect': async ({ clientId, clientSecret, access }) => {
       await directAsync(() => google.connect({ clientId, clientSecret, access }));
