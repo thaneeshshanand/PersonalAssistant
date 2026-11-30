@@ -22,7 +22,7 @@ import type { InboxStore } from '../security/inbox';
 import type { MemoryStore } from '../stores/memory';
 import { engineTools, promptContext } from './context';
 import { buildSystemPrompt, unattendedNote } from './prompts';
-import type { ProviderRegistry } from './providers';
+import type { Candidate, ProviderRegistry } from './providers';
 
 /** A scheduled run is stopped if it takes longer than this. */
 export const TASK_RUN_TIMEOUT_MS = 3 * 60_000;
@@ -36,6 +36,17 @@ const BRIEFING_CAPABILITIES: CapabilityId[] = ['todos.read', 'reminders.read', '
 
 type TaskRow = typeof schema.scheduledTasks.$inferSelect;
 type RunRow = typeof schema.taskRuns.$inferSelect;
+
+/** What a run has gathered so far. It outlives each attempt, so the last one is what gets stored. */
+interface Run {
+  output: string;
+  status: TaskRun['status'];
+  /** The model the provider says answered, when it names one. */
+  answeredBy: string | null;
+  route: { model: string; effort: Effort } | null;
+  toolCalls: ToolCallRecord[];
+  state: TurnContext['state'];
+}
 
 export interface TaskInput {
   id?: string | undefined;
@@ -242,7 +253,7 @@ export class TaskService {
 
   async #execute(row: TaskRow, runId: string): Promise<void> {
     if (this.#closed) return;
-    const { db, clock, providers, gateway, acl, audit, inbox, notifier } = this.#deps;
+    const { providers, audit } = this.#deps;
     const task = toTask(row);
     const controller = new AbortController();
     this.#controllers.add(controller);
@@ -257,105 +268,130 @@ export class TaskService {
     const needPrivate = task.capabilities.some(holdsPrivateContent);
     const candidates = providers.candidates({ needPrivate });
 
-    const toolCalls: ToolCallRecord[] = [];
-    const state = { tainted: false, writes: 0, private: false };
-    let output = '';
-    let status: TaskRun['status'] = 'complete';
-    let answeredBy: string | null = null;
-    let route: { model: string; effort: Effort } | null = null;
-    let contextRef = `task:${task.id}`;
-
+    const run: Run = {
+      output: '',
+      status: 'complete',
+      answeredBy: null,
+      route: null,
+      toolCalls: [],
+      state: { tainted: false, writes: 0, private: false },
+    };
     if (candidates.length === 0) {
-      status = 'error';
-      output = providers.whyNone({ needPrivate });
+      run.status = 'error';
+      run.output = providers.whyNone({ needPrivate });
     }
 
     try {
       for (const [index, candidate] of candidates.entries()) {
-        route = candidate.table[task.tier];
-        const context: TurnContext = {
-          conversationId: `task:${task.id}`,
-          turnId: runId,
-          userRequest: task.prompt,
-          mode: 'unattended',
-          engine: candidate.id,
-          engineLabel: candidate.label,
-          model: route.model,
-          effort: route.effort,
-          privateContent: candidate.privateContent,
-          signal,
-          state,
-          task: { id: task.id, runId, name: task.name, capabilities: new Set(task.capabilities) },
-          onToolStarted: () => {},
-          onToolFinished: (call) => toolCalls.push(call),
-        };
-        contextRef = context.conversationId;
-        const tools: EngineTool[] = engineTools(gateway.available(context));
-
-        output = '';
-        status = 'complete';
-        answeredBy = null;
-        let failed = false;
-        const events = candidate.engine.runTurn({
-          systemPrompt:
-            buildSystemPrompt(
-              promptContext(
-                { clock, acl, memory: this.#deps.memory, promptNotes: this.#deps.promptNotes },
-                context.task?.capabilities,
-              ),
-            ) +
-            unattendedNote(task.name),
-          history: [],
-          userMessage: task.prompt,
-          model: route.model,
-          effort: route.effort,
-          tools,
-          executeTool: (name, input) => gateway.execute(name, input, context),
-          signal,
-        });
-        for await (const event of events) {
-          if (event.type === 'text_delta') output += event.text;
-          else if (event.type === 'model_resolved') answeredBy = event.model;
-          else if (event.reason === 'error') {
-            status = 'error';
-            failed = output === '' && toolCalls.length === 0;
-            output = output || (event.error ?? 'The task could not be completed.');
-          } else if (event.reason === 'cancelled') {
-            status = 'error';
-            output = output || (controller.signal.aborted ? 'Stopped because the assistant was paused.' : 'Stopped: the task took too long.');
-          } else if (event.reason === 'turn_limit') {
-            output = `${output}\n\nStopped: the task needed too many steps.`.trim();
-          }
-        }
+        const failedUntouched = await this.#attempt(task, runId, candidate, run, { signal, controller });
         // A provider that failed before saying or doing anything is replaced by the next in line.
-        if (!failed || signal.aborted || index === candidates.length - 1) break;
+        if (!failedUntouched || signal.aborted || index === candidates.length - 1) break;
         audit.append({
           kind: 'route.failover',
           actor: 'system',
-          conversationId: context.conversationId,
+          conversationId: conversationOf(task),
           turnId: runId,
-          data: { from: candidate.label, to: candidates[index + 1]!.label, reason: output },
+          data: { from: candidate.label, to: candidates[index + 1]!.label, reason: run.output },
         });
       }
     } catch (error) {
       this.#deps.onInternalError(error, `Scheduled task "${task.name}" failed`);
-      status = 'error';
-      output = output || 'The task could not be completed.';
+      run.status = 'error';
+      run.output = run.output || 'The task could not be completed.';
     } finally {
       this.#controllers.delete(controller);
     }
     // Shut down mid-run: the database is closing, so the run is left as it was.
     if (this.#closed) return;
 
+    await this.#record(task, runId, run);
+  }
+
+  /**
+   * One try at the task by one provider. It says whether the provider failed
+   * before saying or doing anything, which is the only time another may try.
+   */
+  async #attempt(
+    task: ScheduledTask,
+    runId: string,
+    candidate: Candidate,
+    run: Run,
+    stop: { signal: AbortSignal; controller: AbortController },
+  ): Promise<boolean> {
+    const { clock, gateway, acl } = this.#deps;
+    const route = candidate.table[task.tier];
+    run.route = route;
+    const context: TurnContext = {
+      conversationId: conversationOf(task),
+      turnId: runId,
+      userRequest: task.prompt,
+      mode: 'unattended',
+      engine: candidate.id,
+      engineLabel: candidate.label,
+      model: route.model,
+      effort: route.effort,
+      privateContent: candidate.privateContent,
+      signal: stop.signal,
+      state: run.state,
+      task: { id: task.id, runId, name: task.name, capabilities: new Set(task.capabilities) },
+      onToolStarted: () => {},
+      onToolFinished: (call) => run.toolCalls.push(call),
+    };
+    const tools: EngineTool[] = engineTools(gateway.available(context));
+
+    run.output = '';
+    run.status = 'complete';
+    run.answeredBy = null;
+    let failedUntouched = false;
+    const events = candidate.engine.runTurn({
+      systemPrompt:
+        buildSystemPrompt(
+          promptContext(
+            { clock, acl, memory: this.#deps.memory, promptNotes: this.#deps.promptNotes },
+            context.task?.capabilities,
+          ),
+        ) +
+        unattendedNote(task.name),
+      history: [],
+      userMessage: task.prompt,
+      model: route.model,
+      effort: route.effort,
+      tools,
+      executeTool: (name, input) => gateway.execute(name, input, context),
+      signal: stop.signal,
+    });
+    for await (const event of events) {
+      if (event.type === 'text_delta') run.output += event.text;
+      else if (event.type === 'model_resolved') run.answeredBy = event.model;
+      else if (event.reason === 'error') {
+        run.status = 'error';
+        failedUntouched = run.output === '' && run.toolCalls.length === 0;
+        run.output = run.output || (event.error ?? 'The task could not be completed.');
+      } else if (event.reason === 'cancelled') {
+        run.status = 'error';
+        run.output =
+          run.output ||
+          (stop.controller.signal.aborted ? 'Stopped because the assistant was paused.' : 'Stopped: the task took too long.');
+      } else if (event.reason === 'turn_limit') {
+        run.output = `${run.output}\n\nStopped: the task needed too many steps.`.trim();
+      }
+    }
+    return failedUntouched;
+  }
+
+  /** Stores how the run ended, logs it, and tells the user. */
+  async #record(task: ScheduledTask, runId: string, run: Run): Promise<void> {
+    const { db, clock, audit, inbox, notifier } = this.#deps;
+    const { status, output } = run;
     const finishedAt = clock.now().toISOString();
     db.update(schema.taskRuns)
       .set({
         finishedAt,
         status,
         output,
-        toolCalls: JSON.stringify(toolCalls),
-        model: answeredBy ?? route?.model ?? null,
-        effort: route?.effort ?? null,
+        toolCalls: JSON.stringify(run.toolCalls),
+        model: run.answeredBy ?? run.route?.model ?? null,
+        effort: run.route?.effort ?? null,
       })
       .where(eq(schema.taskRuns.id, runId))
       .run();
@@ -365,7 +401,7 @@ export class TaskService {
     audit.append({
       kind: 'task.run',
       actor: 'system',
-      conversationId: contextRef,
+      conversationId: conversationOf(task),
       turnId: runId,
       data: { task: task.name, status, queued },
     });
@@ -465,6 +501,11 @@ export class TaskService {
       queued: this.#deps.inbox.queuedBy(row.id),
     };
   }
+}
+
+/** A task has no chat, so its runs are logged and checked under this name instead. */
+function conversationOf(task: ScheduledTask): string {
+  return `task:${task.id}`;
 }
 
 function toTask(row: TaskRow): ScheduledTask {
