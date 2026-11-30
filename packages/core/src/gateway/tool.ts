@@ -77,10 +77,5 @@ export function defineTool<Schema extends z.ZodObject>(tool: ToolDefinition<Sche
   return tool;
 }
 
-/** A failure the model should hear about in plain words, such as "no todo with that id". */
-export class ToolError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ToolError';
-  }
-}
+// Tools raise it most, so it is still offered from here; it is defined where the stores can reach it too.
+export { ToolError } from '../errors';

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { MemoryCategory, MemoryItem } from '@assistant/protocol';
 import { schema, type Db } from '../db/drizzle';
-import { ToolError } from '../gateway/tool';
+import { ToolError } from '../errors';
 import type { Clock } from '../ports';
 
 export const MAX_MEMORY_ITEMS = 200;

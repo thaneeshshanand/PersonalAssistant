@@ -11,7 +11,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
-import { ToolError } from '../gateway/tool';
+import { ToolError } from '../errors';
 import {
   checkPath,
   type FolderRoot,

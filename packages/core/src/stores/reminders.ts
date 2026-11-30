@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { Reminder } from '@assistant/protocol';
 import { schema, type Db } from '../db/drizzle';
-import { ToolError } from '../gateway/tool';
+import { ToolError } from '../errors';
 import type { Clock } from '../ports';
 import { nextOccurrence, parseRecurrence, RecurrenceError } from '../scheduler/recurrence';
 import { localDate } from '../scheduler/schedule';

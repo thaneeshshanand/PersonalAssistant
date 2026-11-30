@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Birthday } from '@assistant/protocol';
 import { schema, type Db } from '../db/drizzle';
-import { ToolError } from '../gateway/tool';
+import { ToolError } from '../errors';
 import type { Clock } from '../ports';
 import { MS_PER_DAY } from '../time';
 

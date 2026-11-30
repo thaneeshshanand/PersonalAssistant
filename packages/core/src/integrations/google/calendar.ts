@@ -1,5 +1,5 @@
 import type { CalendarEvent } from '@assistant/protocol';
-import { ToolError } from '../../gateway/tool';
+import { ToolError } from '../../errors';
 import type { GoogleAccount } from './account';
 import type { GoogleEndpoints } from './endpoints';
 import type { Fetch } from './oauth';

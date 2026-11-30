@@ -1,5 +1,5 @@
 import type { CalendarAccess, GoogleStatus } from '@assistant/protocol';
-import { ToolError } from '../../gateway/tool';
+import { ToolError } from '../../errors';
 import type { BrowserOpener, SecretStore } from '../../ports';
 import { SCOPES, type GoogleEndpoints } from './endpoints';
 import { authorize, GoogleAuthError, refresh, revoke, type Fetch, type OAuthClient, type TokenSet } from './oauth';
