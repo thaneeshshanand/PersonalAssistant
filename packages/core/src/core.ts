@@ -14,6 +14,7 @@ import {
   type RpcHandler,
   type SystemStatus,
 } from '@assistant/protocol';
+import { backgroundHandlers } from './api/background';
 import { birthdayHandlers } from './api/birthdays';
 import { memoryHandlers } from './api/memory';
 import { noteHandlers } from './api/notes';
@@ -394,9 +395,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     await scheduler.tick();
     await tasks.idle();
   };
-  /** Inbox items being carried out, so a double click cannot run one twice. */
-  const resolving = new Set<string>();
-
   const startOfToday = (): Date => {
     const now = clock.now();
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -520,62 +518,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       };
     },
 
-    'tasks.list': () => ({ tasks: tasks.list() }),
-    'tasks.save': (params) => {
-      const task = tasks.save(params);
-      audit.append({
-        kind: 'task.saved',
-        actor: 'user',
-        data: { task: task.name, schedule: task.schedule, capabilities: task.capabilities, enabled: task.enabled },
-      });
-      return task;
-    },
-    'tasks.delete': ({ id }) => {
-      const task = tasks.remove(id);
-      audit.append({ kind: 'task.deleted', actor: 'user', data: { task: task.name } });
-      return null;
-    },
-    'tasks.restoreBriefing': () => {
-      const task = tasks.restoreBriefing();
-      audit.append({
-        kind: 'task.saved',
-        actor: 'user',
-        data: { task: task.name, schedule: task.schedule, capabilities: task.capabilities, enabled: task.enabled },
-      });
-      return task;
-    },
-    'tasks.runNow': ({ id }) => ({ runId: tasks.runNow(id) }),
-    'tasks.runs': ({ taskId, limit }) => ({ runs: tasks.runs(taskId, limit ?? 20) }),
+    ...backgroundHandlers({ tasks, inbox, scheduler, gateway, audit }),
 
-    'inbox.list': () => ({ actions: inbox.list() }),
-    'inbox.resolve': async ({ id, decision }) => {
-      const stored = inbox.find(id);
-      if (!stored || resolving.has(id)) return { outcome: 'gone' as const, detail: null };
-      if (decision === 'deny') {
-        inbox.resolve(id, 'denied', null);
-        audit.append({ kind: 'inbox.denied', actor: 'user', data: { tool: stored.tool, task: stored.taskName } });
-        return { outcome: 'denied' as const, detail: null };
-      }
-      resolving.add(id);
-      try {
-        const result = await gateway.executeApproved(stored);
-        if (result.executed) {
-          inbox.resolve(id, 'executed', null);
-          return { outcome: 'executed' as const, detail: null };
-        }
-        // It stays in the inbox: the user can fix what blocked it and approve again, or decline it.
-        return { outcome: 'failed' as const, detail: result.detail };
-      } finally {
-        resolving.delete(id);
-      }
-    },
-
-    'background.get': () => scheduler.settings(),
-    'background.set': (settings) => {
-      const saved = scheduler.saveSettings(settings);
-      audit.append({ kind: 'background.changed', actor: 'user', data: { ...saved } });
-      return saved;
-    },
     'system.wake': () => {
       void scheduler.tick();
       return null;
