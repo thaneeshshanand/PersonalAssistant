@@ -3,7 +3,7 @@ interface ListeningBridge {
   onCommand(
     listener: (
       command:
-        | { kind: 'start'; language: string; wake: { phrase: string } | null; interrupt?: unknown; words?: unknown; shortWords?: unknown }
+        | { kind: 'start'; language: string; wake: { phrase: string } | null; interrupt?: unknown; words?: unknown; shortWords?: unknown; saveAgain?: unknown }
         | { kind: 'stop' },
     ) => void,
   ): void;

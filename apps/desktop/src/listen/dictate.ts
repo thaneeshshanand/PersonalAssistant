@@ -21,6 +21,18 @@ export const DICTATE_SAVE_WORDS: readonly string[] = ['save', 'save it', 'save n
  */
 export const DICTATE_SAVE_MISHEARD: readonly string[] = ['safe', 'safe it', 'saved', 'save in', 'safe note', 'safe the note'];
 
+/**
+ * A save word said alone is read a second time (D-135). The speech model
+ * wrote the owner's lone "save" as "See you", "same", "Seeb", "soon" or "soup"
+ * in 11 of 12 tries, and as "Save." in all 12 once shown these words.
+ */
+export const SAVE_HINT: readonly string[] = ['save', 'save note'];
+/** Only a stretch this short is read again; the owner's lone "save" was under a second. */
+export const SAVE_AGAIN_MAX_MS = 1200;
+
+/** The longest first reading, in letters, that may still be a lone "save": "see you" is six. */
+const LONE_SAVE_LETTERS = 8;
+
 export const DICTATE_DISCARD_WORDS: readonly string[] = ['cancel', 'never mind', 'nevermind', 'discard', 'discard it'];
 
 const START = new Set(DICTATE_START_WORDS);
@@ -34,6 +46,20 @@ function plain(text: string): string {
     .replace(/[^\p{L}\p{N} ]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Whether a stretch, as first written, could be a save word said alone, and
+ * so is worth a second reading: a few letters that begin with the sound
+ * "save" begins with, and not already a word that ends dictation. Every way
+ * the owner's "save" was written is such ("See you", "same", "S.A.P."). A
+ * noise the model wrote as "Okay" or "Thank you" is never read again, and nor
+ * is a line of the note (D-135).
+ */
+export function mayBeLoneSave(text: string): boolean {
+  if (dictateEnd(text) !== null) return false;
+  const letters = plain(text).replace(/ /g, '');
+  return letters.startsWith('s') && letters.length <= LONE_SAVE_LETTERS;
 }
 
 export function isDictateStart(text: string): boolean {

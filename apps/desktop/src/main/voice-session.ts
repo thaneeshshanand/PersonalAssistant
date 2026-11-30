@@ -130,8 +130,11 @@ export interface VoiceSessionActions {
    * `shortWords` is set while a fixed word said alone is what is waited for
    * (an answer to a confirmation, a word that ends dictation), so that a
    * short one is not dropped as too brief to be speech (D-133).
+   * `saveAgain` is set only while dictating in English: a short stretch that
+   * could be "save" said alone is then read a second time (D-135). It is
+   * never set while a confirmation waits: a yes is written only when heard.
    */
-  listen(mode: 'wake' | 'speech' | 'interrupt', shortWords: boolean): void;
+  listen(mode: 'wake' | 'speech' | 'interrupt', shortWords: boolean, saveAgain: boolean): void;
   /** The microphone off; the listening window and its models stay. */
   mute(): void;
   /** Close the listening window, letting the speech model's memory go. */
@@ -208,6 +211,7 @@ export class VoiceSession {
   #mic: 'off' | 'wake' | 'speech' | 'interrupt' = 'off';
   /** Whether the microphone was last asked to keep short words (D-133). */
   #shortWords = false;
+  #saveAgain = false;
   /** The speech model has been used since the listening window was last opened. */
   #usedSpeech = false;
   /** A stretch of speech is open on the listening page. */
@@ -251,6 +255,7 @@ export class VoiceSession {
     this.#approvalId = null;
     this.#mic = 'off';
     this.#shortWords = false;
+    this.#saveAgain = false;
     this.#actions.mute();
     this.#actions.release();
     this.#usedSpeech = false;
@@ -645,6 +650,7 @@ export class VoiceSession {
         this.#usedSpeech = false;
         this.#mic = 'off';
         this.#shortWords = false;
+        this.#saveAgain = false;
         this.#actions.release();
         this.#applyMic();
       }, RELEASE_AFTER_MS);
@@ -694,13 +700,15 @@ export class VoiceSession {
       else if (this.#state === 'confirming' && !this.#readingBack) wanted = 'speech';
     }
     const shortWords = wanted === 'speech' && (this.#state === 'dictating' || this.#state === 'confirming');
-    if (wanted === this.#mic && shortWords === this.#shortWords) return;
+    const saveAgain = wanted === 'speech' && this.#state === 'dictating' && this.#english;
+    if (wanted === this.#mic && shortWords === this.#shortWords && saveAgain === this.#saveAgain) return;
     // The microphone starts over, and with it what the page says of speech.
     this.#hearing = false;
     this.#mic = wanted;
     this.#shortWords = shortWords;
+    this.#saveAgain = saveAgain;
     if (wanted === 'off') this.#actions.mute();
-    else this.#actions.listen(wanted, shortWords);
+    else this.#actions.listen(wanted, shortWords, saveAgain);
   }
 
   #publish(): void {

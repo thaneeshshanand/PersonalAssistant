@@ -14,6 +14,11 @@
  * up to three words heard, run together, count when they spell it exactly.
  * No letter may differ then: with the allowance as well, "Hey, assist a
  * friend" would wake "Hey Assistant" (D-136).
+ *
+ * A name may also be written as other words that sound the same: the owner's
+ * "Hey, Alfred" came back as "Hey, I'll fret" in 7 of 62 tries. Those count
+ * only when the phrase is all that was said, so talk that goes on ("Hey, I'll
+ * fry it up for you") never wakes by its sound (D-136).
  */
 
 const FILLERS = new Set(['oh', 'um', 'uh', 'so', 'okay', 'ok', 'and']);
@@ -22,6 +27,21 @@ const HEY_AS = ['hey', 'hay', 'he', 'he is', 'here', 'here is', 'here you'];
 const TOLERANCE = 0.25;
 /** Most words heard that may be run together to make one word of the phrase. */
 const MOST_PIECES = 3;
+/** A word of the phrase shorter than this is never taken by its sound: "hey" is not "hi", "Al" is not "I'll". */
+const SOUND_LETTERS = 5;
+
+/**
+ * How a word sounds, roughly, to compare a name with what was written for it:
+ * every vowel is the same vowel, d is t, and a doubled letter is one. So
+ * "illfret" and "alfred" are alike. Nothing else is folded: each folding lets
+ * more words in, and only these were seen on the owner's voice (D-136).
+ */
+export function soundOf(word: string): string {
+  return word
+    .replace(/[aeiouy]+/g, 'a')
+    .replace(/d/g, 't')
+    .replace(/(.)\1+/g, '$1');
+}
 
 /** Lower case, letters only, apostrophes dropped: "Assistant's," is "assistants". */
 function wordsOf(token: string): string[] {
@@ -71,29 +91,37 @@ export function matchWake(text: string, phrase: string): WakeMatch | null {
   pieces.forEach((piece, index) => {
     for (const word of wordsOf(piece)) heard.push({ word, piece: index });
   });
-  for (const target of spellingsOf(phrase)) {
-    if (target.length === 0) continue;
-    const from = heard.length > 0 && FILLERS.has(heard[0]!.word) && !FILLERS.has(target[0]!) ? 1 : 0;
-    const end = phraseEnd(heard, from, target, 0);
-    if (end === null) continue;
-    const last = heard[end - 1]!.piece;
-    return { rest: restAfter(pieces, last + 1), pieces: last + 1 };
+  // As spelled first; only if that fails, by sound, and then only the phrase alone.
+  for (const alone of [false, true]) {
+    for (const target of spellingsOf(phrase)) {
+      if (target.length === 0) continue;
+      const from = heard.length > 0 && FILLERS.has(heard[0]!.word) && !FILLERS.has(target[0]!) ? 1 : 0;
+      const end = phraseEnd(heard, from, target, 0, alone);
+      if (end === null) continue;
+      const last = heard[end - 1]!.piece;
+      return { rest: restAfter(pieces, last + 1), pieces: last + 1 };
+    }
   }
   return null;
 }
 
 /**
  * Where the phrase ends among the words heard, or null. Each word of the
- * phrase is first looked for as one word heard, then as two or three run together.
+ * phrase is first looked for as one word heard, then as two or three run
+ * together. With `alone`, a longer word may also be taken by its sound, and
+ * the phrase must then be everything that was heard.
  */
-function phraseEnd(heard: ReadonlyArray<{ word: string }>, at: number, target: readonly string[], index: number): number | null {
-  if (index === target.length) return at;
+function phraseEnd(heard: ReadonlyArray<{ word: string }>, at: number, target: readonly string[], index: number, alone: boolean): number | null {
+  if (index === target.length) return alone && at !== heard.length ? null : at;
+  const wanted = target[index]!;
+  const bySound = alone && wanted.length >= SOUND_LETTERS ? soundOf(wanted) : null;
   let joined = '';
   for (let taken = 1; taken <= MOST_PIECES && at + taken <= heard.length; taken += 1) {
     joined += heard[at + taken - 1]!.word;
     // One word heard may differ a little; pieces run together must spell the word.
-    if (taken === 1 ? !nearly(joined, target[index]!) : joined !== target[index]) continue;
-    const end = phraseEnd(heard, at + taken, target, index + 1);
+    const spelled = taken === 1 ? nearly(joined, wanted) : joined === wanted;
+    if (!spelled && (bySound === null || soundOf(joined) !== bySound)) continue;
+    const end = phraseEnd(heard, at + taken, target, index + 1, alone);
     if (end !== null) return end;
   }
   return null;

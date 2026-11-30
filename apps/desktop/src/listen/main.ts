@@ -1,5 +1,6 @@
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import { Cutter, type Cut, type CutOptions } from './cut';
+import { readDictation } from './dictate-read';
 import type { InterruptOptions } from './interrupt';
 import { readInterrupt } from './interrupt-read';
 import { readSpeech } from './read';
@@ -76,6 +77,14 @@ type Reader = (audio: Float32Array) => Promise<{ text: string; woke: boolean } |
 function speechReader(asr: AutomaticSpeechRecognitionPipeline, language: string, words: string[]): Reader {
   return async (audio) => {
     const text = await readSpeech(asr, audio, { language, words });
+    return text === '' ? null : { text, woke: false };
+  };
+}
+
+/** Dictation in English: as above, with a lone "save" read a second time (D-135). */
+function dictationReader(asr: AutomaticSpeechRecognitionPipeline, language: string, words: string[]): Reader {
+  return async (audio) => {
+    const text = await readDictation(asr, audio, language, words);
     return text === '' ? null : { text, woke: false };
   };
 }
@@ -227,6 +236,7 @@ async function start(
   interrupt: InterruptOptions | null,
   words: string[],
   shortWords: boolean,
+  saveAgain: boolean,
 ): Promise<void> {
   if (capture) return;
   window.listening.state({ state: 'loading', problem: null });
@@ -238,7 +248,9 @@ async function start(
       ? interruptReader(await loadWakeModel(), language, interrupt)
       : wake
         ? wakeReader(await loadWakeModel(), language, wake.phrase, words)
-        : speechReader(await loadModel(), language, words);
+        : saveAgain
+          ? dictationReader(await loadModel(), language, words)
+          : speechReader(await loadModel(), language, words);
   } catch {
     if (mine === asked) window.listening.state({ state: 'off', problem: 'model' });
     return;
@@ -300,7 +312,7 @@ async function stop(): Promise<void> {
 window.listening.onCommand((command) => {
   if (command.kind === 'start') {
     const mine = (asked += 1);
-    void (stopping ?? Promise.resolve()).then(() => start(mine, command.language, command.wake, interruptOf(command.interrupt), wordsOf(command.words), command.shortWords === true));
+    void (stopping ?? Promise.resolve()).then(() => start(mine, command.language, command.wake, interruptOf(command.interrupt), wordsOf(command.words), command.shortWords === true, command.saveAgain === true));
   } else {
     void stop();
   }

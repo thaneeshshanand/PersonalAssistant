@@ -55,6 +55,8 @@ export interface SessionListen {
   interrupt?: InterruptOptions | null;
   /** A fixed word said alone is waited for, so a short one is kept (D-133). Changes only how sound is cut. */
   shortWords?: boolean;
+  /** Dictation in English: a short stretch that could be "save" said alone is read a second time (D-135). Changes only how sound is spelled. */
+  saveAgain?: boolean;
 }
 
 /** What the page hands back: text, and whether it followed the wake phrase. */
@@ -532,6 +534,7 @@ export function createListening(options: ListeningOptions): Listening {
       interrupt,
       words,
       shortWords: interrupt === null && mode.wake === null && mode.shortWords === true,
+      saveAgain: interrupt === null && mode.wake === null && mode.saveAgain === true,
     });
   }
 

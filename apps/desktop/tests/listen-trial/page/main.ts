@@ -1,5 +1,6 @@
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import { Cutter, type CutOptions } from '../../../src/listen/cut';
+import { readDictation } from '../../../src/listen/dictate-read';
 import { readSpeech } from '../../../src/listen/read';
 import { Warmth } from '../../../src/listen/warm';
 
@@ -44,6 +45,8 @@ export interface ReadOptions {
   words?: string[];
   /** Show the model the stretch before, as the app would within one sentence. */
   earlier?: boolean;
+  /** Read as while dictating into a note: a lone "save" is read a second time (D-135). */
+  dictating?: boolean;
 }
 
 export interface Stretch {
@@ -86,11 +89,13 @@ async function read(url: string, options: ReadOptions = {}): Promise<Stretch[]> 
   const out: Stretch[] = [];
   for (const cut of cuts) {
     const started = performance.now();
-    const text = await readSpeech(asr, cut.audio, {
-      language: options.language ?? 'en',
-      words: options.words,
-      earlier: options.earlier ? out.at(-1)?.text : undefined,
-    });
+    const text = options.dictating
+      ? await readDictation(asr, cut.audio, options.language ?? 'en', options.words ?? [])
+      : await readSpeech(asr, cut.audio, {
+          language: options.language ?? 'en',
+          words: options.words,
+          earlier: options.earlier ? out.at(-1)?.text : undefined,
+        });
     out.push({ at: (cut.start * FRAME) / SAMPLE_RATE, seconds: cut.audio.length / SAMPLE_RATE, text, ms: Math.round(performance.now() - started) });
   }
   return out;

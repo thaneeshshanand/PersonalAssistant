@@ -400,7 +400,7 @@ function stopReply(): void {
 /** The voice session, reaching the rest of the app only through these actions (D-113). */
 function createVoiceSession(): VoiceSession {
   return new VoiceSession({
-    listen: (mode, shortWords) => {
+    listen: (mode, shortWords, saveAgain) => {
       if (!listening || !voiceSettings) return;
       const { phrase, language } = voiceSettings;
       void listening
@@ -409,6 +409,7 @@ function createVoiceSession(): VoiceSession {
           wake: mode === 'wake' ? { phrase } : null,
           interrupt: mode === 'interrupt' ? { phrase, english: language === 'en' } : null,
           shortWords,
+          saveAgain,
         })
         .catch((error: unknown) => console.error('[main] Always listening could not start:', error));
     },

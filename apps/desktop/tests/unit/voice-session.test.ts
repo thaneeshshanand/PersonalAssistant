@@ -60,6 +60,8 @@ let states: VoiceState[];
 let afterWakes: boolean[];
 /** For each time the microphone was asked for: whether short words were to be kept. */
 let shortWords: boolean[];
+/** For each time the microphone was asked for: whether a lone "save" was to be read a second time. */
+let saveAgains: boolean[];
 let session: VoiceSession;
 
 beforeEach(() => {
@@ -68,11 +70,13 @@ beforeEach(() => {
   states = [];
   afterWakes = [];
   shortWords = [];
+  saveAgains = [];
   session = new VoiceSession(
     {
-      listen: (mode, short) => {
+      listen: (mode, short, saveAgain) => {
         log.push(`listen:${mode}`);
         shortWords.push(short);
+        saveAgains.push(saveAgain);
       },
       mute: () => log.push('mute'),
       release: () => log.push('release'),
@@ -377,6 +381,14 @@ describe('the voice session: spoken confirmation', () => {
     expect(log.at(-1)).toBe('mute');
     readOut();
     expect(log.at(-1)).toBe('listen:speech');
+  });
+
+  it('never has an answer read a second time: a yes is written only when it was heard', () => {
+    confirm();
+    readOut();
+    expect(log.at(-1)).toBe('listen:speech');
+    expect(shortWords.at(-1)).toBe(true);
+    expect(saveAgains.every((again) => !again)).toBe(true);
   });
 
   it('passes a yes to the core, and the reply follows', () => {
@@ -898,6 +910,17 @@ describe('the voice session: dictating into a note (D-130)', () => {
     expect(shortWords.at(-1)).toBe(false);
   });
 
+  it('has a lone save read a second time only while dictating', () => {
+    session.heard({ text: '', woke: true });
+    session.heard({ text: 'Dictate.', woke: false });
+    expect(log.at(-1)).toBe('listen:speech');
+    // Waking and waiting for a request never ask for it; dictating does.
+    expect(saveAgains).toEqual([false, false, true]);
+    session.heard({ text: 'save', woke: false });
+    expect(log.at(-1)).toBe('listen:wake');
+    expect(saveAgains.at(-1)).toBe(false);
+  });
+
   it('ends on a discard word, telling the note to drop its draft', () => {
     startDictating();
     log.length = 0;
@@ -983,6 +1006,8 @@ describe('the voice session: dictating into a note (D-130)', () => {
     session.turnFinished();
     clock.advance(REPLY_START_GRACE_MS + REQUEST_WINDOW_MS);
     expect(session.dictate()).toBe(true);
+    // The save words are English, so nothing is read a second time for them here.
+    expect(saveAgains.every((again) => !again)).toBe(true);
     log.length = 0;
     session.heard({ text: 'save', woke: false });
     expect(log).toEqual(['dictate:save']);

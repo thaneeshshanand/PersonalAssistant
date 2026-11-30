@@ -64,7 +64,7 @@ describe('the wake phrase', () => {
     expect(matchWake('Hey assist ant, add milk', PHRASE)?.rest).toBe('add milk');
     // One letter of six may differ when the name is heard as one word; in pieces, none.
     expect(matchWake('Hey Alfrid', phrase)).not.toBeNull();
-    for (const heard of ['Hey Al Frid', 'Hey Alfie', 'Hey Fred', 'Hey Albert', 'Hey, all friends are here', 'Hi Alfred', 'Hey, offered it to me']) {
+    for (const heard of ['Hey Al Frid, add milk', 'Hey Alfie', 'Hey Fred', 'Hey Albert', 'Hey, all friends are here', 'Hi Alfred', 'Hey, offered it to me']) {
       expect(matchWake(heard, phrase), heard).toBeNull();
     }
   });
@@ -81,6 +81,35 @@ describe('the wake phrase', () => {
     ]) {
       expect(matchWake(heard, PHRASE), heard).toBeNull();
     }
+  });
+
+  it('takes a name written as other words that sound the same, when the phrase is all that was said', () => {
+    const phrase = 'Hey Alfred';
+    // What the wake model wrote for the owner's "Hey, Alfred" in 7 of 62 tries (D-136).
+    expect(matchWake("Hey, I'll fret.", phrase)).toEqual({ rest: '', pieces: 3 });
+    expect(matchWake("Here, I'll fret.", phrase)).toEqual({ rest: '', pieces: 3 });
+    expect(matchWake("Oh, hey, I'll fret", phrase)?.rest).toBe('');
+    expect(matchWake('Hey, Elfrid.', phrase)?.rest).toBe('');
+  });
+
+  it('never wakes by sound when anything was said after it', () => {
+    for (const heard of ["Hey, I'll fret about it later", "Hey, I'll fry it up for you", 'Hey, all freed slaves were there', "Hey, I'll fret. Add milk."]) {
+      expect(matchWake(heard, 'Hey Alfred'), heard).toBeNull();
+    }
+    expect(matchWake('Hey, assist and tell', PHRASE)).toBeNull();
+    // Spelled as the name, it still wakes with a request after it.
+    expect(matchWake('Hey Alfred, add milk', 'Hey Alfred')?.rest).toBe('add milk');
+  });
+
+  it('takes by sound only what sounds the same, and never a short word', () => {
+    // The other ways the owner's tries were written are too far from the name to count.
+    for (const heard of ["Hey, I'll friend.", 'Hey, old friend.', 'Hey, our friend.', 'Here you are, Fred.', 'Hey, afraid.', 'Hey, I fried.', 'Hey, offered.']) {
+      expect(matchWake(heard, 'Hey Alfred'), heard).toBeNull();
+    }
+    // "hey" is three letters and "Al" two: neither is ever taken by its sound.
+    for (const heard of ['Hi, Alfred.', 'Ha, Alfred.', 'Who, Alfred.']) expect(matchWake(heard, 'Hey Alfred'), heard).toBeNull();
+    for (const heard of ["Hey, I'll.", 'Hey, all.', 'Hey, eel.']) expect(matchWake(heard, 'Hey Al'), heard).toBeNull();
+    for (const heard of ['Hey, a stunt.', 'Hey, sustained.', 'Hey, a student.', 'Hey, a system.']) expect(matchWake(heard, PHRASE), heard).toBeNull();
   });
 
   it('works for a phrase in another language', () => {
