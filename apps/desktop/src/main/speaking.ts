@@ -33,7 +33,12 @@ export const STAND_IN_FINISHED = 'assistant-e2e:speak-finished';
 export const STAND_IN_DONE = 'assistant-e2e:speak-done';
 
 export interface Speaking {
-  say(sentences: string[], voice: ModelVoice, rate: number): Promise<SpeakState>;
+  /**
+   * `own` is false for what the app itself has read, a due reminder. A
+   * stretch that holds any of that tells the chat nothing of how far it has
+   * got: the count would take a reminder's sentences for the chat's (D-137).
+   */
+  say(sentences: string[], voice: ModelVoice, rate: number, own?: boolean): Promise<SpeakState>;
   stop(): SpeakState;
   /** Closes the window and lets the model go. */
   close(): void;
@@ -72,6 +77,9 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
    */
   let pageDone = 0;
   let base = 0;
+  /** This stretch holds sentences that are not the chat's, so its count says nothing about the chat's. */
+  let mixed = false;
+  const reached = (count: number): number => (mixed ? 0 : Math.max(0, count));
 
   const report = (next: SpeakState): void => {
     if (next.speaking === current.speaking && next.problem === current.problem && next.done === current.done) return;
@@ -95,7 +103,7 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
     pageDone = Math.max(pageDone, parsed.data.done);
     // Speaking is taken from "say", here; the page can only say how far it has got, and that it has finished.
     if (parsed.data.speaking) {
-      if (current.speaking) report({ ...current, done: Math.max(0, pageDone - base) });
+      if (current.speaking) report({ ...current, done: reached(pageDone - base) });
       return;
     }
     report({ speaking: false, problem: parsed.data.problem, done: 0 });
@@ -109,7 +117,7 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
       scheduleIdleClose();
     });
     process.on(STAND_IN_DONE as never, (count: unknown) => {
-      if (current.speaking && typeof count === 'number') report({ ...current, done: count });
+      if (current.speaking && typeof count === 'number') report({ ...current, done: reached(count) });
     });
   }
 
@@ -189,6 +197,7 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
     // A new page counts from nothing.
     pageDone = 0;
     base = 0;
+    mixed = false;
     report(after);
   }
 
@@ -197,14 +206,18 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
     idle = setTimeout(close, IDLE_CLOSE_MS);
   }
 
-  async function say(sentences: string[], voice: ModelVoice, rate: number): Promise<SpeakState> {
+  async function say(sentences: string[], voice: ModelVoice, rate: number, own = true): Promise<SpeakState> {
     if (idle) clearTimeout(idle);
     idle = null;
     seq += 1;
     const mine = seq;
     const stopsBefore = stops;
-    if (!current.speaking) base = pageDone;
-    report({ speaking: true, problem: null, done: current.speaking ? current.done : 0 });
+    if (!current.speaking) {
+      base = pageDone;
+      mixed = false;
+    }
+    if (!own) mixed = true;
+    report({ speaking: true, problem: null, done: current.speaking ? reached(current.done) : 0 });
 
     if (standInFile === undefined && !(await checkModel())) {
       if (stops === stopsBefore) report({ speaking: false, problem: 'model', done: 0 });
@@ -240,6 +253,7 @@ export function createSpeaking(options: SpeakingOptions): Speaking {
     // The page counts from nothing again once it is told to stop.
     pageDone = 0;
     base = 0;
+    mixed = false;
     report(SILENT);
     if (window && !window.isDestroyed()) {
       window.webContents.send('speak:command', { kind: 'stop', seq });

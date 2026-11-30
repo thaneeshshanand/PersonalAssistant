@@ -678,20 +678,33 @@ describe('the voice session: spoken confirmation', () => {
   it.each([
     ['sounds after the request arrives', false],
     ['is already sounding when the request arrives', true],
-  ])('never takes the end of a reminder for the end of a read-out, when the reminder %s', (_label, first) => {
+  ])('leaves a request read out in full to a click when a reminder %s', (_label, first) => {
     ask();
     if (first) session.speaking('alert', true);
     session.approvalRequested({ id: 'request-4', spokenAnswer: false, spokenApproval: true });
     if (!first) session.speaking('alert', true);
+    expect(last()).toEqual({ state: 'needs-click', approvalId: 'request-4', again: false });
+    // Whatever the chat says it read meanwhile: the reminder's words were in among the request's.
+    session.speaking('voice', true);
+    session.readOut('request-4');
+    session.speaking('voice', false);
     session.speaking('alert', false);
     expect(log.filter((entry) => entry.startsWith('listen')).at(-1)).toBe('listen:wake');
     session.heard({ text: 'yes', woke: false });
+    clock.advance(READ_BACK_CAP_MS);
+    session.heard({ text: 'yes', woke: false });
     expect(resolved()).toEqual([]);
-    // Read out after the reminder, it is answered as usual.
+  });
+
+  it('leaves it to a click when a reminder sounds between the read-out and the answer', () => {
+    full();
     readFull('request-4');
     expect(log.at(-1)).toBe('listen:speech');
+    session.speaking('alert', true);
+    expect(last()).toEqual({ state: 'needs-click', approvalId: 'request-4', again: false });
+    session.speaking('alert', false);
     session.heard({ text: 'yes', woke: false });
-    expect(resolved()).toEqual(['resolve:request-4:approve']);
+    expect(resolved()).toEqual([]);
   });
 
   it('never takes a reminder for a read-out once the speaking was lost track of', () => {

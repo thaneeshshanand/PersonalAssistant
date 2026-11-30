@@ -381,7 +381,8 @@ async function soundAlert(say: string[], settings: HostSettings): Promise<void> 
     const finished = new Promise<void>((resolve) => {
       alertVoiceDone = resolve;
     });
-    const state = await speaking.say(say, settings.modelVoice, settings.speechRate);
+    // Not the chat's words: they must not count toward what the chat has had read (D-137).
+    const state = await speaking.say(say, settings.modelVoice, settings.speechRate, false);
     if (state.speaking) await finished;
   } catch {
     // The natural voice could not start: the Mac's voices read it instead.

@@ -471,6 +471,12 @@ export class VoiceSession {
         this.#stoppedSpeaking();
       }, SPEAKING_CAP_MS);
     }
+    if (source === 'alert' && on && this.#active() && this.#state === 'confirming' && this.#fullReadOut) {
+      // A reminder sounds while a request is read out in full, or waits for
+      // its yes. What was heard of the request can no longer be told (D-137).
+      this.#toReplying(this.#approvalId);
+      return;
+    }
     if (now === before) return;
     if (now) {
       // Whatever is read while a confirmation waits is listened through,
@@ -521,7 +527,11 @@ export class VoiceSession {
     // The core alone says which requests a spoken yes may answer: a small change
     // (D-109), or one it marked to be read out in full (D-137).
     // Confirmation words exist in English only, so elsewhere a confirmation is a click.
-    if ((request.spokenAnswer || request.spokenApproval === true) && this.#english) {
+    const aloud = (request.spokenAnswer || request.spokenApproval === true) && this.#english;
+    // While a reminder sounds, its words and the request's run together, and
+    // its end can cut the read-out short: a request whose yes stands in for
+    // reading the card then waits for a click (D-137).
+    if (aloud && !(this.#fullReadOut && this.#alertSounding)) {
       this.#state = 'confirming';
       this.#startReadBack();
     } else {
@@ -664,7 +674,7 @@ export class VoiceSession {
    * a reminder, the reply before it, or the read-out cut short.
    */
   readOut(id: string): void {
-    if (!this.#active() || this.#state !== 'confirming' || this.#approvalId !== id) return;
+    if (!this.#active() || this.#state !== 'confirming' || this.#approvalId !== id || this.#alertSounding) return;
     this.#readOutHeard = true;
     if (this.#readingBack && !this.#speakingNow()) this.#readBackDone();
   }

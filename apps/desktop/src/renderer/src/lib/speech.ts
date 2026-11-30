@@ -228,6 +228,8 @@ class Speaker {
 
   private sayWithMac(sentences: string[], choice: Choice, onRead?: () => void): void {
     const voice = findVoice(choice.voice);
+    // One sentence that could not be said, and the whole is not told as read.
+    let failed = false;
     for (const [at, sentence] of sentences.entries()) {
       const utterance = new SpeechSynthesisUtterance(sentence);
       if (voice) {
@@ -240,10 +242,13 @@ class Speaker {
       };
       utterance.onend = () => {
         // Still waiting to be said means it was not cancelled: the last one ending is the whole read.
-        if (at === sentences.length - 1 && this.pending.has(utterance)) onRead?.();
+        if (at === sentences.length - 1 && this.pending.has(utterance) && !failed) onRead?.();
         done();
       };
-      utterance.onerror = done;
+      utterance.onerror = () => {
+        failed = true;
+        done();
+      };
       this.pending.add(utterance);
       speechSynthesis.speak(utterance);
     }

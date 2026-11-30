@@ -2951,6 +2951,25 @@ describe('reminder card', () => {
       await expect
         .poll(() => (existsSync(speakFile) ? readFileSync(speakFile, 'utf8') : ''))
         .toContain(JSON.stringify(['Reminder.', 'call the dentist.']));
+      // What the chat has read meanwhile shares the reminder's stretch. How far that has got
+      // is then not told to the chat, or a reminder's sentences would count as the chat's (D-137).
+      await page.evaluate(() => {
+        const globals = globalThis as unknown as {
+          __speakStates: Array<{ done: number }>;
+          assistant: { onEvent(l: (t: string, p: unknown) => void): void };
+        };
+        globals.__speakStates = [];
+        globals.assistant.onEvent((topic, payload) => {
+          if (topic === 'host.speak.state') globals.__speakStates.push(payload as { done: number });
+        });
+      });
+      expect(await request('host.speak.say', { sentences: ['One.', 'Two.'], rate: 1 })).toMatchObject({ ok: true });
+      await app.evaluate(() => void process.emit('assistant-e2e:speak-done' as never, 3 as never));
+      await page.waitForTimeout(400);
+      const counts = await page.evaluate(() =>
+        (globalThis as unknown as { __speakStates: Array<{ done: number }> }).__speakStates.map((state) => state.done),
+      );
+      expect(counts.every((done) => done === 0)).toBe(true);
       await app.evaluate(() => void process.emit('assistant-e2e:speak-finished' as never));
     } finally {
       await request('host.settings.setSpeech', { speaker: 'mac' });
