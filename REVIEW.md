@@ -2,7 +2,7 @@
 
 Branch `refactor/maintainability-review`, cut from `main` at `bff0f48`. Reviewed 30 November 2026.
 
-Status: **Groups A and B of the plan are done (approved as "A and B first"): 19 commits of code and two of documents, merged into `main` by fast-forward on 30 November 2026 at your word. Groups D and C were then approved ("D then C") and are done on a second branch, `refactor/maintainability-round-two`: 18 commits, not pushed; see [Round two](#round-two-what-was-done-groups-d-and-c). What was done is in [Round one](#round-one-what-was-done-groups-a-and-b); the findings and plan below are kept as they were written before any change.**
+Status: **Groups A and B of the plan are done (approved as "A and B first"): 19 commits of code and two of documents, merged into `main` by fast-forward on 30 November 2026 at your word. Groups D and C were then approved ("D then C") and are done on a second branch, `refactor/maintainability-round-two`: 18 commits of code and tooling and one of documents, merged into `main` by fast-forward the same day at your word; see [Round two](#round-two-what-was-done-groups-d-and-c). What was done is in [Round one](#round-one-what-was-done-groups-a-and-b); the findings and plan below are kept as they were written before any change.**
 
 ## In short
 
@@ -84,7 +84,7 @@ What that review did not do: it read and compared text, and ran nothing. The run
 
 ## Round two: what was done (groups D and C)
 
-Approved as "D then C". Done on branch `refactor/maintainability-round-two`, cut from `main` at `7b2898d`: 18 commits, none pushed.
+Approved as "D then C". Done on branch `refactor/maintainability-round-two`, cut from `main` at `7b2898d`: 18 commits, then this write-up. Pushed and merged into `main` by fast-forward on 30 November 2026, once the security review below was clean.
 
 ### Checks, before and after
 
@@ -152,7 +152,7 @@ Not covered by the review: the code inside the linter's and the coverage tool's 
 
 ### Suggested next steps
 
-1. Decide how this branch reaches `main` (it is not pushed).
+1. Look at GitHub's run for the merge: it is the first to install and run the linter there.
 2. R1: after a Pause from the menu bar fails, re-read the real state. Small, and now visible in the log when it happens.
 3. Unit tests for the pure parts of the main process that still have none (`host-settings.ts` at 0%, the settings checks in particular), now that coverage shows where they are.
 4. The gateway's `execute` is the most complex function left (53). Two more steps could be named (round one says which); worth doing with the conformance suite as the net.
