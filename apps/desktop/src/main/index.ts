@@ -131,6 +131,15 @@ function askCore(method: string, params: unknown): Promise<unknown> {
   return supervisor ? supervisor.current().peer.request(method, params) : Promise.reject(new Error('No core'));
 }
 
+/**
+ * For a request to the core that nobody is waiting on. Each of these fails
+ * safe (nothing is approved, paused work stays as it was), so the failure is
+ * not shown; it is written down, so that it is not lost either.
+ */
+function noted(what: string): (error: unknown) => void {
+  return (error) => console.error(`[main] ${what} did not reach the core:`, error instanceof Error ? error.message : String(error));
+}
+
 /** How long listening waits for the birthdays list before starting without it. */
 const BIRTHDAY_NAMES_WAIT_MS = 1000;
 
@@ -330,7 +339,7 @@ function start(): void {
   }
 
   // After sleep, timers may have been frozen for hours: look for missed reminders at once.
-  const wake = (): void => void askCore('system.wake', {}).catch(() => {});
+  const wake = (): void => void askCore('system.wake', {}).catch(noted('Looking for missed reminders after sleep'));
   powerMonitor.on('resume', wake);
   powerMonitor.on('unlock-screen', wake);
 
@@ -340,7 +349,7 @@ function start(): void {
     open: () => showWindow(),
     stopListening: () => stopListening?.(),
     setPaused: (to) => {
-      void askCore('agent.setPaused', { paused: to }).catch(() => {});
+      void askCore('agent.setPaused', { paused: to }).catch(noted(to ? 'Pausing from the menu bar' : 'Resuming from the menu bar'));
     },
   });
   const settings = readSettings(preferencesFile);
@@ -366,7 +375,7 @@ function start(): void {
 let stopListening: (() => void) | null = null;
 
 function snoozeReminder(id: string, minutes: number): void {
-  void askCore('reminders.snooze', { id, minutes }).catch(() => {});
+  void askCore('reminders.snooze', { id, minutes }).catch(noted('Snoozing a reminder'));
 }
 
 /**
@@ -442,7 +451,7 @@ function createVoiceSession(): VoiceSession {
     toChat: () => forwardEvent(mainWindow, 'host.navigate', { section: 'chat' }),
     send: (text, afterWake) => forwardEvent(mainWindow, 'host.listen.heard', { text, send: true, afterWake }),
     resolveSpoken: (id, decision) => {
-      void askCore('approvals.resolveSpoken', { id, decision }).catch(() => {});
+      void askCore('approvals.resolveSpoken', { id, decision }).catch(noted('Passing on a spoken answer'));
     },
     // Dictation goes to the Notes screen for the note that is open, never to the chat (D-130).
     dictationStarted: () => forwardEvent(mainWindow, 'host.dictate.started', {}),
@@ -464,7 +473,7 @@ function tellCoreApproval(on: boolean): void {
   approveByVoice = on;
   // Switched off while a request is being read out or waits for its yes: it needs a click now.
   if (!on) voice?.clickOnly();
-  void askCore('voice.approval', { on }).catch(() => {});
+  void askCore('voice.approval', { on }).catch(noted('Telling the core about approve by voice'));
 }
 
 /** Approve by voice as last saved (D-137). Off until the settings have been read. */
