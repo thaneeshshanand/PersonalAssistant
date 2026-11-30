@@ -2,7 +2,7 @@
 
 Branch `refactor/maintainability-review`, cut from `main` at `bff0f48`. Reviewed 30 November 2026.
 
-Status: **Groups A and B of the plan are done (approved as "A and B first"): 19 commits of code and two of documents, merged into `main` by fast-forward on 30 November 2026 at your word. Groups C and D are not started and wait for your word. What was done is in [Round one](#round-one-what-was-done-groups-a-and-b); the findings and plan below are kept as they were written before any change.**
+Status: **Groups A and B of the plan are done (approved as "A and B first"): 19 commits of code and two of documents, merged into `main` by fast-forward on 30 November 2026 at your word. Groups D and C were then approved ("D then C") and are done on a second branch, `refactor/maintainability-round-two`: 18 commits, not pushed; see [Round two](#round-two-what-was-done-groups-d-and-c). What was done is in [Round one](#round-one-what-was-done-groups-a-and-b); the findings and plan below are kept as they were written before any change.**
 
 ## In short
 
@@ -81,6 +81,82 @@ What that review did not do: it read and compared text, and ran nothing. The run
 2. D1 and D2 (ESLint and coverage) before group C. C works on the part of the app with the thinnest tests, and both tools make that safer. Each is a dependency and needs a DECISIONS entry, so each is your call.
 3. Group C in the order given: C1 (one place for the "not when packaged" switches, with a unit test) first, since it is on the boundary and cheap.
 4. The open questions at the end (R1, `launch.test.ts`, the trial harnesses, fixing the agent SDK's version) are still open.
+
+## Round two: what was done (groups D and C)
+
+Approved as "D then C". Done on branch `refactor/maintainability-round-two`, cut from `main` at `7b2898d`: 18 commits, none pushed.
+
+### Checks, before and after
+
+| Check | Before round two (`7b2898d`) | After (`0b760f4`) |
+|---|---|---|
+| `npm run typecheck` | clean | clean, now with unused locals and parameters as errors |
+| `npm run lint` | did not exist | 0 errors, 16 warnings (by design, see D1) |
+| `npm test` | 41 files, 805 tests pass | 44 files, 880 tests pass (75 new, none changed) |
+| `npm run test:e2e` | 1 file, 128 tests pass | 1 file, 128 tests pass |
+| `npm audit --omit=dev` | 0 | 0 |
+| `npm run package && npm run package:verify` | not run in round one | run after the last commit: 21 of 21 checks pass, among them "self-test passes, ignoring the switches meant for tests" and the seven refused start-up switches (the round trip to the model, `--live`, was not run) |
+| Unit coverage of lines | core 91%, protocol 99%, main process 28%, screens 7% (first reading, D2) | core 91%, protocol 99%, main process 30%, screens 12%; 56% of all lines |
+
+All of typecheck, lint, unit and app tests were run after every commit that changed code. No existing test was changed, skipped or removed; three test files were added.
+
+### Step by step
+
+| # | Commit | What was done | Where it differs from the plan |
+|---|---|---|---|
+| D1 | `17581ed`, `419a5e1` | ESLint 10 with typescript-eslint, in `tools/lint` with its own lockfile; `npm run lint`; run on GitHub. Decision D-138. | In its own folder, not the main tree: typescript-eslint needs TypeScript 6 and npm will not hold it beside TypeScript 7. Two rules are off with reasons (D-138). Two deliberate control-character patterns got the same mark the memory store's already had. |
+| D2 | `f33e011` | `@vitest/coverage-v8`; `npm run coverage`. Decision D-139. | No threshold and not on GitHub: numbers first. |
+| D3 | `a74a0a6` | `noUnusedLocals` and `noUnusedParameters` on. | It paid for itself at once: it caught leftover imports in four later steps. |
+| D4 | `26d50f7` | The Claude Agent SDK fixed to 0.3.327, the version installed. Decision D-140. | |
+| C1 | `fe70a5d` | `devSwitch` in `main/dev-switches.ts` is the only reader of the 14 `ASSISTANT_` switches and gives an installed app none. Unit tests pin both halves. | A plain function that is handed `app`, not a module that reads it: a file that imports Electron cannot be loaded by a unit test. |
+| C2 | `e354e9d`, `672294b` | `refuseEveryPermission`; the reminder card uses the page session the two model windows share (`ownPageSession`). | Three of the four sessions share one implementation, not four. The chat window's session serves the development server too and answers differently (403, passes file headers through); folding it in would have changed behaviour. |
+| C3 | `4410bb7`, `eff5f07` | `main/dialogs.ts` (two confirmations sharing one helper, the folder chooser, the sign-in opener) and `main/tray.ts`. `index.ts` 781 lines to 635. | No `window.ts`: the chat window is read in some 25 places in `index.ts` to pass events on, so moving it would put an accessor in each for no gain. |
+| C4 | `a63f7b7` | The tests' stand-in for the microphone is `main/listen-stand-in.ts`, with unit tests. `createListening` has no file access and one mutable variable fewer. | The session and window set-up stayed in `createListening`: with C2 done the session part is 45 lines of which 30 are the microphone rule, which belongs beside the window it names. |
+| C5 | `325d141` to `440beb4` (6) | `lib/activity-rows.ts` with 66 tests, then its switch as a table; `useAction` for five screens; `ErrorNote` for 17 error lines; `AccountSettings.tsx` into six files; `PermissionsPage.tsx` into its sections. | `standaloneRow` was a `switch`, not a chain of `if` as finding S8 said; the table still removes 30 repeats of the same tag and fields. Notes keeps its own action helper (it hands back what the core returned). Six error lines that differ (a test id, another condition) are left. |
+| C6 | `0b760f4` | Five dropped failures in the main process are written to the error output. | **The one change in behaviour of the round**: five lines written that were not before. The menu bar still does not re-read the real state after a failed Pause (R1). |
+
+Also deferred from round one and still not done: moving the desktop app's shared code to `apps/desktop/src/shared/` (A3, second half) and dropping needless `export`s (A6). Neither was in C or D, and the linter does not flag an unused export, so nothing yet keeps them from coming back.
+
+### Security review of the boundary commits
+
+The project's rule asks for a security review of anything near the main process or the build settings before it is pushed. An independent reviewer read the whole of `main..HEAD` (18 commits), old code against new, without running anything. **It found no vulnerability and no place where a security-relevant behaviour changed.** I checked its points against the code myself. What it compared:
+
+- **Test switches.** All 15 reads on `main` are accounted for in 14 `devSwitch` calls (the two reads of the confirmation file became one). An installed app gets the same values as before for each: no home folder, no stand-in address, the Claude engine. No `ASSISTANT_` read is left outside `dev-switches.ts`.
+- **Page sessions.** The reminder card's old session against `ownPageSession`, line by line: the host check, the path check, every 404, the three headers and the cancel rule match, and the card still sends the chat window's content policy. `refuseEveryPermission` is the same three handlers. The listening window's microphone rule, `security.ts`, the bridges and the three small pages are untouched.
+- **Dialogs and sign-in.** Texts, button order, the default and cancel buttons, and the address check before the browser opens are the same.
+- **Screens.** No inline style or script, no raw HTML. The set of requests the screens make of the core and the app is the same on both sides. The log's table is a `Map`, so a hostile kind such as `constructor` gets the default row.
+- **Tooling.** The workflow keeps its read-only permission and pinned actions. `tools/lint` is not packaged; its 139 locked packages come from the npm registry with hashes and none runs an install script. No guard test was changed.
+
+Differences it listed, none of them a weakness:
+
+- The three small pages now share one table of file types, the two old tables joined. A page would give a different type only for a kind of file it does not have: the built card holds one `.html`, one `.js`, one `.css` and two `.woff2`, the listening and speaking pages one `.html`, one `.js`, one `.mjs` and one `.wasm`, and each of those gets the type it got before.
+- The voice model's test folder is now guarded twice (by `devSwitch` and at its one call).
+- C6 writes a fixed label and the error's message. That message can only be a refusal the core worded for a client, "Internal error", a closed connection or a timeout naming the request; no parameters, reminder text or secrets.
+
+One limit of a new test, worth knowing: the scan in `dev-switches.test.ts` finds a switch read written as `process.env['ASSISTANT_…']` or `process.env.ASSISTANT_…` under `apps/desktop/src`. A read through another name for `process.env`, or one in `packages/`, would get past it. The packaged build's own check ("self-test passes, ignoring the switches meant for tests") is the second net.
+
+Not covered by the review: the code inside the linter's and the coverage tool's packages (only where they come from and their hashes), and the layout of the split screens (compared as sorted lines and by the requests they make; the app tests cover the rest).
+
+### Found on the way, not acted on
+
+- **Ten moderate advisories in development dependencies** (`npm audit`, in `esbuild` and `minimatch`, reached through build tools). `npm audit --omit=dev` is clean, so nothing that ships is affected, and they were there before this work. The project's rule audits what ships; whether to chase these is your call.
+- **The chat window's session sets two permission handlers, the other three windows set three** (`security.ts:92` has no `setDevicePermissionHandler`). Not a hole that I can show: the check handler already refuses every permission. Adding the third would be a change in behaviour, so it is left and noted.
+- **`vitest` is written `^5.1.1` while its coverage provider must be exactly vitest's version.** The lockfile holds both at 5.1.1. They have to move together (D-139).
+- **Three `useEffect` hooks in `ChatPage.tsx` leave `listening` or `silence` out of their dependency lists** (lint warnings). They may be deliberate; they have no comment saying so, unlike the one in `useList.ts`.
+
+### Left as it is, and why
+
+- `createListening` (about 545 lines), `createReminderCard`, `createSpeaking` and `start` in `index.ts` are still long closures. Each holds one window's state; the review said to leave the state alone (S4, S9), and this round took out what was not state: the stand-in, the session, the dialogs, the tray.
+- The 16 lint warnings: 13 functions over complexity 25 (the scripted engine's demo at 70, a check script at 64 and the gateway's `execute` at 53 lead) and three hook dependency lists. They are the list for a later round.
+- R1 (the menu bar after a failed Pause), X2 (`launch.test.ts` as one file), T4 (the trial harnesses), T5 (the AI SDK warning in the unit run), D5, D6, R2, R3: untouched, as written below.
+
+### Suggested next steps
+
+1. Decide how this branch reaches `main` (it is not pushed).
+2. R1: after a Pause from the menu bar fails, re-read the real state. Small, and now visible in the log when it happens.
+3. Unit tests for the pure parts of the main process that still have none (`host-settings.ts` at 0%, the settings checks in particular), now that coverage shows where they are.
+4. The gateway's `execute` is the most complex function left (53). Two more steps could be named (round one says which); worth doing with the conformance suite as the net.
+5. Prettier, if you want one formatting, as a single commit of its own.
 
 ## Phase 1: baseline
 
