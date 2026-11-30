@@ -18,6 +18,7 @@
     "lint": "tools/lint/node_modules/.bin/eslint --config tools/lint/eslint.config.mjs .",
     "lint:install": "npm ci --prefix tools/lint",
     "test": "vitest run --project unit",
+    "coverage": "vitest run --project unit --coverage",
     "test:e2e": "npm run build && vitest run --project e2e",
     "screens": "npm run build && tsx apps/desktop/tests/screens.ts",
     "core:smoke": "tsx packages/core/scripts/smoke.ts",
@@ -30,6 +31,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
+    "@vitest/coverage-v8": "5.1.1",
     "playwright-core": "^1.65.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",

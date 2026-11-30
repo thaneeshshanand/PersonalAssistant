@@ -947,6 +947,13 @@ Left off: `no-useless-assignment` (an initial value that is always written over 
 Not tried: Biome and oxlint, which need no second TypeScript; ESLint is what the review proposed and what you approved. Turned down: adding TypeScript 6 to the main tree under `overrides` (it would sit in the lockfile the app is built from). Prettier is not added: it would rewrite about 124 files.
 Cost: one more install step, a second lockfile to keep, and the linter reads the code with TypeScript 6 while the compiler is TypeScript 7. If the two ever disagree about syntax, the compiler is right and the linter waits.
 
+### D-139 · Coverage of the unit tests can be measured
+30 Nov 2026 · In force
+You approved a coverage tool after the maintainability review (T1, X3). `@vitest/coverage-v8` 5.1.1, fixed exactly, MIT, a development dependency; it must be the same version as vitest, so the two move together. `npm run coverage` runs the unit tests and writes a summary and `coverage/index.html`, which is not committed.
+What it counts: lines of shipped source the unit tests reach. The app tests drive a built app in another process and are not counted, so a low number for the screens or the main process means "covered by the app tests only", not "untested".
+First reading, 30 Nov 2026: core 91% of lines, protocol 99%, the listening page 62%, the speaking page 42%, the main process 28%, the screens 7%.
+No threshold is set and GitHub does not run it: the number is for choosing what to test next, and a pass mark would be a decision of its own.
+
 ### D-096 · The order the milestones were built in
 18 to 20 Nov 2026 · For the record
 M0, M1, M2, then M5 to M9, then M3, which needed a Google sign-in client, and last M4, which was built against stand-ins because no provider API keys were at hand. M10 is on hold (D-010).

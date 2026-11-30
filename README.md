@@ -60,6 +60,7 @@ npm install          # install everything
 npm run dev          # run the desktop app with hot reload
 npm test             # unit tests
 npm run test:e2e     # build, then launch the real app and test it
+npm run coverage     # unit tests, with a report of which source lines they reach (coverage/index.html)
 npm run screens      # build, then save a picture of every screen, light and dark, to test-results/
 npm run core:smoke   # start the core with no desktop shell (proves it is portable)
 npm run core:live    # drive the real Claude engine end to end (uses your subscription)
