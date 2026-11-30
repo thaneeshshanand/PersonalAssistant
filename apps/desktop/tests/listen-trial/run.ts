@@ -44,7 +44,6 @@ interface Trial {
   end(): string;
   close(): Promise<void>;
 }
-const trial = (): Trial => (globalThis as unknown as { trial: Trial }).trial;
 
 function sentences(): { text: string; names: string[] }[] {
   if (!existsSync(SENTENCES)) {
