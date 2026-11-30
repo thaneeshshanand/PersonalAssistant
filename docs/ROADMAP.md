@@ -50,6 +50,7 @@ From the original plan, checked against the code on 20 November 2026:
 - **Quick capture from the menu bar.** The plan had a popover with a capture box and today's events and todos. The menu bar icon offers Open, Pause and Quit.
 - **Rate limits on the assistant's actions.** The plan listed them beside the bulk threshold and size limits. The threshold, the size limits, the step limit and the inbox limits exist; a rate limit does not.
 - **A personal approval word.** With approve by voice on, any voice that says the name and then "yes" can approve (D-137). A word only you know, asked for before a bigger change, would narrow that. Not built.
+- **Saying so when the natural voice skips a sentence.** A request read out in full counts a skipped sentence as read (D-137). The speaking window should say when it skipped one, so that such a request waits for a click.
 - **The inbox by voice.** Changes that unattended work asked for still wait for a click in the inbox (D-137).
 - **Bringing back a removed todo, birthday or note.** Removing one only hides it, whether you or the assistant did it, but no screen shows the hidden ones yet (D-116, D-127).
 
