@@ -20,6 +20,7 @@ const MAX_LOGGED_INPUT_CHARS = 4000;
 /** A tool name that matched nothing is the model's own text, so only this much of it is logged. */
 const MAX_LOGGED_NAME_CHARS = 100;
 
+const SPOKEN_YES_NOT_ENOUGH = 'This now needs your approval in the app; a spoken yes is not enough.';
 const STOPPED_REASON = 'The user said stop.';
 const STOPPED_REPLY =
   'Not done. The user said stop. Take no further action and do not ask for any tool again; finish what you were saying in words.';
@@ -347,36 +348,9 @@ export class ToolGateway {
       // Settings, or the target itself, may have changed while the request was
       // waiting. An approval answers the question that was asked, nothing more.
       assessment = this.#assess(tool, input);
-      if (answer.spoken && !decision.spokenAnswer) {
-        // A spoken yes to a request that was read out in full (D-137). It
-        // answers what was read and nothing more: if the request is now
-        // refused, if "approve by voice" has been switched off, or if it now
-        // carries a higher risk than was read out, the yes is not enough.
-        const asked = decision.risk;
-        decision = this.#decide(tool, assessment, turn);
-        if (decision.decision === 'deny') return refuse(decision.risk, decision.reasons.join(' '));
-        // The switch is asked for by itself: a change a saved approval covers
-        // comes back here as a small confirmation, whatever the switch says.
-        if (
-          !this.#voiceApproval(turn) ||
-          !(decision.spokenAnswer || decision.spokenApproval) ||
-          decision.risk > asked
-        ) {
-          return refuse(decision.risk, 'This now needs your approval in the app; a spoken yes is not enough.');
-        }
-      } else if (answer.spoken) {
-        // A spoken yes answers only a change that would run without asking had
-        // it been typed. If that is no longer so (the capability set to Ask,
-        // outside content read, Pause), it is not enough.
-        decision = this.#decide(tool, assessment, turn, { typed: true });
-        if (decision.decision === 'deny') return refuse(decision.risk, decision.reasons.join(' '));
-        if (decision.decision !== 'allow') {
-          return refuse(decision.risk, 'This now needs your approval in the app; a spoken yes is not enough.');
-        }
-      } else {
-        decision = this.#decide(tool, assessment, turn);
-        if (decision.decision === 'deny') return refuse(decision.risk, decision.reasons.join(' '));
-      }
+      const now = this.#recheck(tool, assessment, turn, decision, answer.spoken);
+      decision = now.decision;
+      if (now.refusal !== null) return refuse(decision.risk, now.refusal);
     }
 
     // Stop may have been said while this call was being checked.
@@ -548,6 +522,48 @@ export class ToolGateway {
         this.#deps.rules.has(tool.name, assessment.alwaysAllow.scopeKey),
       voiceApproval: options.typed === true ? false : this.#voiceApproval(turn),
     });
+  }
+
+  /**
+   * The decision as it stands after an approval was given, and why that
+   * answer is not enough for it, if it is not. `asked` is the decision the
+   * user was shown.
+   */
+  #recheck(
+    tool: AnyTool,
+    assessment: ToolAssessment,
+    turn: TurnContext,
+    asked: PolicyDecision,
+    spoken: boolean,
+  ): { decision: PolicyDecision; refusal: string | null } {
+    const denied = (decision: PolicyDecision): string | null =>
+      decision.decision === 'deny' ? decision.reasons.join(' ') : null;
+
+    if (spoken && !asked.spokenAnswer) {
+      // A spoken yes to a request that was read out in full (D-137). It
+      // answers what was read and nothing more: if the request is now
+      // refused, if "approve by voice" has been switched off, or if it now
+      // carries a higher risk than was read out, the yes is not enough.
+      const decision = this.#decide(tool, assessment, turn);
+      if (decision.decision === 'deny') return { decision, refusal: denied(decision) };
+      // The switch is asked for by itself: a change a saved approval covers
+      // comes back here as a small confirmation, whatever the switch says.
+      const enough =
+        this.#voiceApproval(turn) &&
+        (decision.spokenAnswer || decision.spokenApproval) &&
+        decision.risk <= asked.risk;
+      return { decision, refusal: enough ? null : SPOKEN_YES_NOT_ENOUGH };
+    }
+    if (spoken) {
+      // A spoken yes answers only a change that would run without asking had
+      // it been typed. If that is no longer so (the capability set to Ask,
+      // outside content read, Pause), it is not enough.
+      const decision = this.#decide(tool, assessment, turn, { typed: true });
+      if (decision.decision === 'deny') return { decision, refusal: denied(decision) };
+      return { decision, refusal: decision.decision === 'allow' ? null : SPOKEN_YES_NOT_ENOUGH };
+    }
+    const decision = this.#decide(tool, assessment, turn);
+    return { decision, refusal: denied(decision) };
   }
 
   /**
