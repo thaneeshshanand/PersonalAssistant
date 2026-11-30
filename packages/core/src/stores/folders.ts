@@ -4,10 +4,10 @@ import type { FolderAccess, FolderMode } from '@assistant/protocol';
 import { schema, type Db } from '../db/drizzle';
 import type { Clock } from '../ports';
 import { checkShareable, type FolderRoot, type PathEnvironment } from '../security/paths';
+import { MS_PER_DAY } from '../time';
 
 type Row = typeof schema.folderAccess.$inferSelect;
 
-const MS_PER_DAY = 86_400_000;
 
 /** Raised when a folder cannot be shared; the message is safe to show the user. */
 export class FolderRefused extends Error {

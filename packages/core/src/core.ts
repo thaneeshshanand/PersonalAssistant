@@ -65,6 +65,7 @@ import { createMemoryTools } from './tools/memory';
 import { createReminderTools } from './tools/reminders';
 import { createNoteTools } from './tools/notes';
 import { createTodoTools } from './tools/todos';
+import { MS_PER_DAY } from './time';
 import { CORE_VERSION } from './version';
 
 const DATABASE_FILE = 'assistant.db';
@@ -73,7 +74,6 @@ const CLAUDE_TOKEN_NAME = 'claude.oauth-token';
 const AUDIT_HEAD_NAME = 'audit.head';
 /** How long today's events are kept before Google is asked again. */
 const TODAY_EVENTS_MAX_AGE_MS = 60_000;
-const MS_PER_DAY = 86_400_000;
 
 export type CoreEventSink = <T extends EventTopic>(topic: T, payload: EventPayload<T>) => void;
 

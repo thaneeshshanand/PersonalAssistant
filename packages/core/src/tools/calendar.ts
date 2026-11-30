@@ -2,13 +2,13 @@ import { z } from 'zod';
 import { defineTool, ToolError, type AnyTool, type ToolAssessment } from '../gateway/tool';
 import type { GoogleAccount } from '../integrations/google/account';
 import type { GoogleCalendar, KnownEvent } from '../integrations/google/calendar';
+import { MS_PER_DAY } from '../time';
 import { compact, DateOrDateTime, DateTime, field, named } from './shared';
 
 const NOT_CONNECTED = 'Google Calendar is not connected. The user can connect it under Settings.';
 const READ_ONLY =
   'The calendar is connected for reading only. The user can allow changes under Settings.';
 
-const MS_PER_DAY = 86_400_000;
 const MAX_LISTING_DAYS = 366;
 const MAX_FREE_TIME_DAYS = 31;
 const MAX_EVENTS_LISTED = 100;

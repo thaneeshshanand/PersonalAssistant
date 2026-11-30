@@ -4,6 +4,7 @@ import type { Birthday } from '@assistant/protocol';
 import { schema, type Db } from '../db/drizzle';
 import { ToolError } from '../gateway/tool';
 import type { Clock } from '../ports';
+import { MS_PER_DAY } from '../time';
 
 type Row = typeof schema.birthdays.$inferSelect;
 
@@ -16,7 +17,6 @@ export interface BirthdayInput {
 }
 
 const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const MS_PER_DAY = 86_400_000;
 
 export class BirthdayStore {
   readonly #db: Db;

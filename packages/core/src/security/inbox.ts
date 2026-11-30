@@ -3,6 +3,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import type { PendingAction, RiskTier, SecondOpinion } from '@assistant/protocol';
 import { schema, type Db } from '../db/drizzle';
 import type { Clock } from '../ports';
+import { MS_PER_DAY } from '../time';
 
 /** How long a deferred action waits before it lapses. */
 export const INBOX_EXPIRY_DAYS = 7;
@@ -10,7 +11,6 @@ export const INBOX_EXPIRY_DAYS = 7;
 export const MAX_PENDING_PER_RUN = 10;
 export const MAX_PENDING_TOTAL = 50;
 
-const MS_PER_DAY = 86_400_000;
 
 type Row = typeof schema.pendingActions.$inferSelect;
 

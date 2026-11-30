@@ -1,3 +1,5 @@
+import { MS_PER_DAY } from '../time';
+
 /**
  * Repeat rules for reminders: a deliberately small subset of iCalendar RRULE.
  *
@@ -23,7 +25,6 @@ export class RecurrenceError extends Error {
 }
 
 const WEEKDAYS: Record<string, number> = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 };
-const MS_PER_DAY = 86_400_000;
 const SEARCH_LIMIT = 5000;
 
 export function parseRecurrence(rule: string): Recurrence {

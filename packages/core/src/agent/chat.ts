@@ -18,7 +18,8 @@ import type { Clock } from '../ports';
 import type { AclStore } from '../security/acl';
 import type { AuditLog } from '../security/audit';
 import type { MemoryStore } from '../stores/memory';
-import { promptContext } from './context';
+import { MS_PER_DAY } from '../time';
+import { engineTools, promptContext } from './context';
 import { buildSystemPrompt } from './prompts';
 import type { Candidate, ProviderRegistry } from './providers';
 import type { ModelRouter, Route } from './router';
@@ -29,7 +30,6 @@ const TITLE_LENGTH = 60;
 /** A request can move up at most this many tiers before it has to finish where it is. */
 const MAX_ESCALATIONS = 2;
 const ESCALATE_TOOL = 'escalate';
-const MS_PER_DAY = 86_400_000;
 
 type MessageRow = typeof schema.messages.$inferSelect;
 
@@ -112,10 +112,7 @@ export class ChatService {
     const now = clock.now().toISOString();
     let conversationId = params.conversationId;
     if (conversationId === undefined) {
-      conversationId = randomUUID();
-      db.insert(schema.conversations)
-        .values({ id: conversationId, title: titleFrom(params.text), createdAt: now, updatedAt: now })
-        .run();
+      conversationId = this.#newConversation(params.text, now);
     } else {
       const exists = db
         .select({ id: schema.conversations.id })
@@ -127,10 +124,7 @@ export class ChatService {
       // has read outside content: it starts a new one, with none of that chat's
       // history, exactly as "New chat" would (D-132).
       if (params.afterWake === true && this.#readOutside(conversationId)) {
-        conversationId = randomUUID();
-        db.insert(schema.conversations)
-          .values({ id: conversationId, title: titleFrom(params.text), createdAt: now, updatedAt: now })
-          .run();
+        conversationId = this.#newConversation(params.text, now);
       }
     }
     if (this.#busyConversations.has(conversationId)) {
@@ -182,6 +176,16 @@ export class ChatService {
 
     void this.#run({ conversationId, turnId, params, history, carriedTaint, carriedPrivate });
     return { conversationId, turnId };
+  }
+
+  /** Starts a conversation named after its first message, and returns its id. */
+  #newConversation(firstMessage: string, now: string): string {
+    const id = randomUUID();
+    this.#deps.db
+      .insert(schema.conversations)
+      .values({ id, title: titleFrom(firstMessage), createdAt: now, updatedAt: now })
+      .run();
+    return id;
   }
 
   cancel(turnId: string): void {
@@ -378,14 +382,9 @@ export class ChatService {
           // provider that may. The gateway still checks every call, so this is
           // about clarity, not safety.
           const canHandOver = allowedAfter() !== -1;
-          const tools: EngineTool[] = gateway
-            .available(undefined, { withoutPrivate: !candidate.privateContent && !canHandOver })
-            .map((tool) => ({
-              name: tool.name,
-              description: tool.description,
-              input: tool.input,
-              readOnly: tool.effect === 'read',
-            }));
+          const tools: EngineTool[] = engineTools(
+            gateway.available(undefined, { withoutPrivate: !candidate.privateContent && !canHandOver }),
+          );
           if (mayEscalate && router.escalate(candidate, current.info.tier, '') !== null) tools.push(ESCALATE);
 
           const notes = promptContext(this.#deps);

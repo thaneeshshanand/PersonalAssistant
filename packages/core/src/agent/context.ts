@@ -1,4 +1,6 @@
 import type { CapabilityId } from '@assistant/protocol';
+import type { EngineTool } from '../engines/engine';
+import type { AnyTool } from '../gateway/tool';
 import type { Clock } from '../ports';
 import type { AclStore } from '../security/acl';
 import type { MemoryStore } from '../stores/memory';
@@ -25,4 +27,14 @@ export function promptContext(
     canSaveMemory: deps.acl.state('memory.write') !== 'off' && permitted('memory.write'),
     notes: deps.promptNotes?.() ?? [],
   };
+}
+
+/** What an engine is told about each tool it may ask for. Whether a call runs is the gateway's to decide. */
+export function engineTools(tools: AnyTool[]): EngineTool[] {
+  return tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    input: tool.input,
+    readOnly: tool.effect === 'read',
+  }));
 }

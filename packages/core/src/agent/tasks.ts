@@ -20,7 +20,7 @@ import type { AuditLog } from '../security/audit';
 import { holdsPrivateContent } from '../security/capabilities';
 import type { InboxStore } from '../security/inbox';
 import type { MemoryStore } from '../stores/memory';
-import { promptContext } from './context';
+import { engineTools, promptContext } from './context';
 import { buildSystemPrompt, unattendedNote } from './prompts';
 import type { ProviderRegistry } from './providers';
 
@@ -290,12 +290,7 @@ export class TaskService {
           onToolFinished: (call) => toolCalls.push(call),
         };
         contextRef = context.conversationId;
-        const tools: EngineTool[] = gateway.available(context).map((tool) => ({
-          name: tool.name,
-          description: tool.description,
-          input: tool.input,
-          readOnly: tool.effect === 'read',
-        }));
+        const tools: EngineTool[] = engineTools(gateway.available(context));
 
         output = '';
         status = 'complete';
