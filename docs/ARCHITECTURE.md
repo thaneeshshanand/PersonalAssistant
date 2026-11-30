@@ -101,7 +101,7 @@ apps/desktop/src/
                   core-process.ts, supervisor.ts, secrets.ts, host-settings.ts,
                   preferences.ts, appearance.ts, listen-words.ts (words the speech
                   model is told to expect), listening.ts (the listening
-                  window), speaking.ts (the speaking window), reminder-card.ts
+                  window), listen-stand-in.ts (lines the tests give it to hear), speaking.ts (the speaking window), reminder-card.ts
                   (the reminder card), model-page.ts (the locked-down page session
                   those three share), notifications.ts, reminder-alerts.ts (the card's chime and reading
                   aloud), menu.ts, tray.ts (the menu bar item) and tray-icon.ts,

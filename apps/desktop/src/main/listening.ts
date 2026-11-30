@@ -1,4 +1,3 @@
-import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   app,
@@ -14,6 +13,7 @@ import { matchWake } from '../listen/wake';
 import { MODEL_PAGE_CSP, modelCheck, ownPageSession, type ModelManifest } from './model-page';
 import { APP_SCHEME } from './origin';
 import { devSwitch } from './dev-switches';
+import { createListenStandIn } from './listen-stand-in';
 
 /**
  * The listening window (D-102): a second, hidden window that is the only thing
@@ -46,7 +46,6 @@ const LISTEN_PARTITION = 'assistant-listen';
 const MODEL_PREFIX = '/speech-model/';
 const WAKE_MODEL_PREFIX = '/wake-model/';
 const IDLE_CLOSE_MS = 10 * 60_000;
-const STAND_IN_POLL_MS = 100;
 
 /** What the voice session asks for: wake mode with its phrase, stop words only, or every stretch. */
 export interface SessionListen {
@@ -124,6 +123,7 @@ export function createListening(options: ListeningOptions): Listening {
   // "hear" from a file instead of starting the model. They still go through
   // the same checks as real text. Packaged builds ignore this entirely.
   const standInFile = devSwitch(app, 'ASSISTANT_E2E_LISTEN_FILE');
+  const standIn = standInFile === undefined ? null : createListenStandIn(standInFile);
 
   let ses: Session | null = null;
   let window: BrowserWindow | null = null;
@@ -143,7 +143,6 @@ export function createListening(options: ListeningOptions): Listening {
   let wakePhrase: string | null = null;
   /** In interrupt mode, what counts as a stop; nothing else heard is taken. */
   let interrupting: InterruptOptions | null = null;
-  let standInPoll: ReturnType<typeof setInterval> | null = null;
   /** Counts the session's starts and stops, so that one overtaken while it waited does nothing. */
   let sessionAsk = 0;
   /** The same for the chat's starts and stops. */
@@ -267,20 +266,6 @@ export function createListening(options: ListeningOptions): Listening {
     }
     const matched = matchWake(line, wakePhrase);
     if (matched) take({ text: matched.rest, woke: true });
-  };
-  const readStandIn = (): string[] => {
-    if (standInFile === undefined) return [];
-    try {
-      const lines = readFileSync(standInFile, 'utf8').split('\n').filter((line) => line.trim() !== '');
-      if (lines.length > 0) writeFileSync(standInFile, '');
-      return lines;
-    } catch {
-      return [];
-    }
-  };
-  const stopStandInPoll = (): void => {
-    if (standInPoll) clearInterval(standInPoll);
-    standInPoll = null;
   };
 
   const onState = (event: IpcMainEvent, state: unknown): void => {
@@ -414,7 +399,7 @@ export function createListening(options: ListeningOptions): Listening {
     endSessionTail();
     releaseWaiting();
     unwatch();
-    stopStandInPoll();
+    standIn?.stopPoll();
     if (wasOn) report(OFF);
   }
 
@@ -442,7 +427,7 @@ export function createListening(options: ListeningOptions): Listening {
 
   /** The model files and macOS's permission; throws when listening cannot go ahead. */
   async function ready(wake: boolean): Promise<void> {
-    if (standInFile !== undefined) return;
+    if (standIn !== null) return;
     if (!(await checkModel()) || (wake && !(await checkWakeModel()))) {
       report({ state: 'off', problem: 'model' });
       throw new RpcError(
@@ -479,7 +464,7 @@ export function createListening(options: ListeningOptions): Listening {
 
   function dropSessionTail(): void {
     // The stand-in hands over whole lines and has no tail.
-    if (owner !== 'session' || standInFile !== undefined || !accepting || isOff()) return;
+    if (owner !== 'session' || standIn !== null || !accepting || isOff()) return;
     if (!window || window.isDestroyed()) return;
     startSessionTail();
   }
@@ -511,18 +496,14 @@ export function createListening(options: ListeningOptions): Listening {
     await ready(mode.wake !== null || interrupt !== null);
     await openWindow();
     // Fetched before the check below, so that nothing waits between it and the start.
-    const words = standInFile === undefined ? await expected(mode.language) : [];
+    const words = standIn === null ? await expected(mode.language) : [];
     // The session changes its mind often now that it listens during a reply:
     // a later start or stop made while this one waited wins.
     if (ask !== sessionAsk || owner !== 'session' || !window || window.isDestroyed()) return;
     accepting = true;
-    if (standInFile !== undefined) {
+    if (standIn !== null) {
       report({ state: 'listening', problem: null });
-      stopStandInPoll();
-      standInPoll = setInterval(() => {
-        if (owner !== 'session' || !accepting) return;
-        for (const line of readStandIn()) standInLine(line);
-      }, STAND_IN_POLL_MS);
+      standIn.poll(() => owner === 'session' && accepting, standInLine);
       return;
     }
     report({ state: 'loading', problem: null });
@@ -540,10 +521,10 @@ export function createListening(options: ListeningOptions): Listening {
   function stopForSession(): void {
     if (owner !== 'session') return;
     sessionAsk += 1;
-    stopStandInPoll();
+    standIn?.stopPoll();
     accepting = false;
     if (current.state === 'off') return;
-    if (standInFile !== undefined || !window || window.isDestroyed()) {
+    if (standIn !== null || !window || window.isDestroyed()) {
       report(OFF);
       return;
     }
@@ -554,15 +535,6 @@ export function createListening(options: ListeningOptions): Listening {
     // be as if it had followed the wake phrase (D-134).
     startSessionTail();
   }
-
-  /** The chat's stand-in while it listens: lines are taken as they are written. */
-  const pollStandInForChat = (): void => {
-    stopStandInPoll();
-    standInPoll = setInterval(() => {
-      if (owner !== 'chat' || !accepting) return;
-      for (const line of readStandIn()) standInLine(line);
-    }, STAND_IN_POLL_MS);
-  };
 
   async function start(language: ListenLanguage, wanted: 'chat' | 'dictate' = 'chat'): Promise<ListenState> {
     if (owner === 'session') {
@@ -592,7 +564,7 @@ export function createListening(options: ListeningOptions): Listening {
     // The chat never listens for stop words: that is the session's alone (D-126).
     interrupting = null;
 
-    if (standInFile === undefined) {
+    if (standIn === null) {
       if (!(await checkModel())) {
         report({ state: 'off', problem: 'model' });
         throw new RpcError(
@@ -623,7 +595,7 @@ export function createListening(options: ListeningOptions): Listening {
 
     await openWindow();
     // Fetched before the check below, so that nothing waits between it and the start.
-    const words = standInFile === undefined ? await expected(language) : [];
+    const words = standIn === null ? await expected(language) : [];
     // The window may have been left while the model was checked or macOS asked.
     if (!chat.isVisible() || !chat.isFocused() || !window || window.isDestroyed()) {
       throw new RpcError('refused', 'Listening starts only while the assistant window is in front.');
@@ -639,18 +611,12 @@ export function createListening(options: ListeningOptions): Listening {
     accepting = true;
     watch(chat);
 
-    if (standInFile !== undefined) {
+    if (standIn !== null) {
       report({ state: 'listening', problem: null });
-      let lines: string[] = [];
-      try {
-        lines = readFileSync(standInFile, 'utf8').split('\n').filter((line) => line.trim() !== '');
-        writeFileSync(standInFile, '');
-      } catch {
-        lines = [];
-      }
-      for (const line of lines) hear(line);
+      // What was written before the start is heard at once, and the file emptied whatever it held.
+      for (const line of standIn.read(true)) hear(line);
       // And what is written while it listens is heard too, as a person goes on speaking.
-      pollStandInForChat();
+      standIn.poll(() => owner === 'chat' && accepting, standInLine);
       return current;
     }
 
@@ -666,8 +632,8 @@ export function createListening(options: ListeningOptions): Listening {
     chatAsk += 1;
     releaseWaiting();
     if (current.state === 'off' || stopSent) return current;
-    if (standInFile !== undefined || !window || window.isDestroyed()) {
-      stopStandInPoll();
+    if (standIn !== null || !window || window.isDestroyed()) {
+      standIn?.stopPoll();
       accepting = false;
       report(OFF);
       scheduleIdleClose();
